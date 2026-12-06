@@ -11229,7 +11229,8 @@ record.
   24-bit probability without the `f64` (the wiring slice's choice); the
   ones-run stall's cost on data that sits near one; the heap index past
   the driver's noise, which needs a narrower margin than 8%.
-  `research/progress.jsonl` it365 to it373.
+  `research/progress.jsonl` it365 to it373. The heap index past the
+  margin, with the signed remainder: S2-A170.
 - S2-A169 | ACCEPTED | Issue #1930's last output, the proof ADR-0053 asks
   of a layout before charter #1922 question 2 prices it: which loops LLVM
   vectorized, per stage, from one command, `cargo run -p mothergod-bench
@@ -11259,3 +11260,61 @@ record.
   can differ; loops that stayed scalar, which LLVM leaves unmarked;
   whether a vectorized loop is hot, which the stage table's seconds
   answer. `research/progress.jsonl` it374.
+- S2-A170 | ACCEPTED | Charter #1922 question 2, class (b)'s rate, the
+  heap index S2-A168 left on the margin's edge, re-read on a second CPU
+  model. Hypothesis: the integer walk is one serial chain per node
+  (S2-A166's closure), and `walk_nodes`'s `lo / width` division sits on
+  it, so `BitMix::walk` carrying the node's heap index by shifts in its
+  own loop lowers decode time past the rate driver's margin with every
+  bit unchanged. | Mechanism: the heap index starts at one and becomes
+  `2h + bit`; the slot is `h - 1`, which is `sse_context` of the node's
+  depth and prefix, and the midpoint is the right child's leftmost leaf
+  less the alphabet. In the disassembly main's `walk_nodes`, monomorphized
+  for `BitMix`, holds a `div` a node (LLVM's 32-bit fast path beside
+  it) and the keeper's walk holds none; `sse_context`'s two asserts go
+  with it. The champion's walk still takes `walk_nodes`, so the
+  driver's ratio moves on the candidate's side alone. | Measured, main
+  at `14aadb5`, version 22, release build, Intel Xeon 6973P-C runner,
+  219,956 literal bytes, under S2-A166's closure, each verdict against
+  one `measure` file of its champion's build. Main's ratio **0.0744** in
+  three `measure` runs (0.0744, 0.0745, 0.0745), about 127 ns a literal
+  byte, spread 11.6% to 19.1%: one round in five of each run read the
+  candidate about 15% slow, so the spread is one slow round, not
+  jitter. Kept: it378, three verdicts at **0.0594, 0.0593 and 0.0594**,
+  `Some(true)` each, about 101 ns a literal byte, train equal to six
+  digits. The try as run also masked `apm_position`'s signed remainder;
+  the two forms compile to the same walk, registers and one `lea`'s
+  place apart, so the keeper keeps main's `%`, and the keeper as landed
+  read **0.0592 to 0.0598** in five verdicts, `Some(true)` each. **The
+  layout floor on this model is wider than S2-A161's 8%**: a third
+  build of the same instructions, the remainder restored on it378's
+  source before the comments changed, read 0.0667 and 0.0669, 12% above
+  the other two. The cut stands past it: 0.0667 is still 10% under
+  main's reading, though not past main's file's 11.6% margin. Reverted:
+  it375, lpaq1's APM update, the nearer bin alone moved 1/128 by a
+  shift in place of both bins by their interpolation weights, train
+  -0.038478, outside the 0.001 bound of S2-A167's keeper before any rate
+  read; it376 the same at 1/64, -0.038621; it377 at 1/32, -0.035737,
+  past the optimum, so no shift rate brings the one-bin rule inside the
+  bound. it379, it365's nibble layout re-run on it378 (condition
+  changed: the conversions S2-A168 removed no longer dominate the
+  node), a nibble's nodes in one 64-byte line per key, ratio 0.0677,
+  0.0675 and 0.0676 against it378's 0.0593, `Some(false)`, 14% slower,
+  inside the swing above, so the layout is not shown slower, only not
+  faster; the slot reads are still not shown to be the wait. The keeper
+  through `bit_mix::train_and_sealed_delta_bpb`: train **-0.039755**,
+  sealed `access_log` **-0.001262**, `gradient_image` **-0.250631**,
+  S2-A168's to six digits, as a bit-identical change must read. |
+  Verdict: **accepted**, the corpus policy's, train and both sealed
+  cases falling against main, train within the bound of S2-A167's
+  keeper, and the rate keep rule `Some(true)` on one CPU model in eight
+  verdicts over two builds; unwired, so no format change and no
+  `decode_cost_delta`. The walk's chain now holds no integer division
+  and no conversion but the coded probability's hand-off to `f64`. |
+  **Not measured:** any CPU but this one, so the class's place against
+  S2-R43's literal budget (147 ns, read on an EPYC 9V45) is not re-read;
+  the 9V74, where it373 read the heap index alone on the margin's edge;
+  what moves a build of one instruction stream by 12%, and so a floor
+  for this model; a real range coder taking the 24-bit probability with
+  no `f64`, the wiring slice's choice; Silesia's literal stream.
+  `research/progress.jsonl` it375 to it379.
