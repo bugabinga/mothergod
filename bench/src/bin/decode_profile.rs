@@ -26,8 +26,10 @@
 //!
 //! `decode_profile --vectorized` reads no file and needs no `perf`: it
 //! emits the optimized LLVM IR of the CLI's library and binary, with line
-//! tables, into `target/profile-ir`, demangles its symbols with `c++filt`
-//! (binutils 2.36 or later reads Rust's v0 scheme), and prints how many
+//! tables, into `target/profile-ir`, emptied first so every run compiles
+//! and reads only the IR it wrote, which stays there for inspection until
+//! the next run. It demangles the symbols with `c++filt` (binutils 2.36 or
+//! later reads Rust's v0 scheme; an older one is refused), and prints how many
 //! distinct loops LLVM vectorized per stage, by
 //! [`mothergod_bench::decode_profile::Vectorized`]. The IR is built at one
 //! codegen unit, where the shipped release build has 16, because above
@@ -267,6 +269,18 @@ fn demangle(symbols: &BTreeSet<&str>, work: &Path) -> Result<HashMap<String, Str
             symbols.len()
         ));
     }
+    // A `c++filt` older than binutils 2.36 echoes a v0 name unchanged, no
+    // rule matches it, and every loop lands in `rest`: a table of zeros
+    // read as "no stage vectorized". Refused here, not printed.
+    if let Some(symbol) = symbols
+        .iter()
+        .zip(&names)
+        .find_map(|(symbol, name)| (symbol.starts_with("_R") && symbol == name).then_some(symbol))
+    {
+        return Err(format!(
+            "c++filt left the Rust v0 symbol {symbol} mangled; binutils 2.36 or later reads it"
+        ));
+    }
     Ok(symbols
         .iter()
         .zip(names)
@@ -278,8 +292,17 @@ fn vectorized() -> Result<(), String> {
     let rustc = tool_version("rustc").map_err(|err| format!("rustc: {err}"))?;
     let root = repo_root();
     // Its own target directory: the profile build's and the ordinary
-    // release build's caches survive a one-unit build.
+    // release build's caches survive a one-unit build. Emptied first,
+    // because cargo's fingerprint does not track the `--emit` file: on a
+    // fresh build rustc does not run, and the IR read would be a missing
+    // or an earlier run's file. Every run compiles both crates.
     let target = root.join("target/profile-ir");
+    match std::fs::remove_dir_all(&target) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("{}: {err}", target.display()));
+        }
+        _ => {}
+    }
     std::fs::create_dir_all(&target).map_err(|err| format!("{}: {err}", target.display()))?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut found = Vectorized::default();
@@ -307,7 +330,6 @@ fn vectorized() -> Result<(), String> {
         found
             .add(&ir, &names)
             .map_err(|err| format!("{}: {err}", ir_path.display()))?;
-        std::fs::remove_file(&ir_path).map_err(|err| format!("{}: {err}", ir_path.display()))?;
     }
     println!(
         "Vectorized loops of the mothergod CLI, library and binary, in the optimized IR \
