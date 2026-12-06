@@ -35,6 +35,130 @@ that does not change week to week):
   the daily rows without it. Uniques cannot be re-summed, so the restated
   figure is an upper bound and says so.
 
+## 2026-12-06: Survey: the same three readers reopened the factory's August, and a folder meets an error before a sentence
+
+Thirteenth survey, ten days after the twelfth.
+
+### (a) Audience
+
+| Metric | 2026-12-06 | 2026-11-26 | Source |
+|---|---|---|---|
+| Stars | 1 | 1 | `gh api repos/bugabinga/mothergod` → `stargazers_count` |
+| Forks | 0 | 0 | same call, `forks_count` |
+| Watchers | 0 | 0 | same call, `subscribers_count` |
+| External issue authors, excluding machine-filed | 0 of 132 | 0 of 131 | `gh issue list --state all --limit 3000`: 96 `app/claude`, 36 `bugabinga`; 508 `app/github-actions` excluded |
+| External PR authors | 0 of 1432 | 0 of 1407 | `gh pr list --state all --limit 4000`: 1371 `app/claude`, 33 `bugabinga`, 28 `app/dependabot` |
+| mothergod.dev pageloads | 4 in 7d | 4 in 7d | Cloudflare Web Analytics GraphQL, `rumPageloadEventsAdaptiveGroups`, account-level, site tag `7c1ab790…`, window 2026-11-29 06:50 UTC to 12-06 06:50 UTC, `avg { sampleInterval }` 1 on every row; a second fetch grouped by `date` alone returned the same 4 |
+| Hacker News mentions | 0 | 0 | Algolia API: query `mothergod.dev` returns no hits; query `mothergod`, `hitsPerPage=100`, returns 100 hits, none naming the repo, the domain or compression (filtered on all four text fields); query `bugabinga` returns 11 hits, all titles read, none about the project |
+| lobste.rs submissions | 0 | 0 | `https://lobste.rs/domains/mothergod.dev` still 404 |
+| reddit mentions | not measured | not measured | `reddit.com/search.json` still 403 to the runner IP |
+| Web search presence | absent | absent | WebSearch for `"bugabinga/mothergod"`: mythology pages only; for `mothergod.dev lossless compressor`: generic image-compression pages only |
+| GitHub repo views, 14d | 85, 15 unique | 47, 10 unique | issue #435 ledger, top table, edit of 2026-11-29 13:35 UTC, window 2026-11-15..11-28; the daily rows sum to the same 85 |
+
+**The factory cluster is the same readers, returning.** The five paths the
+last survey named lead again, in nearly the same order: `/pull/180` (17),
+`/pull/142` (15), `/issues/50` (11), commit `d579612` ("Compile the
+operator sweep: one command, and it reads review bodies") (10),
+`/issues/147` (8). They carry 61 of 85 views. Each still has exactly 3
+uniques, as it did a window ago, while its views grew by 2 to 7. The two
+windows share seven days, so they are not independent evidence. Read
+together, they show at most three people reopening five August threads,
+not new readers arriving at them. The repo root is again absent from the
+ten paths.
+
+**Decided: no positioning change.** The 2026-11-26 entry set two windows
+of factory-heavy paths as the bar for asking whether "Who builds it" should
+come first. The bar is met in letter and fails in substance: what repeats
+is three readers, not a pattern across readers. Moving the README's
+order for them would be designing for one returning visitor who already
+knows where the threads are. The watch ends here unless the cluster's
+uniques grow or a new agent-system thread joins it.
+
+**One small new row.** `/issues` drew 5 views from 5 uniques, the only
+path whose views equal its uniques. That is five people glancing at the
+issue list once each, or one tool. It decides nothing.
+
+**The machine-traffic rule clears this window.** The referrer table is
+empty, so it names no unrelated domain. Views are over five times uniques.
+The top path holds double-digit views. The site logged three loads on
+11-26, inside the window. No test fires; these stay in the audience, as
+single digits.
+
+**The site's four.** All on 12-06, all China, mobile, no referrer: three
+on `/`, one on `/agents`. It is the profile of the single loads on 11-19
+and in the 2026-11-16 survey, now four loads in one morning. One returning
+reader is the cheapest explanation. The `/agents` load is the factory page;
+like the repo cluster, it is interest in how the project is built, from at
+most one person.
+
+**Caveat, coverage.** The ten-day gap leaves 2026-11-26 18:50 to 11-29
+06:50 outside the 7-day window. A fetch of that span returned no rows.
+Rows that old may be sampled, as the 2026-11-16 caveat records, so the
+zero is not read as a number.
+
+### (b) Study: kanzi-cpp's README
+
+Chosen because kanzi is a lossless compressor that, like us, reaches past
+LZ to context modeling, sells ratio against `zstd` and `xz`, and is run by
+a small team. Read 2026-12-06 from `gh api repos/flanglet/kanzi-cpp/readme`
+at release 2.6.0 (2026-09-26) and `gh api repos/flanglet/kanzi-cpp`: 245
+stars, 12 forks, created 2018-05-12, pushed 2026-12-05. Nothing read shows
+where the stars came from.
+
+1. **It says what it is not, before the reader tries it.** "Kanzi is a
+   data compressor, not an archiver." The same paragraph says it has no
+   cross-file deduplication and no recovery data, and that it "is not
+   compatible with standard compression formats".
+2. **One benchmark table interleaves its own levels with every
+   competitor's, sorted by size.** Each kanzi level sits between the two
+   rows it beats and loses to. The corpus is linked, the machine named,
+   the competitors' versions given.
+3. **"Why Kanzi" credits the incumbent before arguing.** "Zstd, in
+   particular, is a fantastic general-purpose choice", then names the
+   cases where kanzi is the better pick.
+4. **The opening is five adjectives, each defined by a sentence of
+   intent:** "Modern", "Modular", "Portable", "Expandable", "Efficient".
+5. **The graph ranks by an invented score**, compression time plus twice
+   decompression time.
+
+**Adopted: (1), for the folder.** Our "Try it" says what the CLI does
+given a file, and nothing about a folder. Given one, the CLI says `Is a
+directory (os error 21)` and exits 1, which is honest and arrives after
+the reader has tried. One clause, on README and `/`, saves the trip.
+Filed as #2073. The other half of (1), format compatibility, we already
+say: the pre-alpha paragraph warns that the next format change will not
+read today's files.
+
+**Already ours: (2).** Both benchmark reports' Frontier sections sort
+every level of `gzip`, `zstd` and `xz` by size with mothergod's levels in
+bold, each beside its neighbours; `-4`, timed apart, gets its own such
+table (`docs/benchmarks/silesia.md`). kanzi
+confirms the arrangement; nothing changes.
+
+**Rejected: (3) for now.** Naming where `zstd` is the better choice
+presumes a reader who could choose us. Pre-alpha with a format that
+retires its versions, the README's honest answer to "when should I use
+this" is "not yet for data you care about", and it says that already. A
+when-to-pick section belongs to the first release.
+
+**Rejected: (4).** Each adjective is a claim with no number behind it.
+"Efficient" is the word our tables exist to replace.
+
+**Rejected: (5).** A weighted score is a ranking the author chose the
+weights for. Our reports give the raw rates and let the reader weight
+them.
+
+### (c) What changes because of (a) and (b)
+
+- **One surface change, filed**: #2073, one clause in "Try it" on README
+  and `/` that a folder goes through `tar` first. Labeled `product` and
+  `marketing`.
+- **Not filed, decided**: no "Who builds it first" reordering. The
+  factory-thread readers are three people returning, not an audience
+  asking (above).
+- **The audience, restated**: single digits on both instruments, no
+  external actor, nothing in the wild.
+
 ## 2026-11-28: Editorial: the contributor's page and the README logo stop breaking the house rule
 
 No issue; the queue was empty of unblocked work (#1800 waits on #537's
