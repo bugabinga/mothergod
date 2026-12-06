@@ -35,12 +35,12 @@
 
 use std::num::NonZeroUsize;
 
-use crate::Rate;
 use crate::bittree;
 use crate::coder::{Decoder, Encoder};
 use crate::logistic::{squash, stretch};
 use crate::round::nearest;
 use crate::sse::{LogitSse, Sse, clamp_probability};
+use crate::{Alloc, Rate};
 
 /// Number of context predictors blended for every literal byte.
 const EXPERTS: usize = 6;
@@ -373,9 +373,7 @@ impl ColumnExpertState {
     /// decoder-chosen `max_banks` (never a value read off untrusted input),
     /// but the allocation can still fail, and hard rule 2 requires
     /// `Error::OutOfMemory` there instead of an abort.
-    pub(crate) fn try_new(
-        max_banks: NonZeroUsize,
-    ) -> Result<Self, std::collections::TryReserveError> {
+    pub(crate) fn try_new(max_banks: NonZeroUsize) -> Alloc<Self> {
         Ok(Self {
             freq: crate::try_filled_vec(max_banks.get() * ALPHABET, 1u32)?,
             total: crate::try_filled_vec(max_banks.get(), ALPHABET_U32)?,
@@ -567,7 +565,7 @@ impl SurpriseLogisticMix {
     /// `SurpriseLogisticMix` per frame, and the allocation can still fail,
     /// so hard rule 2 requires `Error::OutOfMemory` there instead of an
     /// abort.
-    pub(crate) fn try_new() -> Result<Self, std::collections::TryReserveError> {
+    pub(crate) fn try_new() -> Alloc<Self> {
         Ok(Self {
             weights: crate::try_filled_vec(WEIGHT_CONTEXTS, [LOGISTIC_INITIAL_WEIGHT; EXPERTS])?,
             recent_sq_error: crate::try_filled_vec(WEIGHT_CONTEXTS, 0.0)?,
@@ -622,7 +620,7 @@ impl Literal {
     /// decode path uses this (hard rule 2, `rust-craft` skill's
     /// allocation-discipline, `tests/torture.rs`, #453); [`Self::new`] is
     /// this with an abort, the constructor the encoder and every test use.
-    pub(crate) fn try_new() -> Result<Self, std::collections::TryReserveError> {
+    pub(crate) fn try_new() -> Alloc<Self> {
         Ok(Self {
             freq: crate::try_filled_vec(BANKS * ALPHABET, 1u32)?,
             total: crate::try_filled_vec(BANKS, ALPHABET_U32)?,

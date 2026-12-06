@@ -39,6 +39,7 @@
 //! walk an encoder and a decoder run is bit-identical.
 
 use super::{ALIGN_BANKS, Context, WEIGHT_CONTEXTS, align_key, clamp_probability, weight_index};
+use crate::Alloc;
 use crate::bittree::{self, SSE_CONTEXTS};
 use crate::cm_path::COUNTER_LIMIT;
 use crate::logistic::{squash, stretch};
@@ -305,7 +306,7 @@ impl Slots {
     /// Probability one half, count zero.
     const FRESH: u32 = 1 << 31;
 
-    fn try_new(slots: usize) -> Result<Self, std::collections::TryReserveError> {
+    fn try_new(slots: usize) -> Alloc<Self> {
         crate::try_filled_vec(slots, Self::FRESH).map(Self)
     }
 
@@ -397,7 +398,7 @@ impl BitMix {
         crate::abort_on_oom(Self::try_new())
     }
 
-    fn try_new() -> Result<Self, std::collections::TryReserveError> {
+    fn try_new() -> Alloc<Self> {
         Ok(Self {
             order1: Slots::try_new(BYTE_KEYS * SSE_CONTEXTS)?,
             back2: Slots::try_new(BYTE_KEYS * SSE_CONTEXTS)?,

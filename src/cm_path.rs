@@ -66,7 +66,7 @@ use crate::coder::{Decoder, Encoder};
 use crate::filters::{self, select::Candidate};
 use crate::literal::{Context, Literal, SurpriseLogisticMix, logistic_gradient_step};
 use crate::sse::{LogitSse, MIN_PROBABILITY, clamp_probability};
-use crate::{Error, fan_out, logistic, try_filled_vec, try_with_capacity};
+use crate::{Alloc, Error, fan_out, logistic, try_filled_vec, try_with_capacity};
 
 /// The most bytes one [`crate::Method::Cm`] frame, and one [`decode`],
 /// outputs: a ceiling below [`MAX_DECODED_LEN`], because every output byte
@@ -301,7 +301,7 @@ pub(crate) struct Counter {
 }
 
 impl Counter {
-    pub(crate) fn try_new(slots: usize) -> Result<Self, std::collections::TryReserveError> {
+    pub(crate) fn try_new(slots: usize) -> Alloc<Self> {
         Ok(Self {
             probability: try_filled_vec(slots, 0.5)?,
             count: try_filled_vec(slots, 0)?,
@@ -465,7 +465,7 @@ struct MatchModel {
 }
 
 impl MatchModel {
-    fn try_new() -> Result<Self, std::collections::TryReserveError> {
+    fn try_new() -> Alloc<Self> {
         Ok(Self {
             table: try_filled_vec(1 << MATCH_TABLE_BITS, 0)?,
             pointer: 0,
@@ -668,7 +668,7 @@ struct Indirect {
 }
 
 impl Indirect {
-    fn try_new() -> Result<Self, std::collections::TryReserveError> {
+    fn try_new() -> Alloc<Self> {
         Ok(Self {
             recent: 0,
             after_byte: [0; 256],
@@ -735,7 +735,7 @@ struct Contexts {
 }
 
 impl Contexts {
-    fn try_new() -> Result<Self, std::collections::TryReserveError> {
+    fn try_new() -> Alloc<Self> {
         let mut tables = try_with_capacity(CONTEXTS)?;
         for _ in 0..CONTEXTS {
             tables.push(try_filled_vec(1 << ORDER_BUCKET_BITS, Bucket::FRESH)?);
@@ -796,7 +796,7 @@ struct Calibration {
 }
 
 impl Calibration {
-    fn try_new() -> Result<Self, std::collections::TryReserveError> {
+    fn try_new() -> Alloc<Self> {
         Ok(Self {
             tables: [
                 LogitSse::try_new(BYTE_NODES)?,
@@ -855,7 +855,7 @@ impl CmPath {
     /// [`Self::new`], returning `Err` if the allocator cannot satisfy a
     /// table: [`decode`]'s constructor (hard rule 2). Every size is a
     /// constant, none read from a stream.
-    fn try_new() -> Result<Self, std::collections::TryReserveError> {
+    fn try_new() -> Alloc<Self> {
         let mut start = [0.0; INPUTS];
         start[0] = 1.0;
         Ok(Self {

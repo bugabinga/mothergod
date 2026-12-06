@@ -64,7 +64,7 @@ use crate::filters::{
 use crate::literal::{ColumnExpertState, Context, Literal, SurpriseLogisticMix};
 use crate::lz::{self, Reach, RepCache, RepSlot, Token};
 use crate::model::Model;
-use crate::{Error, Level, fan_out, rejoin, try_with_capacity};
+use crate::{Alloc, Error, Level, fan_out, rejoin, try_with_capacity};
 
 /// Fixed bank count [`crate::literal::ColumnExpertState`] sizes its storage
 /// from on the real coding path (`encode_tokens`'s [`EncodeSink`], `decode`):
@@ -213,7 +213,7 @@ impl Models {
     /// this small is already a fatal condition for the whole process.
     /// `reach` sizes the offset alphabet, the one table a frame's reach
     /// changes.
-    fn try_new(reach: Reach) -> Result<Self, std::collections::TryReserveError> {
+    fn try_new(reach: Reach) -> Alloc<Self> {
         let offset_buckets = reach.offset_buckets();
         Ok(Self {
             literal: Literal::try_new()?,
@@ -371,10 +371,7 @@ impl ColumnCoding {
     /// The state for a frame of `data_len` filtered bytes whose candidate
     /// has `columns`: `None` for a candidate with none. Fallible for the
     /// decoder (hard rule 2); the encoder aborts on `Err`.
-    fn try_new(
-        columns: Option<NonZeroUsize>,
-        data_len: usize,
-    ) -> Result<Option<Self>, std::collections::TryReserveError> {
+    fn try_new(columns: Option<NonZeroUsize>, data_len: usize) -> Alloc<Option<Self>> {
         columns
             .map(|columns| {
                 Ok(Self {
@@ -548,7 +545,7 @@ struct ResidualTree {
 
 impl ResidualTree {
     /// A fresh tree, or `Err` if the allocator refuses (hard rule 2).
-    fn try_new(buckets: usize) -> Result<Self, std::collections::TryReserveError> {
+    fn try_new(buckets: usize) -> Alloc<Self> {
         let count = buckets << RESIDUAL_MODELED_BITS;
         let mut nodes = try_with_capacity(count)?;
         for _ in 0..count {

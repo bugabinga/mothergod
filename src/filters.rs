@@ -46,10 +46,7 @@ pub mod delta {
     }
 
     /// Fallible [`decode`] (module docs).
-    pub(crate) fn try_decode(
-        data: &[u8],
-        stride: NonZeroUsize,
-    ) -> Result<Vec<u8>, std::collections::TryReserveError> {
+    pub(crate) fn try_decode(data: &[u8], stride: NonZeroUsize) -> crate::Alloc<Vec<u8>> {
         let mut out = crate::try_vec_from_slice(data)?;
         undo_in_place(&mut out, stride.get());
         Ok(out)
@@ -79,9 +76,7 @@ pub mod delta {
     impl Undo {
         /// An undo state ready for the first filtered byte (fallible: module
         /// docs).
-        pub(crate) fn try_new(
-            stride: NonZeroUsize,
-        ) -> Result<Self, std::collections::TryReserveError> {
+        pub(crate) fn try_new(stride: NonZeroUsize) -> crate::Alloc<Self> {
             let stride = stride.get();
             Ok(Self {
                 stride,
@@ -149,10 +144,7 @@ pub mod transpose {
     }
 
     /// Fallible [`decode`] (module docs).
-    pub(crate) fn try_decode(
-        data: &[u8],
-        columns: NonZeroUsize,
-    ) -> Result<Vec<u8>, std::collections::TryReserveError> {
+    pub(crate) fn try_decode(data: &[u8], columns: NonZeroUsize) -> crate::Alloc<Vec<u8>> {
         let mut out = crate::try_filled_vec(data.len(), 0u8)?;
         decode_into(&mut out, data, columns.get());
         Ok(out)
@@ -279,7 +271,7 @@ pub mod bcj {
     }
 
     /// Fallible [`decode`] (module docs).
-    pub(crate) fn try_decode(data: &[u8]) -> Result<Vec<u8>, std::collections::TryReserveError> {
+    pub(crate) fn try_decode(data: &[u8]) -> crate::Alloc<Vec<u8>> {
         let mut out = crate::try_vec_from_slice(data)?;
         rewrite_in_place(&mut out, u32::wrapping_sub);
         Ok(out)
@@ -339,7 +331,7 @@ pub mod bcj {
     impl Undo {
         /// A fresh undo state with [`INSTRUCTION_LEN`] bytes of pending
         /// capacity (fallible: module docs).
-        pub(crate) fn try_new() -> Result<Self, std::collections::TryReserveError> {
+        pub(crate) fn try_new() -> crate::Alloc<Self> {
             Ok(Self {
                 pending: crate::try_with_capacity(INSTRUCTION_LEN)?,
                 position: 0,
@@ -529,7 +521,7 @@ pub mod base64_unwrap {
     }
 
     /// Fallible [`decode`] (module docs of [`crate::filters`]).
-    pub(crate) fn try_decode(data: &[u8]) -> Result<Vec<u8>, std::collections::TryReserveError> {
+    pub(crate) fn try_decode(data: &[u8]) -> crate::Alloc<Vec<u8>> {
         let mut out = crate::try_with_capacity(padded_capacity(data))?;
         encode_into(data, &mut out);
         Ok(out)

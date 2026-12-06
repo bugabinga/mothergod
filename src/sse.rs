@@ -23,6 +23,7 @@
 use std::marker::PhantomData;
 use std::sync::LazyLock;
 
+use crate::Alloc;
 use crate::logistic::{squash, stretch};
 
 /// Bins per context: 33 points across `[0.0, 1.0]` (32 intervals, the classic
@@ -192,7 +193,7 @@ impl<S: Spacing> Table<S> {
     /// Panics if `contexts` is zero: a table with no contexts could
     /// calibrate nothing, which is a caller bug fixed at construction,
     /// never something adversarial input can trigger.
-    pub(crate) fn try_new(contexts: usize) -> Result<Self, std::collections::TryReserveError> {
+    pub(crate) fn try_new(contexts: usize) -> Alloc<Self> {
         assert!(contexts > 0, "{} must have at least one context", S::NAME);
         let mut bins = crate::try_filled_vec(contexts * BINS, 0.0)?;
         let identity = S::identity();

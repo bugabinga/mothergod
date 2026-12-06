@@ -3,8 +3,8 @@
 //! instance per coded alphabet; the literal mixer in [`crate::literal`] is
 //! built on the coder directly, not on this type.
 
-use crate::Rate;
 use crate::coder::{Decoder, Encoder};
+use crate::{Alloc, Rate};
 
 /// An order-0 adaptive frequency table over `0..alphabet_len` symbols.
 ///
@@ -31,7 +31,7 @@ impl Model {
     /// Panics if `alphabet_len` is zero: a model over no symbols could
     /// encode nothing, which is a caller bug fixed at construction, never
     /// something adversarial input can trigger.
-    pub(crate) fn try_new(alphabet_len: usize) -> Result<Self, std::collections::TryReserveError> {
+    pub(crate) fn try_new(alphabet_len: usize) -> Alloc<Self> {
         let freq = crate::try_filled_vec(alphabet_len, 1u32)?;
         assert!(!freq.is_empty(), "Model alphabet must be non-empty");
         let total = u32::try_from(freq.len()).expect("alphabet_len fits u32");

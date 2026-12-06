@@ -583,10 +583,14 @@ pub(crate) fn rescale_bank(freq: &mut [u32], total: &mut u32, symbol: usize, rat
     }
 }
 
+/// A `T` built by a fallible allocation: `Err` where the allocator refused
+/// and an infallible build would have aborted (hard rule 2, #453).
+pub(crate) type Alloc<T> = Result<T, std::collections::TryReserveError>;
+
 /// An empty `Vec<T>` with room for exactly `n`, or `Err` where
 /// `Vec::with_capacity` would abort (hard rule 2, `rust-craft` skill's
 /// allocation-discipline, #453); `Vec::try_with_capacity` is unstable.
-pub(crate) fn try_with_capacity<T>(n: usize) -> Result<Vec<T>, std::collections::TryReserveError> {
+pub(crate) fn try_with_capacity<T>(n: usize) -> Alloc<Vec<T>> {
     let mut v = Vec::new();
     v.try_reserve_exact(n)?;
     Ok(v)
@@ -604,10 +608,7 @@ pub(crate) fn try_with_capacity<T>(n: usize) -> Result<Vec<T>, std::collections:
 /// execution (#1862). The source stays one cache-sized chunk because a
 /// doubling copy's source outgrows the cache and costs release time
 /// (`research/JOURNAL.md` S2-R40).
-pub(crate) fn try_filled_vec<T: Copy>(
-    n: usize,
-    value: T,
-) -> Result<Vec<T>, std::collections::TryReserveError> {
+pub(crate) fn try_filled_vec<T: Copy>(n: usize, value: T) -> Alloc<Vec<T>> {
     let chunk = (16 * 1024 / size_of::<T>().max(1)).max(1);
     let mut v = try_with_capacity(n)?;
     v.resize(n.min(chunk), value);
@@ -619,7 +620,7 @@ pub(crate) fn try_filled_vec<T: Copy>(
 
 /// `built`'s value, or an abort if the allocator refused: what `vec!` does,
 /// stated once for every `new` that is its `try_new` with no `Err` to return.
-pub(crate) fn abort_on_oom<T>(built: Result<T, std::collections::TryReserveError>) -> T {
+pub(crate) fn abort_on_oom<T>(built: Alloc<T>) -> T {
     built.unwrap_or_else(|_| std::process::abort())
 }
 
@@ -648,9 +649,7 @@ pub(crate) fn fan_out<'scope, T: Send + 'scope>(
 
 /// Fallible `data.to_vec()`: `Err` instead of an abort if the allocator
 /// cannot satisfy `data.len()` bytes (#453).
-pub(crate) fn try_vec_from_slice(
-    data: &[u8],
-) -> Result<Vec<u8>, std::collections::TryReserveError> {
+pub(crate) fn try_vec_from_slice(data: &[u8]) -> Alloc<Vec<u8>> {
     let mut v = try_with_capacity(data.len())?;
     v.extend_from_slice(data);
     Ok(v)
@@ -916,7 +915,7 @@ impl<'w, W: std::io::Write> TryBufWriter<'w, W> {
     /// Matches [`std::io::BufWriter`]'s own default buffer size.
     const CAPACITY: usize = 8 * 1024;
 
-    fn try_new(inner: &'w mut W) -> Result<Self, std::collections::TryReserveError> {
+    fn try_new(inner: &'w mut W) -> Alloc<Self> {
         Ok(Self {
             inner,
             buf: try_with_capacity(Self::CAPACITY)?,

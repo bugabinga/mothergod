@@ -8,9 +8,9 @@
 
 use std::num::NonZeroU32;
 
-use crate::Error;
 use crate::bittree::ALPHABET;
 use crate::codec::copy_checked;
+use crate::{Alloc, Error};
 
 /// Largest backward distance a match may reference at [`Reach::Standard`]:
 /// 1 MiB.
@@ -262,10 +262,7 @@ impl Window {
     /// costing a 16 MiB ring. Fallible so an allocator failure on the
     /// decode path returns `Err` instead of aborting (hard rule 2,
     /// `tests/torture.rs`).
-    pub(crate) fn try_new(
-        reach: Reach,
-        declared_len: usize,
-    ) -> Result<Self, std::collections::TryReserveError> {
+    pub(crate) fn try_new(reach: Reach, declared_len: usize) -> Alloc<Self> {
         let capacity = reach.window().min(declared_len).max(1);
         Ok(Self {
             buf: crate::try_filled_vec(capacity, 0u8)?.into_boxed_slice(),
