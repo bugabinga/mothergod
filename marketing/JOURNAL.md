@@ -40,7 +40,8 @@ that does not change week to week):
 #2073, filed from the same day's survey. README and `/` each gain one
 sentence after "never deletes the input": a compressor, not an archiver,
 so a folder goes through `tar` first, with the pipe to type.
-Checked on a debug build of main at 39c028e: the folder still exits 1
+Checked on a debug build of main at 39c028e ("skills: experiment step 5
+names whose sealed read a line carries (#2083)"): the folder still exits 1
 with `Is a directory`, and `tar -cf - DIR | mothergod` round-trips
 through `-d | tar -tf -`.
 The sentence names `tar -cf - DIR` and leaves the pipe to the grammar
