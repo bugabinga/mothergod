@@ -123,7 +123,7 @@ const BIAS: f64 = 1.0;
 
 /// A [`Counter`] slot's rate is `1 / (count + 1.5)`, its count capped
 /// here, so a slot's adaptation slows to this floor and no further.
-const COUNTER_LIMIT: u16 = 1023;
+pub(crate) const COUNTER_LIMIT: u16 = 1023;
 
 /// The hashed context orders, each one table, in mixer order, ascending,
 /// the first tables of [`Contexts`]. Order 1 is the wire model's own, and
@@ -293,8 +293,7 @@ fn adapt(p: f64, count: u16, bit: bool) -> (f64, u16) {
 }
 
 /// A table of [`adapt`]ed bit probabilities, one per slot, each starting at
-/// one half. The match model's confidence and
-/// [`crate::literal::bit_mix`]'s experts.
+/// one half: the match model's confidence.
 #[derive(Debug, Clone)]
 pub(crate) struct Counter {
     probability: Vec<f32>,

@@ -109,36 +109,62 @@ fn a_byte_repeated_under_one_context_gets_cheaper() {
     );
 }
 
+/// A fixed-point probability as a real.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "a probability in units is at most 2^24, exact"
+)]
+fn real(units: i64) -> f64 {
+    units as f64 / f64::from(1u32 << UNIT_BITS)
+}
+
 #[test]
 fn apm_position_keeps_both_bins_inside_the_row_at_and_past_the_clamp_edges() {
-    for stretched in [
-        f64::NEG_INFINITY,
-        -1e300,
-        -APM_RANGE,
-        0.0,
-        APM_RANGE,
-        1e300,
-        f64::INFINITY,
+    for dot in [
+        i64::MIN,
+        -1 << 40,
+        -APM_HELD - 1,
+        -APM_HELD,
+        0,
+        APM_HELD,
+        APM_HELD + 1,
+        1 << 40,
+        i64::MAX,
     ] {
-        let (lower, fraction) = apm_position(stretched);
+        let (lower, weight) = apm_position(dot);
         assert!(
             lower + 1 < APM_BINS,
-            "stretch {stretched} read past the row at {lower}"
+            "dot {dot} read past the row at {lower}"
         );
         assert!(
-            (0.0..1.0).contains(&fraction),
-            "stretch {stretched} fraction {fraction}"
+            (0..1 << APM_BIN_SHIFT).contains(&weight),
+            "dot {dot} weight {weight}"
         );
     }
-    assert_eq!(apm_position(0.0), (16, 0.0), "zero is the middle bin");
+    let top = (1 << APM_BIN_SHIFT) - 1;
+    assert_eq!(apm_position(0), (16, 0), "zero is the middle bin");
+    assert_eq!(
+        apm_position(1 << APM_BIN_SHIFT),
+        (17, 0),
+        "half a unit is a bin"
+    );
+    assert_eq!(apm_position(-1), (15, top));
+    assert_eq!(apm_position(APM_HELD), (APM_BINS - 2, top));
+    assert_eq!(apm_position(-APM_HELD), (0, 1));
 }
 
 #[test]
 fn a_fresh_apm_row_maps_a_probability_to_itself_within_interpolation_error() {
     let row = fresh_apm_row();
+    assert_eq!(row[16], to_units(0.5), "the middle bin is one half");
     for p in [0.01, 0.2, 0.5, 0.7, 0.99] {
-        let (lower, fraction) = apm_position(stretch(p));
-        let calibrated = row[lower] * (1.0 - fraction) + row[lower + 1] * fraction;
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a stretch times 2^8 is within +-2200"
+        )]
+        let dot = (stretch(p) * f64::from(1u32 << STRETCH_BITS)).round() as i64;
+        let (lower, upper) = apm_position(dot);
+        let calibrated = real(calibrate(&row, lower, upper));
         assert!(
             (calibrated - p).abs() < 0.02,
             "p {p} calibrated {calibrated}"
@@ -147,55 +173,201 @@ fn a_fresh_apm_row_maps_a_probability_to_itself_within_interpolation_error() {
 }
 
 #[test]
-fn table_stretch_is_exact_on_the_grid_and_inside_one_rounding_step_between() {
-    let table = fresh_stretch_table();
-    let half_step = 0.5 / f64::from(STRETCH_STEPS);
-    let clamped = |p: f64| stretch(clamp_probability(p));
-    for i in 0..=STRETCH_STEPS {
-        let p = f64::from(i) / f64::from(STRETCH_STEPS);
-        assert!(
-            (table_stretch(&table, p) - clamped(p)).abs() < 1e-6,
-            "grid point {i}"
-        );
+fn calibrate_weighs_the_two_bins_by_position() {
+    let mut row = [0; APM_BINS];
+    row[3] = to_units(0.25);
+    row[4] = to_units(0.75);
+    let half = 1 << (APM_BIN_SHIFT - 1);
+    assert_eq!(
+        calibrate(&row, 3, 0),
+        i64::from(row[3]),
+        "weight 0 reads the lower bin"
+    );
+    assert_eq!(
+        real(calibrate(&row, 3, half)),
+        0.5,
+        "halfway reads the mean"
+    );
+    let quarter = real(calibrate(&row, 3, half / 2));
+    assert!(
+        (quarter - 0.375).abs() < 1e-6,
+        "a quarter of the way: {quarter}"
+    );
+}
+
+#[test]
+fn nudge_moves_a_bin_toward_its_target_by_the_rate_times_its_weight() {
+    let full = 1 << APM_BIN_SHIFT;
+    let mut bin = to_units(0.5);
+    nudge(&mut bin, UNIT, full);
+    let moved = real(i64::from(bin));
+    assert!((moved - (0.5 + APM_RATE * 0.5)).abs() < 1e-6, "{moved}");
+
+    let mut half = to_units(0.5);
+    nudge(&mut half, 0, full / 2);
+    let moved = real(i64::from(half));
+    assert!((moved - (0.5 - APM_RATE * 0.25)).abs() < 1e-6, "{moved}");
+
+    let mut idle = to_units(0.3);
+    nudge(&mut idle, 0, 0);
+    assert_eq!(idle, to_units(0.3), "a zero weight moves nothing");
+
+    let mut top = to_units(0.9);
+    for _ in 0..10_000 {
+        nudge(&mut top, UNIT, full);
     }
-    // `stretch` rises with `p`, so the table's error at `p` is at most the
-    // rise across the rounding interval around it.
-    for i in 1..4000 {
-        let p = f64::from(i) * 0.000_25 + 0.000_013;
-        let bound = clamped(p + half_step) - clamped(p - half_step) + 1e-6;
+    let top = i64::from(top);
+    assert!(top <= UNIT && top > UNIT - UNIT / 100, "{top}");
+}
+
+#[test]
+fn the_stretch_table_holds_the_clamped_stretch_rounded_to_its_fixed_point() {
+    let table = fresh_stretch_table();
+    let last = STRETCH_STEPS as usize;
+    assert_eq!(table.len(), last + 1);
+    assert_eq!(table[last / 2], 0, "stretch of one half is zero");
+    assert_eq!(table[0], -table[last], "the clamp is symmetric");
+    let half_step = 0.5 / f64::from(1u32 << STRETCH_BITS);
+    for (i, &value) in (0u32..).zip(&table) {
+        let want = stretch(clamp_probability(f64::from(i) / f64::from(STRETCH_STEPS)));
+        let got = from_stretch(i64::from(value));
         assert!(
-            (table_stretch(&table, p) - clamped(p)).abs() <= bound,
-            "p {p}: {} against {}",
-            table_stretch(&table, p),
-            clamped(p)
+            (got - want).abs() <= half_step,
+            "entry {i}: {got} against {want}"
         );
     }
 }
 
 #[test]
-fn table_stretch_reads_inside_the_table_for_every_probability_the_walk_holds() {
-    let table = fresh_stretch_table();
-    for p in [0.0, f64::MIN_POSITIVE, 0.5, 1.0 - f64::EPSILON, 1.0] {
-        assert!(table_stretch(&table, p).is_finite(), "p {p}");
-    }
-}
-
-#[test]
-fn table_squash_follows_squash_within_its_interpolation_error_and_saturates_past_the_range() {
+fn the_squash_table_follows_squash_within_rounding_and_holds_the_clamp_past_its_span() {
     let table = fresh_squash_table();
-    assert_eq!(table.len(), SQUASH_ENTRIES);
-    for i in -2000..=2000 {
-        let x = f64::from(i) * 0.005;
-        let inside = x.abs() < SQUASH_RANGE;
-        let want = squash(x.clamp(-SQUASH_RANGE, SQUASH_RANGE));
-        let got = table_squash(&table, x);
+    assert_eq!(squash_index(0), table.len() / 2);
+    assert_eq!(table[squash_index(0)], to_units(0.5));
+    assert_eq!(squash_index(i64::MIN), 0);
+    assert_eq!(squash_index(-SQUASH_HALF - 1), 0);
+    assert_eq!(squash_index(SQUASH_HALF), table.len() - 1);
+    assert_eq!(squash_index(i64::MAX), table.len() - 1);
+    assert_eq!(i64::from(table[0]), MIN_UNITS);
+    assert_eq!(i64::from(table[table.len() - 1]), MAX_UNITS);
+    let half_unit = real(1) / 2.0;
+    for x in -SQUASH_HALF..SQUASH_HALF {
+        let got = real(i64::from(table[squash_index(x)]));
+        let want = clamp_probability(squash(from_stretch(x)));
         assert!(
-            (got - want).abs() < if inside { 2e-5 } else { 1e-6 },
+            (got - want).abs() <= half_unit,
             "x {x}: {got} against {want}"
         );
     }
+}
+
+#[test]
+fn each_reciprocal_is_its_rate_rounded() {
+    for (count, &reciprocal) in (0u32..).zip(&RECIPROCALS) {
+        let exact = f64::from(1u32 << RECIPROCAL_BITS) / (f64::from(count) + 1.5);
+        let got = f64::from(u32::try_from(reciprocal).expect("below 2^24"));
+        assert!(
+            (got - exact).abs() <= 0.5,
+            "count {count}: {got} against {exact}"
+        );
+    }
+}
+
+#[test]
+fn a_slot_rounds_its_probability_to_the_nearest_stretch_entry() {
+    let at = |p: u32| p << COUNT_BITS;
+    let slots = Slots(vec![
+        Slots::FRESH,
+        at(0),
+        at(511),
+        at(512),
+        at((1 << PROBABILITY_BITS) - 1) | 7,
+    ]);
+    let steps = STRETCH_STEPS as usize;
+    assert_eq!(slots.stretch_index(0), steps / 2, "fresh is one half");
+    assert_eq!(slots.stretch_index(1), 0);
+    assert_eq!(slots.stretch_index(2), 0, "under half a step rounds down");
+    assert_eq!(slots.stretch_index(3), 1, "half a step rounds up");
+    assert_eq!(slots.stretch_index(4), steps, "the top, whatever the count");
+}
+
+#[test]
+fn a_slot_follows_the_float_counter_rule_within_its_resolution() {
+    // The reference is `cm_path::Counter`'s rule in f64. Each integer step
+    // floors, at most 2^-22 off, and the error decays at the step's own
+    // rate, so it stays under about COUNTER_LIMIT * 2^-22.
+    let mut slots = Slots::try_new(1).expect("one slot");
+    let mut p = 0.5f64;
+    let mut count = 0u16;
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    for step in 0..3_000 {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let bit = (state >> 33) % 10 < 7;
+        slots.update(0, bit);
+        p += (f64::from(u8::from(bit)) - p) / (f64::from(count) + 1.5);
+        count = (count + 1).min(COUNTER_LIMIT);
+        let got = f64::from(slots.0[0] >> COUNT_BITS) / f64::from(1u32 << PROBABILITY_BITS);
+        assert!((got - p).abs() < 1e-3, "step {step}: {got} against {p}");
+        assert_eq!(
+            slots.0[0] % (1 << COUNT_BITS),
+            u32::from(count),
+            "step {step}"
+        );
+    }
+}
+
+#[test]
+fn a_slot_stays_inside_its_field_under_a_run_of_either_bit() {
+    // At the count limit a slot moves 1 / 1024.5 of its gap a step, so
+    // 30,000 steps close the gap to under 2^-40 of where it started.
+    let mut slots = Slots::try_new(1).expect("one slot");
+    for _ in 0..30_000 {
+        slots.update(0, true);
+    }
+    let high = slots.0[0] >> COUNT_BITS;
+    assert!(high < 1 << PROBABILITY_BITS, "{high}");
+    // The step floors, so a run of ones stalls once a step rounds to zero,
+    // about 2^10 short of the top: one stretch entry below it.
     assert!(
-        (table_squash(&table, 0.0) - 0.5).abs() < 1e-12,
-        "squash(0) is one half"
+        slots.stretch_index(0) + 1 >= STRETCH_STEPS as usize,
+        "{high}"
+    );
+    for _ in 0..30_000 {
+        slots.update(0, false);
+    }
+    assert_eq!(
+        slots.stretch_index(0),
+        0,
+        "a run of zeros reaches the bottom"
+    );
+}
+
+#[test]
+fn mix_is_the_fixed_point_dot_and_train_moves_it_toward_the_target() {
+    let weights = [INITIAL_WEIGHT; INPUTS];
+    let one = 1 << STRETCH_BITS;
+    let inputs = [one, -2 * one, 0, BIAS];
+    assert_eq!(
+        mix(&weights, &inputs),
+        (i64::from(INITIAL_WEIGHT) * i64::from(one - 2 * one + BIAS)) >> WEIGHT_BITS
+    );
+    let p = i64::from(to_units(0.3));
+
+    let mut up = weights;
+    train(&mut up, &inputs, UNIT, p);
+    assert!(
+        mix(&up, &inputs) > mix(&weights, &inputs),
+        "a one pulls the dot up"
+    );
+    assert_eq!(up[2], weights[2], "a zero input keeps its weight");
+    let step = f64::from(up[0] - weights[0]) / f64::from(1u32 << WEIGHT_BITS);
+    assert!((step - MIXER_RATE * 0.7).abs() < 1e-3, "step {step}");
+
+    let mut down = weights;
+    train(&mut down, &inputs, 0, p);
+    assert!(
+        mix(&down, &inputs) < mix(&weights, &inputs),
+        "a zero pulls it down"
     );
 }
