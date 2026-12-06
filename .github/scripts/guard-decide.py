@@ -82,13 +82,20 @@ def _utc(epoch):
     return time.strftime("%Y-%m-%d %H:%M", time.gmtime(epoch)) + " UTC"
 
 
-def project(allowance):
+def project(allowance, now=0):
     """The ledger issue body as a projection: parse here, arithmetic in allowance.py.
 
     The arithmetic is shared with retrospect's budget footer so the advisory
     a BDFL reads and the throttle the guard applies are one computation
     (issue #533). None means "no usable reading" or "reaches the reset";
     both leave every caller in its normal tier.
+
+    A reading whose reset is at or before `now` is also None: its window
+    has lapsed, and the window the wake spends from opened at zero. The
+    ledger is written only by sessions that ran, so a week with none (the
+    operator's pause, #2061) leaves the last reading standing, and on
+    2026-12-05 it skipped every discretionary wake on a projected
+    exhaustion of 11-30 against a reset of 12-03, both already past.
     """
     ledger = _fenced(allowance)
     if ledger is None:
@@ -97,9 +104,12 @@ def project(allowance):
     # the reading now. One .get carries the transition.
     reading = ledger.get("current", ledger) if isinstance(ledger, dict) else {}
     try:
-        return project_reading(reading["observedAt"], reading["resetsAt"], reading["utilization"])
+        projection = project_reading(reading["observedAt"], reading["resetsAt"], reading["utilization"])
     except (TypeError, KeyError, AttributeError):
         return None
+    if projection and projection["resets"] <= now:
+        return None
+    return projection
 
 
 def miss(projection):
@@ -153,7 +163,7 @@ def decide(role, roles, ledger, allowance, now=0, discretionary=False):
     because the run log is the only place this decision is visible.
     """
     entry = roles.get(role) or {}
-    projection = project(allowance)
+    projection = project(allowance, now)
 
     if projection and discretionary:
         fraction = keep_fraction(projection)
@@ -215,19 +225,20 @@ def main():
         print(f"ok|||models.json unreadable ({exc}); using action defaults|")
         return
     allowance = os.environ.get("ALLOWANCE", "")
+    now = time.time()
     fields = decide(
         role,
         roles,
         os.environ.get("LEDGER", ""),
         allowance,
-        time.time(),
+        now,
         os.environ.get("DISCRETIONARY", "") == "true",
     )
     # Fifth field, for the guard table (#891 slice 3): the week-average burn
     # the decision read, as %/h, '' when the reading reaches the reset or
     # there is none. The same project() decide() ran, so the row says what
     # the gate saw.
-    projection = project(allowance)
+    projection = project(allowance, now)
     rate = f"{projection['rate'] * 3600 * 100:.3f}" if projection else ""
     print("|".join((*fields, rate)))
 
