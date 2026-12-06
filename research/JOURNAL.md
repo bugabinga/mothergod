@@ -10797,7 +10797,7 @@ record.
   under the loop-vectorize remark (#1930); f32 weights or a packed
   `Counter` slot, the two cuts the class's remaining gap names first.
   `research/progress.jsonl` it342 to it345. The committed rate driver:
-  S2-A161.
+  S2-A161. The vectorized loops per stage: S2-A169.
 - S2-A161 | ACCEPTED | Charter #1922 question 2, class (b)'s rate
   driver, the capability a rate try needs before it runs (#2013's loop
   rule; the BDFL's direction on #1922 of 2026-11-19). Hypothesis: the walk
@@ -11230,3 +11230,32 @@ record.
   ones-run stall's cost on data that sits near one; the heap index past
   the driver's noise, which needs a narrower margin than 8%.
   `research/progress.jsonl` it365 to it373.
+- S2-A169 | ACCEPTED | Issue #1930's last output, the proof ADR-0053 asks
+  of a layout before charter #1922 question 2 prices it: which loops LLVM
+  vectorized, per stage, from one command, `cargo run -p mothergod-bench
+  --release --bin decode_profile -- --vectorized`. Hypothesis: the
+  optimized IR names every vectorized loop and, through its latch's inline
+  chain, the function it sits in, where the loop-vectorize remark names
+  neither: rustc prints none above one codegen unit, and each names only
+  the innermost inlined location. | Mechanism: the bin emits the library's
+  and the CLI binary's IR with line tables at one codegen unit into
+  `target/profile-ir`, the one unit count at which rustc writes the IR to
+  the file `--emit` names, and demangles its symbols with `c++filt`.
+  `mothergod_bench::decode_profile::Vectorized` takes each latch whose loop
+  ID lists `llvm.loop.isvectorized`, walks its `!dbg` location's
+  `inlinedAt` chain innermost first through S2-A154's `RULES`, and counts
+  one loop per distinct location, because a vector body and its scalar
+  remainder share one. A count per `define` would drop every inlined
+  function. | Measured, main at `39c028e`, version 22, rustc 1.100.1,
+  x86-64 baseline: 35 distinct vectorized loops, every latch with a
+  `!dbg`. `upper_half_masses` 3, each the `sum` over `row[mid..hi]` at
+  `src/literal.rs:431`; `Literal::update` 1 and `Model::decode` 1, each
+  `rescale_bank`'s halving at `src/lib.rs:578`; `rest` 30, no ruled
+  function in their chains. None in SSE, the mix, the walk, the bit
+  decode, the token and offset decode, or the copy. #1930's reading at
+  `9df4445` named no vectorized loop in `upper_half_masses`. | Verdict:
+  **accepted** (`kind: "patch"`, null deltas), the capability tests
+  passing. | **Not measured:** the shipped 16-unit build, whose inlining
+  can differ; loops that stayed scalar, which LLVM leaves unmarked;
+  whether a vectorized loop is hot, which the stage table's seconds
+  answer. `research/progress.jsonl` it374.
