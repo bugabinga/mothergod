@@ -39,7 +39,10 @@ Its verdict is `accepted` when the focused capability tests pass, otherwise
 A try the research loop reverts on its train delta (ADR-0070) records
 `val_delta_bpb` null and verdict `rejected`: the sealed set is read once
 per session, for the keeper, and a kept try carries the keeper's
-`val_delta_bpb`. Null deltas are invalid for every other record.
+`val_delta_bpb`.
+A kept try that is not the session's last names the keeper's id in its
+`corpus`, because its sealed figures are not its own build's (#2078).
+Null deltas are invalid for every other record.
 
 `decode_cost_delta` is required on a slice that changes what `decode` does
 (a wiring slice, a format bump) and absent otherwise: the change in
