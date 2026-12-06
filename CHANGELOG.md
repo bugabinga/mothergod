@@ -317,6 +317,11 @@ release.
 
 ### Fixed
 
+- bench: a gzip, zstd or xz rate in a `docs/benchmarks/` frontier table no
+  longer rests on one stalled timing: a row more than 2x slower to encode,
+  or 1.5x slower to decode, than the faster adjacent level of its tool is
+  timed again and keeps the quicker time. Canterbury's `xz -5` had read a
+  5.1 MB/s decode beside neighbours at 55 to 68 (#2069).
 - library: `decodes_incrementally` answers for a frame the encoder chose a
   2 MiB reach for, where it returned `Err(Corrupt)` for a frame `decompress`
   accepts, so a streaming caller no longer rejects large text frames up front

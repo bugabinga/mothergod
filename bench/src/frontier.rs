@@ -12,7 +12,7 @@
 //! same row as columns, not as a second plane.
 
 use crate::baseline::bits_per_byte;
-use crate::field::FieldPoint;
+use crate::field::{FieldPoint, Tool};
 use crate::finals::{FileMeasurement, mb_per_sec};
 use crate::graph::escape_markdown_cell;
 use std::fmt::Write as _;
@@ -111,6 +111,54 @@ pub fn speed_shares(mothergod: &Row, field: &[Row]) -> Option<(f64, f64)> {
             mothergod.decode_mbps() / decode,
         )
     })
+}
+
+/// How many times slower than the faster of its adjacent same-tool levels
+/// a field row's encode rate may read before [`stalled_rows`] names it.
+///
+/// Encode work grows with level, so a real cliff sits between adjacent
+/// levels: over every Canterbury and Silesia report in git history, rows
+/// read down to 0.31 of their faster neighbour (`zstd -13` on Silesia) and
+/// 0.43 (`xz -9e` against `xz -9`), while the stalled rows read 0.07 to
+/// 0.23. A real cliff named here costs one more timing and stands.
+pub const ENCODE_STALL_FACTOR: f64 = 2.0;
+
+/// [`ENCODE_STALL_FACTOR`]'s twin for decode MB/s: tighter, because an LZ
+/// decoder's work hardly depends on the encoder's level. Over the same
+/// history, unstalled rows read at least 0.70 of their faster neighbour and
+/// stalled ones at most 0.54 (`xz -4` in the report of issue #2069).
+pub const DECODE_STALL_FACTOR: f64 = 1.5;
+
+/// Indices of the rows of `field`, each beside the tool that produced it,
+/// whose encode rate times [`ENCODE_STALL_FACTOR`] or decode rate times
+/// [`DECODE_STALL_FACTOR`] reads under the faster of their adjacent rows
+/// of the same tool (issue #2069).
+///
+/// `field` lists each tool's levels in ascending order, as
+/// [`crate::field::competitors`] does: adjacency is position. The faster
+/// neighbour, not the slower, is the yardstick, because a stall only ever
+/// subtracts rate, so the faster of two is the one less likely stalled; two
+/// stalled neighbours of one row (`xz -5` and `xz -6` in that report) then
+/// do not hide each other. A row with no same-tool neighbour is never named.
+#[must_use]
+pub fn stalled_rows(field: &[(Tool, Row)]) -> Vec<usize> {
+    let faster_neighbour = |i: usize, rate: fn(&Row) -> f64| {
+        let tool = field[i].0;
+        [i.checked_sub(1), i.checked_add(1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|j| field.get(j))
+            .filter(|(neighbour, _)| *neighbour == tool)
+            .map(|(_, row)| rate(row))
+            .fold(0.0, f64::max)
+    };
+    (0..field.len())
+        .filter(|&i| {
+            let row = &field[i].1;
+            row.encode_mbps() * ENCODE_STALL_FACTOR < faster_neighbour(i, Row::encode_mbps)
+                || row.decode_mbps() * DECODE_STALL_FACTOR < faster_neighbour(i, Row::decode_mbps)
+        })
+        .collect()
 }
 
 /// The competitor levels beside mothergod on the ratio/encode-speed plane.
@@ -270,7 +318,11 @@ pub fn format_section(mothergod: &Row, others: &[Row], field: &[Row]) -> String 
          MB/s are total bytes over total wall-clock seconds, and peak MiB is \
          the largest resident set of any one process (`/usr/bin/time -f %M`). \
          The speed axis of the neighbour lines is encode MB/s (issue \
-         #1340). `mothergod` is the default level, `-3`; the other bold rows \
+         #1340). A gzip, zstd or xz row reading more than \
+         {ENCODE_STALL_FACTOR}x slower to encode or {DECODE_STALL_FACTOR}x \
+         slower to decode than the faster adjacent level of its tool was \
+         timed again, and keeps each process's quicker time (issue #2069). \
+         `mothergod` is the default level, `-3`; the other bold rows \
          are the other levels, each with its own neighbour lines (issue \
          #1708), and the level timed apart has its own section below \
          (issues #1824, #1926). The last two lines are the default level's encode and \
@@ -322,9 +374,9 @@ pub fn format_level_section(level: &Row, field: &[Row], machine: Machine<'_>) ->
 mod tests {
     use super::{
         Machine, Neighbours, Row, SPEED_REFERENCE, format_level_section, format_level_table,
-        format_section, format_table, neighbours, speed_shares,
+        format_section, format_table, neighbours, speed_shares, stalled_rows,
     };
-    use crate::field::FieldPoint;
+    use crate::field::{FieldPoint, Tool};
     use crate::finals::FileMeasurement;
 
     fn point(
@@ -374,6 +426,58 @@ mod tests {
             (r.original_len, r.compressed_len, r.peak_rss_kib),
             (0, 0, None)
         );
+    }
+
+    /// `tool` at `level` over one 1,000,000-byte file, encoding at
+    /// `encode_mbps` and decoding at `decode_mbps`.
+    fn rated(tool: Tool, level: &str, encode_mbps: f64, decode_mbps: f64) -> (Tool, Row) {
+        let label = format!("{} -{level}", tool.command());
+        let p = point(500_000, 1.0 / encode_mbps, 1.0 / decode_mbps, (1024, 512));
+        (tool, Row::aggregate(&label, &[(1_000_000, p)]))
+    }
+
+    #[test]
+    fn rows_slower_than_their_faster_neighbour_are_named_on_either_axis() {
+        // The rows of issue #2069's Canterbury report: gzip -3 encode and
+        // xz -4 to -6 decode read stalled; xz -3 and -7 have one stalled
+        // neighbour and a clean reading of their own.
+        let field = [
+            rated(Tool::Gzip, "2", 54.0, 115.1),
+            rated(Tool::Gzip, "3", 4.962, 7.557),
+            rated(Tool::Gzip, "4", 50.0, 117.0),
+            rated(Tool::Xz, "3", 9.0, 65.6),
+            rated(Tool::Xz, "4", 4.898, 35.077),
+            rated(Tool::Xz, "5", 2.737, 5.063),
+            rated(Tool::Xz, "6", 3.568, 18.996),
+            rated(Tool::Xz, "7", 3.944, 54.728),
+        ];
+        assert_eq!(stalled_rows(&field), [1, 4, 5, 6]);
+    }
+
+    #[test]
+    fn a_real_cliff_a_tool_boundary_and_an_exact_factor_name_no_row() {
+        let field = [
+            // Encode exactly ENCODE_STALL_FACTOR slower: at the line, not past it.
+            rated(Tool::Gzip, "8", 4.0, 64.0),
+            rated(Tool::Gzip, "9", 2.0, 64.0),
+            // A different tool is never a neighbour, however much faster.
+            rated(Tool::Zstd, "1", 400.0, 1000.0),
+            rated(Tool::Zstd, "2", 300.0, 1000.0),
+            // A real encode cliff inside the factor, decode inside its own.
+            rated(Tool::Xz, "3", 9.0, 64.0),
+            rated(Tool::Xz, "4", 5.0, 48.0),
+        ];
+        assert_eq!(stalled_rows(&field), [] as [usize; 0]);
+    }
+
+    #[test]
+    fn a_row_with_no_same_tool_neighbour_is_never_named() {
+        let field = [
+            rated(Tool::Gzip, "9", 50.0, 100.0),
+            rated(Tool::Zstd, "22", 0.001, 0.001),
+            rated(Tool::Xz, "0", 50.0, 100.0),
+        ];
+        assert_eq!(stalled_rows(&field), [] as [usize; 0]);
     }
 
     #[test]
