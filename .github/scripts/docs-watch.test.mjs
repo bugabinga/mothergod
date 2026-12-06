@@ -119,7 +119,7 @@ test("index deltas name pages that appeared and vanished", () => {
   assert.match(next.body, /\*\*page gone\*\*.*settings/);
 });
 
-test("dated rounds accumulate newest first and stay bounded", () => {
+test("dated rounds accumulate newest first, and none is dropped while the body fits", () => {
   let body = run("", indexWith(BASE_URLS), pagesWith()).body;
   for (let i = 0; i < 15; i++) {
     body = run(
@@ -130,12 +130,51 @@ test("dated rounds accumulate newest first and stay bounded", () => {
     ).body;
   }
   const rounds = stateOf(body).rounds;
-  assert.equal(rounds.length, 12, "the ledger keeps KEEP_ROUNDS rounds");
+  assert.equal(rounds.length, 16, "the first round and all 15 after it");
   assert.equal(rounds[0].date, "2026-10-15", "newest first");
   assert.ok(
     body.indexOf("### 2026-10-15") < body.indexOf("### 2026-10-14"),
     "rendered newest first too",
   );
+});
+
+// GitHub refuses an issue body over 65,536 bytes, and the refused edit takes
+// the saved state with it, so the watch stays red until someone trims by
+// hand. #578 reached 63,155 with 11 rounds, under a bound that counted
+// rounds (#2076).
+const BODY_BUDGET = 60000;
+
+// Two disjoint indexes of 40 pages: alternating them makes every round
+// report 40 pages new and 40 gone, about 18K of ledger, while the index
+// itself stays 40 entries.
+const fatIndex = (side) =>
+  indexWith(
+    Array.from({ length: 40 }, (_, i) => `https://code.claude.com/docs/en/${side}-reference-page-${i}.md`),
+  );
+
+test("a ledger past the budget sheds its oldest rounds, never the newest", () => {
+  let body = run("", fatIndex("a"), pagesWith()).body;
+  for (let i = 0; i < 8; i++) {
+    body = run(body, fatIndex(i % 2 ? "a" : "b"), pagesWith(), `2026-10-${String(i + 1).padStart(2, "0")}`).body;
+    assert.ok(Buffer.byteLength(body) <= BODY_BUDGET, `round ${i + 1} fits the budget`);
+  }
+  const dates = stateOf(body).rounds.map((r) => r.date);
+  assert.ok(dates.length < 9, "nine rounds were written and they do not all fit");
+  assert.deepEqual(
+    dates,
+    ["08", "07", "06", "05", "04", "03", "02", "01"].slice(0, dates.length).map((d) => `2026-10-${d}`),
+    "the survivors are the newest, in order",
+  );
+  assert.equal(body.match(/^### /gm).length, dates.length, "a dropped round leaves the rendering too");
+});
+
+test("a body no dropped round can fit fails the run rather than posting past the cap", () => {
+  const huge = indexWith(
+    Array.from({ length: 700 }, (_, i) => `https://code.claude.com/docs/en/a-page-with-a-long-enough-name-${i}.md`),
+  );
+  const res = run("", huge, pagesWith());
+  assert.notEqual(res.status, 0, "an unsavable ledger must go red, not post a truncated state");
+  assert.match(res.err, /no older round left to drop, over the 60000 budget/);
 });
 
 test("an unreadable prior body restarts the watch instead of crashing", () => {
