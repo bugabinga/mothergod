@@ -69,6 +69,25 @@ fn walk_lands_on_every_byte_value_with_each_probability_inside_the_clamp() {
     }
 }
 
+#[test]
+fn the_walk_hands_its_coder_walk_nodes_midpoints_for_every_byte() {
+    let mut model = BitMix::new();
+    for byte in 0..=255u8 {
+        let symbol = usize::from(byte);
+        let mut mids = Vec::new();
+        model.walk(Context::default(), |mid, _| {
+            mids.push(mid);
+            symbol >= mid
+        });
+        let mut expected = Vec::new();
+        bittree::walk_nodes(|_, _, _, mid, _| {
+            expected.push(mid);
+            symbol >= mid
+        });
+        assert_eq!(mids, expected, "byte {byte}");
+    }
+}
+
 #[allow(
     clippy::disallowed_methods,
     reason = "test oracle: the cost of a decision, which no stream depends on"

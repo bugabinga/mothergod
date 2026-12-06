@@ -425,8 +425,16 @@ impl BitMix {
             align_key(context) * SSE_CONTEXTS,
         ];
         let key = weight_index(context);
-        bittree::walk_nodes(|depth, prefix, _lo, mid, _hi| {
-            let node = bittree::sse_context(depth, prefix);
+        // The tree `bittree::walk_nodes` walks, by heap index: one at the
+        // root, `2h + bit` below `h`. A node's slot `h - 1` is
+        // `bittree::sse_context` of its depth and prefix, and its midpoint
+        // is its right child's leftmost leaf, less the alphabet. Shifts
+        // only: `walk_nodes`'s `lo / width` compiles to a `div` a node, on
+        // the walk's serial chain (`research/JOURNAL.md` S2-A170).
+        let mut heap = 1usize;
+        for depth in 0..DEPTHS {
+            let node = heap - 1;
+            let mid = ((2 * heap + 1) << (DEPTHS - 1 - depth)) - bittree::ALPHABET;
             let slots = bases.map(|base| base + node);
             let table = &self.stretch_table;
             let stretched = [
@@ -435,7 +443,7 @@ impl BitMix {
                 table[self.align.stretch_index(slots[2])],
                 BIAS,
             ];
-            let weights = &mut self.weights[depth as usize * WEIGHT_CONTEXTS + key];
+            let weights = &mut self.weights[depth * WEIGHT_CONTEXTS + key];
             let dot = mix(weights, &stretched);
             let p = i64::from(self.squash_table[squash_index(dot)]);
 
@@ -455,8 +463,14 @@ impl BitMix {
             self.order1.update(slots[0], bit);
             self.back2.update(slots[1], bit);
             self.align.update(slots[2], bit);
-            bit
-        })
+            heap = 2 * heap + usize::from(bit);
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "after DEPTHS levels heap is in [ALPHABET, 2 * ALPHABET), so heap - ALPHABET fits u8"
+        )]
+        let byte = (heap - bittree::ALPHABET) as u8;
+        byte
     }
 }
 
