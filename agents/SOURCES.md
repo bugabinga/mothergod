@@ -145,6 +145,21 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2026-12-06: deep survey. Docs-intel rounds 2026-11-28 and 2026-12-05
+  (#578). REJECTED: Claude Ship, the 11-28 pages (Code Review, PR
+  Steward, Claude Approvals), because all three need a Team or
+  Enterprise organization and bill usage credits, and the fleet is
+  subscription-only; the reviewer seat and `stalled-prs` already cover
+  review, fixes and merge gating. The 12-05 round changed six reference
+  pages and named no content; `github-actions` read whole, no new
+  input, and it does not name the fork opt-in input either. Own
+  substrate: five seats claude-code-action 1.0.286 to 1.0.290, the
+  BDFL's 1.0.276 to 1.0.286, the pin the five ran (#2064, superseding
+  dependabot's #2063); the fork input waits on the BDFL's next pin
+  (#2065). Ladders held: the model-intel index (#164) scores
+  `claude-opus-5-5` at 59.1 above `claude-fable-5-2-medium` at 56.3,
+  but the BDFL runs fable at xhigh, which the index does not score;
+  revisit when it does or when the seat's runs say otherwise.
 - 2026-11-26: deep survey, the seventh-day clause after the operator's
   pause (#2030). Docs-intel round 2026-11-21 (#578): six reference pages
   changed, none added, no content named (#2014), so the read went
