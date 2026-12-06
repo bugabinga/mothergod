@@ -74,6 +74,15 @@ test("order is ROADMAP.md's section order, which is rank", () => {
   const roadmap = readFileSync(new URL("../../ROADMAP.md", import.meta.url).pathname, "utf-8");
   const sections = [...roadmap.matchAll(/^## (M\d+)/gm)].map((m) => m[1]);
   assert.ok(sections.length > 1, "ROADMAP.md has milestone sections");
+  // The comparison below tells file order from id order only while the two
+  // differ. On a roadmap whose sections ascend by id, a status-data.py that
+  // sorts by id passes it, so that roadmap is refused here by name (#1456).
+  const ids = sections.map((s) => Number(s.slice(1)));
+  assert.ok(
+    ids.some((id, i) => i > 0 && id < ids[i - 1]),
+    "ROADMAP.md's sections ascend by id, so this test no longer tells file order from "
+      + "a sort by id: give status-data.py a roadmap path and test a fixture with out-of-order ids",
+  );
   assert.deepEqual(
     up.milestones.map((m) => m.id),
     sections,
