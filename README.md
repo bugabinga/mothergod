@@ -103,8 +103,10 @@ cmp FILE FILE.out   # silence means the round trip was lossless
 ```
 
 Given a file, it writes `<file>.mgdc` beside it, and unlike `gzip` it never
-deletes the input. `--help` lists the rest on one screen: flags you know from
-`gzip`, four encoder levels, and no tuning knobs. On Silesia, `-2` writes
+deletes the input. It is a compressor, not an archiver, so a folder goes
+through `tar` first, as with `xz` and `zstd`: pipe `tar -cf - DIR` into it.
+`--help` lists the rest on one screen: flags you know from `gzip`, four encoder
+levels, and no tuning knobs. On Silesia, `-2` writes
 2.205 bits/byte at 1.890 MB/s and `-1` writes 2.361 bits/byte at 3.375 MB/s,
 against the default `-3`'s 1.976 bits/byte at 0.209 MB/s. `zstd -6` still
 writes smaller files than `-1`, and faster: the levels shorten the wait, they
