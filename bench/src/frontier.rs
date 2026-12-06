@@ -438,14 +438,17 @@ mod tests {
 
     #[test]
     fn rows_slower_than_their_faster_neighbour_are_named_on_either_axis() {
-        // The rows of issue #2069's Canterbury report: gzip -3 encode and
-        // xz -4 to -6 decode read stalled; xz -3 and -7 have one stalled
-        // neighbour and a clean reading of their own.
+        // The rows of issue #2069's Canterbury report, its default-level
+        // frontier as #2068 published it: gzip -3 encode and xz -4 to -6
+        // decode read stalled; gzip -2, -4 and xz -3, -7 have one stalled
+        // neighbour and a clean reading of their own. xz -4 is named on
+        // encode too, at 0.39 of xz -3: a real cliff (the report's other
+        // runner reads 0.38), the one re-time ENCODE_STALL_FACTOR accepts.
         let field = [
-            rated(Tool::Gzip, "2", 54.0, 115.1),
+            rated(Tool::Gzip, "2", 73.702, 115.060),
             rated(Tool::Gzip, "3", 4.962, 7.557),
-            rated(Tool::Gzip, "4", 50.0, 117.0),
-            rated(Tool::Xz, "3", 9.0, 65.6),
+            rated(Tool::Gzip, "4", 62.020, 116.998),
+            rated(Tool::Xz, "3", 12.583, 65.610),
             rated(Tool::Xz, "4", 4.898, 35.077),
             rated(Tool::Xz, "5", 2.737, 5.063),
             rated(Tool::Xz, "6", 3.568, 18.996),
