@@ -202,7 +202,8 @@ and the session lands:
    regression reverts every kept try. Then append every kept try's line,
    in the order the tries ran: its own train delta, the keeper's
    `val_delta_bpb`, verdict `rejected` after a regression and `accepted`
-   otherwise.
+   otherwise. A line carrying another try's sealed read names that try
+   in its `corpus` (`research/README.md`).
 6. Record one journal entry for the idea: the keeper's mechanism and
    sealed verdict, then its tries in the order they ran, by progress id
    with their train deltas; the lead's bullet gets its one pointer
