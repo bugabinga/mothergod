@@ -11164,4 +11164,69 @@ record.
   and the mixer's dot isolated by ablation under S2-A166's closure (the
   next cut is the squash, S2-A166's second largest part after the APM, or
   a layout with fewer dependent loads per node); a literal stream past L2,
-  Silesia's. `research/progress.jsonl` it360 to it364.
+  Silesia's. `research/progress.jsonl` it360 to it364. The integer walk:
+  S2-A168.
+- S2-A168 | ACCEPTED, unwired | Charter #1922 question 2, class (b)'s
+  rate: the walk in lpaq1's integer fixed point. Hypothesis: S2-R46's
+  chain model was the wrong model; the walk is bound by its instruction
+  count, roughly 250 a node counted by hand in `bit_mix_rate`'s
+  disassembly at `9df4445`,
+  most of it float-to-integer conversions and their saturation, so
+  integer slots, mixer and APM cut decode time past the rate driver's
+  margin with train held within 0.001 of S2-A167's keeper. | Mechanism:
+  a slot is one `u32`, a 22-bit probability over a 10-bit count, moved
+  `1 / (count + 1.5)` of the way by a rounded reciprocal table and an
+  arithmetic shift; the stretch table is read at a shift of it. Stretch,
+  weights and the dot are fixed point (8 and 16 fraction bits); the dot
+  indexes the squash table, 4,608 entries at 1/256 with no
+  interpolation, and the APM bin directly. The squash table, the APM's
+  bins and the coded probability are 24-bit units, and the coded
+  probability becomes an `f64` once, for the coder. The evidence for the
+  model: two bit-identical cuts to the chain's latency (it365, it366)
+  and one to bounds checks (it368) moved nothing, while every cut that
+  removed conversion instructions moved past the margin. A floored step
+  stalls a run of ones about 2^10 units short of the top, one stretch
+  entry; a run of zeros reaches zero. | Measured, main at `9df4445`,
+  version 22, release build, AMD EPYC 9V74 runner, 219,956 literal bytes,
+  under S2-A166's closure, each verdict against one `measure` file of its
+  champion's build, three `verdict` runs a try unless noted. Main's ratio
+  **0.1412** (spread 0.5%, margin 8.0%). Kept: it367, the five
+  float-to-index casts through `u32` rather than `usize`, whose unsigned
+  64-bit conversion costs two `cvttsd2si`, a mask sequence and two
+  branches, ratio 0.1296, 0.1284 and 0.1279 against main, train equal;
+  it369, the integer slots, 0.1076, 0.1072 and 0.1081 against it367's
+  0.1288, train +0.000002; it371, the integer mixer and squash index,
+  0.0940, 0.0918 and 0.0938 against it369's 0.1078, train -0.000031;
+  it372, the integer APM and coded probability, 0.0800, 0.0791 and 0.0810
+  against it371's 0.0923, train +0.000013. Reverted: it365, a nibble's
+  nodes in one 64-byte line per expert key, 0.1424, 0.1426 and 0.1451
+  against main, so the slots' dependent loads are not the cost; it366,
+  the node's heap index in place of `walk_nodes`'s `lo / width`, 0.1437,
+  0.1455 and 0.1432 against main (S2-A164's it352, re-run because
+  S2-A166's closure put the division on the chain); it368, the stretch
+  and squash tables as fixed-size arrays, 0.1303, 0.1323 and 0.1325
+  against it367 (a first build that put the squash index back through
+  `usize` read 0.1296, 0.1289 and 0.1287 and is not the try); it370, the
+  walk as a plain loop over fields destructured once a byte, 0.1123,
+  0.1119 and 0.1134 against it369; it373, it366's heap index on it372,
+  five runs, 0.0759, 0.0731, 0.0733, 0.0735 and 0.0773 against 0.0815,
+  `Some(true)` three times and `Some(false)` twice, on the margin's edge.
+  Every reverted try is bit-identical, train equal to its champion's to
+  six digits. The keeper through `bit_mix::train_and_sealed_delta_bpb`:
+  train **-0.039755**, sealed `access_log` **-0.001262**,
+  `gradient_image` **-0.250631** (S2-A167's: -0.039739, -0.001268,
+  -0.250620). The landed keeper read ratio **0.0841** twice against
+  main's file, `Some(true)`, about 180 ns a literal byte against main's
+  walk at 309; the try build's own `measure` read 0.0815, a 3% gap inside
+  S2-A161's 8% layout floor. Against S2-R43's literal budget (147 ns,
+  read on an EPYC 9V45) the class is about **1.2x over**, from 2.1x. |
+  Verdict: **accepted**, the corpus policy's, train and both sealed cases
+  falling against main, train within the bound of S2-A167's keeper, and
+  the rate keep rule `Some(true)` on one CPU model for each kept try;
+  unwired, so no format change and no `decode_cost_delta`. | **Not
+  measured:** any CPU but this one; Silesia's literal stream; a real
+  range coder's compare in the closure's place, which would take the
+  24-bit probability without the `f64` (the wiring slice's choice); the
+  ones-run stall's cost on data that sits near one; the heap index past
+  the driver's noise, which needs a narrower margin than 8%.
+  `research/progress.jsonl` it365 to it373.

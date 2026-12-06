@@ -319,8 +319,10 @@ fn a_slot_follows_the_float_counter_rule_within_its_resolution() {
 
 #[test]
 fn a_slot_stays_inside_its_field_under_a_run_of_either_bit() {
+    // At the count limit a slot moves 1 / 1024.5 of its gap a step, so
+    // 30,000 steps close the gap to under 2^-40 of where it started.
     let mut slots = Slots::try_new(1).expect("one slot");
-    for _ in 0..5_000 {
+    for _ in 0..30_000 {
         slots.update(0, true);
     }
     let high = slots.0[0] >> COUNT_BITS;
@@ -331,7 +333,7 @@ fn a_slot_stays_inside_its_field_under_a_run_of_either_bit() {
         slots.stretch_index(0) + 1 >= STRETCH_STEPS as usize,
         "{high}"
     );
-    for _ in 0..5_000 {
+    for _ in 0..30_000 {
         slots.update(0, false);
     }
     assert_eq!(

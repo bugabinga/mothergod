@@ -73,7 +73,8 @@ const UNIT: i64 = 1 << UNIT_BITS;
 /// the floor is `2^-12`.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "MIN_PROBABILITY * 2^24 is 4096, exact"
+    clippy::cast_precision_loss,
+    reason = "2^24 is exact in f64, and MIN_PROBABILITY * 2^24 is 4096, exact"
 )]
 const MIN_UNITS: i64 = (MIN_PROBABILITY * (1u64 << UNIT_BITS) as f64) as i64;
 
@@ -87,7 +88,11 @@ const BIAS: i32 = 1 << (STRETCH_BITS - 2);
 /// Every weight's starting value, 0.2 in fixed-point weight units,
 /// truncated; 0.3 and 0.5 priced higher on train (`research/JOURNAL.md`
 /// S2-A159).
-#[allow(clippy::cast_possible_truncation, reason = "0.2 * 2^16 is about 13107")]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "2^16 is exact in f64, and 0.2 * 2^16 is about 13107"
+)]
 const INITIAL_WEIGHT: i32 = (0.2 * (1u64 << WEIGHT_BITS) as f64) as i32;
 
 /// The mixer's gradient step, per unit of error and of input: 0.01 and
@@ -104,7 +109,8 @@ const MIXER_K_BITS: u32 = 30;
 /// `2^MIXER_K_BITS`, truncated.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "0.04 * 2^24 is about 671089"
+    clippy::cast_precision_loss,
+    reason = "2^24 is exact in f64, and 0.04 * 2^24 is about 671089"
 )]
 const MIXER_K: i64 =
     (MIXER_RATE * (1u64 << (MIXER_K_BITS + STRETCH_BITS + ERROR_BITS - UNIT_BITS)) as f64) as i64;
@@ -135,7 +141,8 @@ const APM_K_BITS: u32 = 30;
 /// `2^APM_K_BITS`, truncated.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "0.01 * 2^23 is about 83886"
+    clippy::cast_precision_loss,
+    reason = "2^23 is exact in f64, and 0.01 * 2^23 is about 83886"
 )]
 const APM_K: i64 = (APM_RATE * (1u64 << (APM_K_BITS - APM_BIN_SHIFT)) as f64) as i64;
 
@@ -279,6 +286,7 @@ const RECIPROCALS: [i64; 1 << COUNT_BITS] = {
     let mut table = [0; 1 << COUNT_BITS];
     let mut count = 0;
     while count < table.len() {
+        #[allow(clippy::cast_possible_wrap, reason = "count is below 2^10")]
         let halves = 2 * count as i64 + 3;
         table[count] = ((1 << (RECIPROCAL_BITS + 1)) + halves / 2) / halves;
         count += 1;
