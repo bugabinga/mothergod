@@ -6,9 +6,11 @@
 //! behind `corpus-fetch`), but this module itself has no such dependency
 //! and compiles in CLAUDE.md's required checks like any other.
 
-use crate::field::{LEVELS, competitors, level_label, measure, measure_mothergod};
+use crate::field::{
+    Competitor, FieldPoint, LEVELS, Tool, competitors, level_label, measure, measure_mothergod,
+};
 use crate::finals::FileMeasurement;
-use crate::frontier::{Machine, Row, format_level_section, format_section};
+use crate::frontier::{Machine, Row, format_level_section, format_section, stalled_rows};
 use mothergod::Level;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -376,24 +378,53 @@ fn level_row(
     Ok(Row::aggregate(&label, &points))
 }
 
-/// A row for every level of gzip, zstd and xz over `files`.
-fn field_rows(files: &[(String, Vec<u8>)]) -> Result<Vec<Row>, String> {
-    competitors()
+/// `competitor` on each of `files`, `(original bytes, its point)`, after a
+/// progress line saying `what` is running.
+fn field_points(
+    competitor: &Competitor,
+    files: &[(String, Vec<u8>)],
+    what: &str,
+) -> Result<Vec<(usize, FieldPoint)>, String> {
+    let label = competitor.label();
+    println!("{what} {label} on {} file(s)...", files.len());
+    files
         .iter()
-        .map(|competitor| {
-            let label = competitor.label();
-            println!("measuring {label} on {} file(s)...", files.len());
-            let points = files
-                .iter()
-                .map(|(name, data)| {
-                    measure(competitor, data)
-                        .map(|point| (data.len(), point))
-                        .map_err(|err| format!("{label} failed on {name}: {err}"))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(Row::aggregate(&label, &points))
+        .map(|(name, data)| {
+            measure(competitor, data)
+                .map(|point| (data.len(), point))
+                .map_err(|err| format!("{label} failed on {name}: {err}"))
         })
         .collect()
+}
+
+/// A row for every level of gzip, zstd and xz over `files`, each row
+/// [`stalled_rows`] names timed once more and kept at each process's quicker
+/// time (issue #2069): one timing per process published 5.1 MB/s for an
+/// `xz -5` decode its neighbours ran at 55 to 68. One extra timing per
+/// named row, not best-of-N on every row, because this matrix is serial
+/// and already the longest part of a pass ([`frontier_section`]).
+fn field_rows(files: &[(String, Vec<u8>)]) -> Result<Vec<Row>, String> {
+    let competitors = competitors();
+    let mut points = competitors
+        .iter()
+        .map(|competitor| field_points(competitor, files, "measuring"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let rows = |points: &[Vec<(usize, FieldPoint)>]| -> Vec<(Tool, Row)> {
+        competitors
+            .iter()
+            .zip(points)
+            .map(|(competitor, points)| {
+                (competitor.tool, Row::aggregate(&competitor.label(), points))
+            })
+            .collect()
+    };
+    for i in stalled_rows(&rows(&points)) {
+        let again = field_points(&competitors[i], files, "re-timing")?;
+        for ((_, first), (_, second)) in points[i].iter_mut().zip(again) {
+            *first = first.faster(second);
+        }
+    }
+    Ok(rows(&points).into_iter().map(|(_, row)| row).collect())
 }
 
 /// The frontier sections of a finals report (issue #1340): every level of

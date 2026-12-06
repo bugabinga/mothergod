@@ -111,6 +111,24 @@ pub struct FieldPoint {
     pub decode_peak_rss_kib: u64,
 }
 
+impl FieldPoint {
+    /// Two timings of one competitor on one input as one: each process's
+    /// quicker wall-clock, because a stall on a shared runner only ever adds
+    /// time (issue #2069), and each process's larger resident set, so a
+    /// peak stays the largest of any process run. The size is `self`'s:
+    /// one binary at one level writes the same bytes for the same input.
+    #[must_use]
+    pub fn faster(self, other: FieldPoint) -> FieldPoint {
+        FieldPoint {
+            compressed_len: self.compressed_len,
+            encode_secs: self.encode_secs.min(other.encode_secs),
+            decode_secs: self.decode_secs.min(other.decode_secs),
+            encode_peak_rss_kib: self.encode_peak_rss_kib.max(other.encode_peak_rss_kib),
+            decode_peak_rss_kib: self.decode_peak_rss_kib.max(other.decode_peak_rss_kib),
+        }
+    }
+}
+
 /// A temp file removed on drop, so an error path leaves nothing behind.
 struct TempFile(PathBuf);
 
@@ -374,7 +392,8 @@ pub fn measure_mothergod(program: &Path, level: Level, data: &[u8]) -> io::Resul
 #[cfg(test)]
 mod tests {
     use super::{
-        LEVELS, Tool, competitors, level_digit, level_of_digit, measure, parse_peak_rss_kib,
+        FieldPoint, LEVELS, Tool, competitors, level_digit, level_of_digit, measure,
+        parse_peak_rss_kib,
     };
 
     #[test]
@@ -418,6 +437,33 @@ mod tests {
         );
         assert_eq!(parse_peak_rss_kib(""), None);
         assert_eq!(parse_peak_rss_kib("not a number\n"), None);
+    }
+
+    #[test]
+    fn faster_keeps_each_process_quicker_time_and_larger_peak() {
+        let first = FieldPoint {
+            compressed_len: 900,
+            encode_secs: 0.6,
+            decode_secs: 0.01,
+            encode_peak_rss_kib: 2048,
+            decode_peak_rss_kib: 512,
+        };
+        let second = FieldPoint {
+            compressed_len: 900,
+            encode_secs: 0.05,
+            decode_secs: 0.02,
+            encode_peak_rss_kib: 1024,
+            decode_peak_rss_kib: 768,
+        };
+        let expected = FieldPoint {
+            compressed_len: 900,
+            encode_secs: 0.05,
+            decode_secs: 0.01,
+            encode_peak_rss_kib: 2048,
+            decode_peak_rss_kib: 768,
+        };
+        assert_eq!(first.faster(second), expected);
+        assert_eq!(second.faster(first), expected);
     }
 
     // GNU time and the reference compressors are a Linux CI image's, not
