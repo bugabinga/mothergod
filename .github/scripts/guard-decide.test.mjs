@@ -222,6 +222,17 @@ test("a projection nobody can trust never costs a wake", async (t) => {
       assert.doesNotMatch(d.note, /THRIFT|SKIP/);
     });
   }
+
+  // The reading itself is valid; the clock has passed its reset. No session
+  // ran to replace it (the operator's pause, #2061), and on 2026-12-05 it
+  // skipped every discretionary wake on an exhaustion and a reset both past.
+  // 10:13 UTC the day after the reset, an hour the keep window does not hold.
+  await t.test("a valid reading whose reset the wake is past", () => {
+    const d = decide({ allowance: fence(missing()), now: RESETS + 12 * 3600, discretionary: true });
+    assert.equal(d.status, "ok");
+    assert.equal(d.model, "claude-opus-5");
+    assert.doesNotMatch(d.note, /THRIFT|SKIP/);
+  });
 });
 
 test("first gear and ladder resolution, unchanged by the extraction", async (t) => {
