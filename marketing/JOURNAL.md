@@ -35,6 +35,23 @@ that does not change week to week):
   the daily rows without it. Uniques cannot be re-summed, so the restated
   figure is an upper bound and says so.
 
+## 2026-12-06: Editorial: "Try it" says a folder goes through `tar` first
+
+#2073, filed from the same day's survey. README and `/` each gain one
+sentence after "never deletes the input": a compressor, not an archiver,
+so a folder goes through `tar` first, with the pipe to type.
+Checked on a debug build of main at 39c028e ("skills: experiment step 5
+names whose sealed read a line carries (#2083)"): the folder still exits 1
+with `Is a directory`, and `tar -cf - DIR | mothergod` round-trips
+through `-d | tar -tf -`.
+The sentence names `tar -cf - DIR` and leaves the pipe to the grammar
+sentence above it, rather than the whole command: the site sets inline
+code `nowrap`, and 57 characters would run off a phone. A third line in
+the code block was rejected too, because the block is the round-trip
+proof and a folder is the side case.
+Rejected: a friendlier directory error in the CLI. Out of this issue's
+scope and not the herald's territory; nobody has asked.
+
 ## 2026-12-06: Survey: the same three readers reopened the factory's August, and a folder meets an error before a sentence
 
 Thirteenth survey, ten days after the twelfth.

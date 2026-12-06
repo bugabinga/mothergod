@@ -450,7 +450,10 @@ cmp FILE FILE.out</pre>
           decompresses, stdin to stdout when you name no file. That last line is
           the point of running it at all, and <code>cmp</code> printing nothing
           is it passing. Given a file, it writes <code>&lt;file&gt;.mgdc</code>
-          beside it, and unlike <code>gzip</code> it never deletes the input.
+          beside it, and unlike <code>gzip</code> it never deletes the input. It
+          is a compressor, not an archiver, so a folder goes through
+          <code>tar</code> first, as with <code>xz</code> and
+          <code>zstd</code>: pipe <code>tar -cf - DIR</code> into it.
           <code>--help</code> lists the rest on one screen: flags you know from
           <code>gzip</code>, four encoder levels, and no tuning knobs. On
           Silesia, <code>-2</code> writes 2.205 bits/byte at 1.890 MB/s and
