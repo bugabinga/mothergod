@@ -23,16 +23,61 @@
 //! Usage: `cargo run -p mothergod-bench --release --bin decode_profile --
 //! <file>...`. Encode dominates the wall time: about 27 minutes for all
 //! 12 Silesia files at `-3` on an AMD EPYC 9V45.
+//!
+//! `decode_profile --vectorized` reads no file and needs no `perf`: it
+//! emits the optimized LLVM IR of the CLI's library and binary, with line
+//! tables, into `target/profile-ir`, emptied first so every run compiles
+//! and reads only the IR it wrote, which stays there for inspection until
+//! the next run. It demangles the symbols with `c++filt` (binutils 2.36 or
+//! later reads Rust's v0 scheme; an older one is refused), and prints how many
+//! distinct loops LLVM vectorized per stage, by
+//! [`mothergod_bench::decode_profile::Vectorized`]. The IR is built at one
+//! codegen unit, where the shipped release build has 16, because above
+//! one unit rustc writes an IR file per unit and ignores the `--emit`
+//! path (rustc 1.100.1); inlining can
+//! differ between the two, so a loop's verdict in the shipped build is
+//! inferred from this one, not read. The loop-vectorize remark is not the
+//! source: rustc prints none above one unit, and each names only the
+//! innermost inlined location, `library/core` for an iterator loop
+//! (issue #1930).
 
 use mothergod::codec::{ByteClasses, byte_classes};
-use mothergod_bench::decode_profile::{Tally, format_classes, format_table};
+use mothergod_bench::decode_profile::{
+    Tally, Vectorized, format_classes, format_table, format_vectorized, symbols,
+};
 use mothergod_bench::reference::{cpu_model, tool_version};
 use mothergod_bench::repo_root;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-const USAGE: &str = "usage: decode_profile <file>...";
+const USAGE: &str = "usage: decode_profile <file>... | decode_profile --vectorized";
+
+/// What the arguments ask for.
+enum Mode {
+    /// The stage table of the decodes of these files, under `perf`.
+    Profile(Vec<PathBuf>),
+    /// The vectorized loops per stage, from the optimized IR.
+    Vectorized,
+}
+
+impl Mode {
+    /// The mode `args` name, or `None` for the usage line: no argument, or
+    /// any flag but a lone `--vectorized`.
+    fn parse(args: Vec<String>) -> Option<Self> {
+        if args == ["--vectorized"] {
+            return Some(Self::Vectorized);
+        }
+        // The flag guard reads the strings: `Path::starts_with` compares
+        // whole components, so on a `PathBuf` only a bare `-` matched
+        // (#1935).
+        if args.is_empty() || args.iter().any(|arg| arg.starts_with('-')) {
+            return None;
+        }
+        Some(Self::Profile(args.into_iter().map(PathBuf::from).collect()))
+    }
+}
 
 /// Samples per second of `task-clock`, S2-R43's rate.
 const FREQUENCY: &str = "999";
@@ -148,15 +193,15 @@ fn profile(
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    // The flag guard reads the strings: `Path::starts_with` compares whole
-    // components, so on a `PathBuf` only a bare `-` matched (#1935).
-    if args.is_empty() || args.iter().any(|arg| arg.starts_with('-')) {
+    let Some(mode) = Mode::parse(std::env::args().skip(1).collect()) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
-    }
-    let inputs: Vec<PathBuf> = args.into_iter().map(PathBuf::from).collect();
-    match report(&inputs) {
+    };
+    let result = match mode {
+        Mode::Profile(inputs) => report(&inputs),
+        Mode::Vectorized => vectorized(),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("decode_profile: {err}");
@@ -196,5 +241,106 @@ fn report(inputs: &[PathBuf]) -> Result<(), String> {
         format_table(&tally),
         format_classes(&tally, &classes)
     );
+    Ok(())
+}
+
+/// Each of `symbols` as `c++filt` demangles it, a symbol it cannot read
+/// unchanged; the list goes through a file in `work`, so no pipe fills
+/// while it is written.
+fn demangle(symbols: &BTreeSet<&str>, work: &Path) -> Result<HashMap<String, String>, String> {
+    let list = work.join("symbols.txt");
+    let text: String = symbols.iter().flat_map(|symbol| [*symbol, "\n"]).collect();
+    std::fs::write(&list, text).map_err(|err| format!("{}: {err}", list.display()))?;
+    let stdin = File::open(&list).map_err(|err| format!("{}: {err}", list.display()))?;
+    let output = Command::new("c++filt")
+        .stdin(stdin)
+        .output()
+        .map_err(|err| format!("c++filt: {err}"))?;
+    if !output.status.success() {
+        return Err(format!("c++filt exited with {}", output.status));
+    }
+    std::fs::remove_file(&list).map_err(|err| format!("{}: {err}", list.display()))?;
+    let text = String::from_utf8(output.stdout).map_err(|err| format!("c++filt: {err}"))?;
+    let names: Vec<&str> = text.lines().collect();
+    if names.len() != symbols.len() {
+        return Err(format!(
+            "c++filt printed {} lines for {} symbols",
+            names.len(),
+            symbols.len()
+        ));
+    }
+    // A `c++filt` older than binutils 2.36 echoes a v0 name unchanged, no
+    // rule matches it, and every loop lands in `rest`: a table of zeros
+    // read as "no stage vectorized". Refused here, not printed.
+    if let Some(symbol) = symbols
+        .iter()
+        .zip(&names)
+        .find_map(|(symbol, name)| (symbol.starts_with("_R") && symbol == name).then_some(symbol))
+    {
+        return Err(format!(
+            "c++filt left the Rust v0 symbol {symbol} mangled; binutils 2.36 or later reads it"
+        ));
+    }
+    Ok(symbols
+        .iter()
+        .zip(names)
+        .map(|(symbol, name)| ((*symbol).to_string(), name.to_string()))
+        .collect())
+}
+
+fn vectorized() -> Result<(), String> {
+    let rustc = tool_version("rustc").map_err(|err| format!("rustc: {err}"))?;
+    let root = repo_root();
+    // Its own target directory: the profile build's and the ordinary
+    // release build's caches survive a one-unit build. Emptied first,
+    // because cargo's fingerprint does not track the `--emit` file: on a
+    // fresh build rustc does not run, and the IR read would be a missing
+    // or an earlier run's file. Every run compiles both crates.
+    let target = root.join("target/profile-ir");
+    match std::fs::remove_dir_all(&target) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("{}: {err}", target.display()));
+        }
+        _ => {}
+    }
+    std::fs::create_dir_all(&target).map_err(|err| format!("{}: {err}", target.display()))?;
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut found = Vectorized::default();
+    for (crate_target, file) in [
+        (&["--lib"][..], "lib.ll"),
+        (&["--bin", "mothergod"][..], "bin.ll"),
+    ] {
+        let ir_path = target.join(file);
+        run(
+            Command::new(&cargo)
+                .args(["rustc", "--quiet", "--release", "-p", "mothergod"])
+                .args(crate_target)
+                .arg("--manifest-path")
+                .arg(root.join("Cargo.toml"))
+                .arg("--")
+                .arg(format!("--emit=llvm-ir={}", ir_path.display()))
+                .env("CARGO_PROFILE_RELEASE_DEBUG", "line-tables-only")
+                .env("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1")
+                .env("CARGO_TARGET_DIR", &target),
+            None,
+        )?;
+        let ir = std::fs::read_to_string(&ir_path)
+            .map_err(|err| format!("{}: {err}", ir_path.display()))?;
+        let names = demangle(&symbols(&ir), &target)?;
+        found
+            .add(&ir, &names)
+            .map_err(|err| format!("{}: {err}", ir_path.display()))?;
+    }
+    println!(
+        "Vectorized loops of the mothergod CLI, library and binary, in the optimized IR \
+         {rustc} emits at one codegen unit with line tables\n\n\
+         The shipped release build has 16 units, whose inlining can differ: a loop's \
+         verdict there is inferred from this build, not read. LLVM marks only the loops it \
+         vectorized, so no row counts a loop that stayed scalar. The library holds the \
+         encoders and `-4` too: a loop counts at the first ruled function of its chain, \
+         whoever calls it, and in `rest` where none is. `libm`, `libc` and `kernel` have \
+         no IR here.\n"
+    );
+    print!("{}", format_vectorized(&found));
     Ok(())
 }
