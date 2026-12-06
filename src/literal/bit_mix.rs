@@ -19,25 +19,30 @@
 //! Each expert is an adaptive probability per bit-tree node of its key,
 //! lpaq1's `StateMap` rule, no hashing: every key is a byte or less, so the
 //! three tables hold 576 keys of 255 nodes. Per byte the walk reads eight
-//! slots per expert and builds no per-symbol table. Its per-bit
-//! [`stretch`] and [`squash`] are table lookups, lpaq1's, built once per
-//! model from `crate::logistic`'s series (`research/JOURNAL.md` S2-A160);
-//! the series cost S2-A159's walk most of its time.
+//! slots per expert and builds no per-symbol table.
+//!
+//! The walk is integer arithmetic, lpaq1's fixed point: a slot's
+//! probability, the stretch the mixer reads, its weights and dot, the
+//! squashed probability, the APM's bins and the coded probability are
+//! integers, and the one float is the coded probability handed to the
+//! coder. Float-to-integer conversions and their saturation were most of
+//! the walk's instructions (`research/JOURNAL.md` S2-A168). [`stretch`]
+//! and [`squash`] are table lookups, built once per model from
+//! `crate::logistic`'s series and rounded to the fixed point
+//! (`research/JOURNAL.md` S2-A160).
 //!
 //! No frame this build writes codes through it; `mothergod_bench` prices
 //! [`BitMix::walk`] against [`super::Literal::walk_logit_sse`] on the
-//! literal stream. Every value goes through IEEE basic operations and
-//! tables built from [`crate::logistic`]'s vendored [`stretch`] and
-//! [`squash`], never libm (ADR-0024), so the walk an encoder and a decoder
-//! run is bit-identical.
+//! literal stream. The tables come from [`crate::logistic`]'s vendored
+//! [`stretch`] and [`squash`], never libm (ADR-0024), and the walk is
+//! integer operations and one exact division by a power of two, so the
+//! walk an encoder and a decoder run is bit-identical.
 
-use super::{
-    ALIGN_BANKS, Context, WEIGHT_CONTEXTS, align_key, clamp_probability, logistic_gradient_step,
-    weight_index,
-};
+use super::{ALIGN_BANKS, Context, WEIGHT_CONTEXTS, align_key, clamp_probability, weight_index};
 use crate::bittree::{self, SSE_CONTEXTS};
-use crate::cm_path::Counter;
+use crate::cm_path::COUNTER_LIMIT;
 use crate::logistic::{squash, stretch};
+use crate::sse::MIN_PROBABILITY;
 
 /// The experts, in mixer order: order 1, the byte two back, alignment.
 const EXPERTS: usize = 3;
@@ -45,173 +50,335 @@ const EXPERTS: usize = 3;
 /// Mixer inputs: each expert's stretch, then [`BIAS`].
 const INPUTS: usize = EXPERTS + 1;
 
-/// The mixer's constant input, so each weight set learns an offset.
-const BIAS: f64 = 0.25;
-
-/// Every weight's starting value, the bias's included: 0.3 and 0.5
-/// priced higher on train (`research/JOURNAL.md` S2-A159).
-const INITIAL_WEIGHT: f64 = 0.2;
-
-/// The mixer's gradient step: 0.01 and 0.02 priced higher on train.
-const MIXER_RATE: f64 = 0.04;
-
 /// Bit-tree depths, the first half of a weight set's key.
 const DEPTHS: usize = 8;
 
 /// Keys of the two byte-keyed experts.
 const BYTE_KEYS: usize = 256;
 
-/// Bins of the APM, over stretch `[-APM_RANGE, APM_RANGE]` at a spacing of
-/// `1 / APM_STEPS_PER_UNIT`, lpaq1's shape.
+/// Fraction bits of a fixed-point stretch: the mixer's inputs and its dot.
+const STRETCH_BITS: u32 = 8;
+
+/// Fraction bits of a fixed-point mixer weight.
+const WEIGHT_BITS: u32 = 16;
+
+/// Fraction bits of a fixed-point probability: the squash table's entries,
+/// the APM's bins and the coded probability.
+const UNIT_BITS: u32 = 24;
+
+/// One in fixed-point probability units.
+const UNIT: i64 = 1 << UNIT_BITS;
+
+/// [`clamp_probability`]'s floor in fixed-point probability units, exact:
+/// the floor is `2^-12`.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "MIN_PROBABILITY * 2^24 is 4096, exact"
+)]
+const MIN_UNITS: i64 = (MIN_PROBABILITY * (1u64 << UNIT_BITS) as f64) as i64;
+
+/// [`clamp_probability`]'s ceiling in fixed-point probability units.
+const MAX_UNITS: i64 = UNIT - MIN_UNITS;
+
+/// The mixer's constant input, one quarter in fixed-point stretch units,
+/// so each weight set learns an offset.
+const BIAS: i32 = 1 << (STRETCH_BITS - 2);
+
+/// Every weight's starting value, 0.2 in fixed-point weight units,
+/// truncated; 0.3 and 0.5 priced higher on train (`research/JOURNAL.md`
+/// S2-A159).
+#[allow(clippy::cast_possible_truncation, reason = "0.2 * 2^16 is about 13107")]
+const INITIAL_WEIGHT: i32 = (0.2 * (1u64 << WEIGHT_BITS) as f64) as i32;
+
+/// The mixer's gradient step, per unit of error and of input: 0.01 and
+/// 0.02 priced higher on train.
+const MIXER_RATE: f64 = 0.04;
+
+/// Fraction bits of the mixer's fixed-point error.
+const ERROR_BITS: u32 = 10;
+
+/// Shift of the mixer's error from probability units.
+const MIXER_K_BITS: u32 = 30;
+
+/// [`MIXER_RATE`] carried from probability units to the error's, scaled by
+/// `2^MIXER_K_BITS`, truncated.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "0.04 * 2^24 is about 671089"
+)]
+const MIXER_K: i64 =
+    (MIXER_RATE * (1u64 << (MIXER_K_BITS + STRETCH_BITS + ERROR_BITS - UNIT_BITS)) as f64) as i64;
+
+/// Bins of the APM, over stretch `[-APM_RANGE, APM_RANGE]` a half unit
+/// apart, lpaq1's shape.
 const APM_BINS: usize = 33;
 
-/// Half the width of the APM's stretch domain.
-const APM_RANGE: f64 = 8.0;
+/// Half the width of the APM's stretch domain, in stretch units.
+const APM_RANGE: i64 = 8;
 
-/// APM bins per unit of stretch.
-const APM_STEPS_PER_UNIT: f64 = 2.0;
+/// Fixed-point stretch per APM bin, a half unit.
+const APM_BIN_SHIFT: u32 = STRETCH_BITS - 1;
 
-/// The largest stretch magnitude the APM reads, just inside
-/// [`APM_RANGE`], so the bin pair it interpolates between stays inside the
-/// row.
-const APM_HELD: f64 = 7.999;
+/// The largest fixed-point stretch magnitude the APM reads, one step
+/// inside [`APM_RANGE`], so the bin pair it interpolates between stays
+/// inside the row.
+const APM_HELD: i64 = (APM_RANGE << STRETCH_BITS) - 1;
 
 /// The APM's update step, each bin moved by its interpolation weight times
 /// this: 0.02 and 0.04 priced higher on train.
 const APM_RATE: f64 = 0.01;
 
+/// Shift of the APM's update.
+const APM_K_BITS: u32 = 30;
+
+/// [`APM_RATE`] per unit of interpolation weight, scaled by
+/// `2^APM_K_BITS`, truncated.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "0.01 * 2^23 is about 83886"
+)]
+const APM_K: i64 = (APM_RATE * (1u64 << (APM_K_BITS - APM_BIN_SHIFT)) as f64) as i64;
+
+/// Half the squash table's span, nine units of stretch in fixed point:
+/// past it the coded probability sits on its clamp either way.
+const SQUASH_HALF: i64 = 9 << STRETCH_BITS;
+
 /// Entries of the stretch table's `[0, 1]` domain, lpaq1's 12 bits.
 const STRETCH_STEPS: u32 = 4096;
 
-/// [`stretch`] of `i / STRETCH_STEPS`, clamped like every coded
-/// probability.
-fn fresh_stretch_table() -> Vec<f32> {
+/// `p` in fixed-point probability units, rounded.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "p is in [0, 1], so p * 2^24 fits i32"
+)]
+fn to_units(p: f64) -> i32 {
+    (p * f64::from(1u32 << UNIT_BITS)).round() as i32
+}
+
+/// `x`, a fixed-point stretch, as a real.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "every stretch a table is built at is below 2^12 in magnitude"
+)]
+fn from_stretch(x: i64) -> f64 {
+    x as f64 / f64::from(1u32 << STRETCH_BITS)
+}
+
+/// [`stretch`] of `i / STRETCH_STEPS` in fixed-point stretch units,
+/// rounded, the probability clamped like every coded probability.
+fn fresh_stretch_table() -> Vec<i32> {
     (0..=STRETCH_STEPS)
         .map(|i| {
             let p = f64::from(i) / f64::from(STRETCH_STEPS);
             #[allow(
                 clippy::cast_possible_truncation,
-                reason = "narrowing a stretch to f32"
+                reason = "a clamped stretch times 2^8 is within +-2200"
             )]
-            let value = stretch(clamp_probability(p)) as f32;
+            let value =
+                (stretch(clamp_probability(p)) * f64::from(1u32 << STRETCH_BITS)).round() as i32;
             value
         })
         .collect()
 }
 
-/// Half the width of the squash table's domain: past it the coded
-/// probability sits on its clamp.
-const SQUASH_RANGE: f64 = 9.0;
-
-/// Squash table entries per unit of stretch.
-const SQUASH_STEPS_PER_UNIT: f64 = 32.0;
-
-/// Entries of the squash table.
-const SQUASH_ENTRIES: usize = 577;
-
-/// [`squash`] at each table point.
-fn fresh_squash_table() -> Vec<f64> {
-    (0..SQUASH_ENTRIES)
-        .map(|i| {
-            #[allow(clippy::cast_precision_loss, reason = "i is at most 576")]
-            let x = i as f64 / SQUASH_STEPS_PER_UNIT - SQUASH_RANGE;
-            squash(x)
-        })
+/// [`squash`] at each fixed-point stretch in `[-SQUASH_HALF,
+/// SQUASH_HALF)`, clamped like every coded probability, in fixed-point
+/// probability units.
+fn fresh_squash_table() -> Vec<i32> {
+    (-SQUASH_HALF..SQUASH_HALF)
+        .map(|x| to_units(clamp_probability(squash(from_stretch(x)))))
         .collect()
 }
 
-/// [`squash`] of `x` by linear interpolation in `table`.
+/// The squash table's index of a fixed-point `dot`, clamped into the
+/// table.
 ///
-/// `#[inline]` here and on [`apm_position`] and [`table_stretch`]: a
-/// builder of [`BitMix::walk`] in another crate sees a non-generic helper
-/// as a call, and this walk makes each of them per bit
-/// (`research/JOURNAL.md` S2-A164).
+/// `#[inline]` here and on every helper the walk calls: a builder of
+/// [`BitMix::walk`] in another crate sees a non-generic helper as a call,
+/// and this walk makes each of them per bit (`research/JOURNAL.md`
+/// S2-A164).
 #[inline]
-fn table_squash(table: &[f64], x: f64) -> f64 {
-    let scaled =
-        (x.clamp(-SQUASH_RANGE, SQUASH_RANGE - 1e-9) + SQUASH_RANGE) * SQUASH_STEPS_PER_UNIT;
+fn squash_index(dot: i64) -> usize {
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "scaled is in [0, SQUASH_ENTRIES - 1), truncation is the floor"
+        reason = "the clamped dot plus SQUASH_HALF is in [0, 2 * SQUASH_HALF)"
     )]
-    let lower = scaled as usize;
-    #[allow(clippy::cast_precision_loss, reason = "lower is below 577")]
-    let fraction = scaled - lower as f64;
-    table[lower] * (1.0 - fraction) + table[lower + 1] * fraction
+    let index = (dot.clamp(-SQUASH_HALF, SQUASH_HALF - 1) + SQUASH_HALF) as usize;
+    index
+}
+
+/// A fresh APM row: each bin holds the [`squash`] of its own stretch, in
+/// fixed-point probability units, so a fresh table maps a probability to
+/// itself within its interpolation error.
+fn fresh_apm_row() -> [i32; APM_BINS] {
+    let mut row = [0; APM_BINS];
+    for (bin, value) in (0i64..).zip(&mut row) {
+        *value = to_units(squash(from_stretch(
+            (bin << APM_BIN_SHIFT) - (APM_RANGE << STRETCH_BITS),
+        )));
+    }
+    row
+}
+
+/// The lower APM bin of a fixed-point `dot` and the upper bin's
+/// interpolation weight, in `[0, 2^APM_BIN_SHIFT)`: the lower bin is at
+/// most `APM_BINS - 2`, so both read inside the row.
+#[inline]
+fn apm_position(dot: i64) -> (usize, i64) {
+    let held = dot.clamp(-APM_HELD, APM_HELD) + APM_HELD + 1;
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "held is in [1, 2 * APM_HELD + 1], so its bin is in [0, APM_BINS - 2]"
+    )]
+    let lower = (held >> APM_BIN_SHIFT) as usize;
+    (lower, held % (1 << APM_BIN_SHIFT))
+}
+
+/// The APM's read of `row` at [`apm_position`]'s `lower` bin and
+/// `upper_weight`, in probability units.
+#[inline]
+fn calibrate(row: &[i32; APM_BINS], lower: usize, upper_weight: i64) -> i64 {
+    let lower_weight = (1 << APM_BIN_SHIFT) - upper_weight;
+    (i64::from(row[lower]) * lower_weight + i64::from(row[lower + 1]) * upper_weight)
+        >> APM_BIN_SHIFT
+}
+
+/// `bin` moved toward `target` by [`APM_RATE`] times its interpolation
+/// `weight`, staying between the two.
+#[inline]
+fn nudge(bin: &mut i32, target: i64, weight: i64) {
+    let value = i64::from(*bin);
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the result lies between the bin and target, both in [0, UNIT]"
+    )]
+    let moved = (value + (((target - value) * weight * APM_K) >> APM_K_BITS)) as i32;
+    *bin = moved;
+}
+
+/// Fraction bits of a [`Slots`] probability, lpaq1's `StateMap` width.
+const PROBABILITY_BITS: u32 = 22;
+
+/// Low bits of a slot holding its update count.
+const COUNT_BITS: u32 = 10;
+
+const _: () = assert!(
+    (COUNTER_LIMIT as u32) < 1 << COUNT_BITS,
+    "a count at the limit fits its field"
+);
+
+/// Fraction bits of a [`RECIPROCALS`] entry.
+const RECIPROCAL_BITS: u32 = 24;
+
+/// `2^RECIPROCAL_BITS / (count + 1.5)` rounded, per count: a slot moves
+/// this share of the way to the bit, `cm_path::Counter`'s rule in
+/// integers.
+const RECIPROCALS: [i64; 1 << COUNT_BITS] = {
+    let mut table = [0; 1 << COUNT_BITS];
+    let mut count = 0;
+    while count < table.len() {
+        let halves = 2 * count as i64 + 3;
+        table[count] = ((1 << (RECIPROCAL_BITS + 1)) + halves / 2) / halves;
+        count += 1;
+    }
+    table
+};
+
+/// An expert's adaptive bit probabilities, one `u32` a slot: the
+/// probability in the high [`PROBABILITY_BITS`], the count in the low
+/// [`COUNT_BITS`], lpaq1's `StateMap` entry. No float touches a slot: the
+/// stretch table is indexed by a shift of it.
+#[derive(Debug, Clone)]
+struct Slots(Vec<u32>);
+
+impl Slots {
+    /// Probability one half, count zero.
+    const FRESH: u32 = 1 << 31;
+
+    fn try_new(slots: usize) -> Result<Self, std::collections::TryReserveError> {
+        crate::try_filled_vec(slots, Self::FRESH).map(Self)
+    }
+
+    /// The stretch table index of the slot's probability, rounded to the
+    /// nearest `1 / STRETCH_STEPS`: at most `STRETCH_STEPS`.
+    #[inline]
+    fn stretch_index(&self, slot: usize) -> usize {
+        let shift = PROBABILITY_BITS - STRETCH_STEPS.trailing_zeros();
+        (((self.0[slot] >> COUNT_BITS) + (1 << (shift - 1))) >> shift) as usize
+    }
+
+    /// Moves the slot `1 / (count + 1.5)` of the way to `bit`, rounding
+    /// the step toward minus infinity, and counts the update up to
+    /// [`COUNTER_LIMIT`].
+    #[inline]
+    fn update(&mut self, slot: usize, bit: bool) {
+        let value = self.0[slot];
+        let count = value % (1 << COUNT_BITS);
+        let p = i64::from(value >> COUNT_BITS);
+        let target = if bit { (1 << PROBABILITY_BITS) - 1 } else { 0 };
+        let moved = p + (((target - p) * RECIPROCALS[count as usize]) >> RECIPROCAL_BITS);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "moved lies between p and target, both in [0, 2^PROBABILITY_BITS)"
+        )]
+        let moved = moved as u32;
+        self.0[slot] = (moved << COUNT_BITS) | (count + 1).min(u32::from(COUNTER_LIMIT));
+    }
+}
+
+/// The fixed-point dot of a weight set and its inputs, in stretch units.
+#[inline]
+fn mix(weights: &[i32; INPUTS], inputs: &[i32; INPUTS]) -> i64 {
+    let mut dot = 0i64;
+    for (w, s) in weights.iter().zip(inputs) {
+        dot += i64::from(*w) * i64::from(*s);
+    }
+    dot >> WEIGHT_BITS
+}
+
+/// The mixer's gradient step after `target` met the squashed `p`, both in
+/// probability units: each weight moves [`MIXER_RATE`] times the error
+/// times its input, the logistic mixer's rule in fixed point. A weight
+/// wraps rather than panics, deterministically on both sides.
+#[inline]
+fn train(weights: &mut [i32; INPUTS], inputs: &[i32; INPUTS], target: i64, p: i64) {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the error is within MIXER_RATE * 2^(STRETCH_BITS + ERROR_BITS) in magnitude"
+    )]
+    let error = (((target - p) * MIXER_K) >> MIXER_K_BITS) as i32;
+    for (w, s) in weights.iter_mut().zip(inputs) {
+        *w = w.wrapping_add((s * error) >> ERROR_BITS);
+    }
 }
 
 /// Charter #1922's class (b) literal model, one per literal stream.
 #[derive(Debug, Clone)]
 pub struct BitMix {
     /// Order 1: a slot per previous byte and node.
-    order1: Counter,
+    order1: Slots,
     /// A slot per byte two back and node, skipping the previous byte.
-    back2: Counter,
+    back2: Slots,
     /// A slot per [`align_key`] and node.
-    align: Counter,
+    align: Slots,
     /// One weight vector per depth and [`weight_index`] key.
-    weights: Vec<[f64; INPUTS]>,
+    weights: Vec<[i32; INPUTS]>,
     /// One bin row per node, each bin a probability.
-    apm: Vec<[f64; APM_BINS]>,
+    apm: Vec<[i32; APM_BINS]>,
     /// [`stretch`] at each multiple of `1 / STRETCH_STEPS`.
-    stretch_table: Vec<f32>,
-    /// [`squash`] at each multiple of `1 / SQUASH_STEPS_PER_UNIT` over
-    /// `[-SQUASH_RANGE, SQUASH_RANGE]`.
-    squash_table: Vec<f64>,
+    stretch_table: Vec<i32>,
+    /// [`squash`] at each fixed-point stretch in `[-SQUASH_HALF,
+    /// SQUASH_HALF)`.
+    squash_table: Vec<i32>,
 }
 
 impl Default for BitMix {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// A fresh APM row: each bin holds the [`squash`] of its own stretch, so
-/// a fresh table maps a probability to itself within its interpolation
-/// error.
-fn fresh_apm_row() -> [f64; APM_BINS] {
-    let mut row = [0.0; APM_BINS];
-    for (bin, value) in (0u32..).zip(&mut row) {
-        *value = squash(f64::from(bin) / APM_STEPS_PER_UNIT - APM_RANGE);
-    }
-    row
-}
-
-/// The lower APM bin of `stretched` and the upper bin's interpolation
-/// weight, in `[0, 1)`: the lower bin is at most `APM_BINS - 2`, so both
-/// read inside the row.
-#[inline]
-fn apm_position(stretched: f64) -> (usize, f64) {
-    let held = stretched.clamp(-APM_HELD, APM_HELD);
-    let scaled = (held + APM_RANGE) * APM_STEPS_PER_UNIT;
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "scaled is in (0, APM_BINS - 1), so truncation is the floor and fits usize"
-    )]
-    let lower = scaled as usize;
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "lower is below APM_BINS, exact in f64"
-    )]
-    let fraction = scaled - lower as f64;
-    (lower, fraction)
-}
-
-/// [`stretch`] of `p` read from `table`, `p` rounded to a multiple of
-/// `1 / STRETCH_STEPS`. A `p` outside `[0, 1]` reads the nearest end: the
-/// float-to-integer cast saturates at zero, and `min` bounds the top (a
-/// float clamp here cost about a tenth of the walk).
-#[inline]
-fn table_stretch(table: &[f32], p: f64) -> f64 {
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the cast saturates at zero and truncation is the rounding floor"
-    )]
-    let index = (p * f64::from(STRETCH_STEPS) + 0.5) as usize;
-    f64::from(table[index.min(STRETCH_STEPS as usize)])
 }
 
 impl BitMix {
@@ -224,9 +391,9 @@ impl BitMix {
 
     fn try_new() -> Result<Self, std::collections::TryReserveError> {
         Ok(Self {
-            order1: Counter::try_new(BYTE_KEYS * SSE_CONTEXTS)?,
-            back2: Counter::try_new(BYTE_KEYS * SSE_CONTEXTS)?,
-            align: Counter::try_new(ALIGN_BANKS * SSE_CONTEXTS)?,
+            order1: Slots::try_new(BYTE_KEYS * SSE_CONTEXTS)?,
+            back2: Slots::try_new(BYTE_KEYS * SSE_CONTEXTS)?,
+            align: Slots::try_new(ALIGN_BANKS * SSE_CONTEXTS)?,
             weights: crate::try_filled_vec(DEPTHS * WEIGHT_CONTEXTS, [INITIAL_WEIGHT; INPUTS])?,
             apm: crate::try_filled_vec(SSE_CONTEXTS, fresh_apm_row())?,
             stretch_table: fresh_stretch_table(),
@@ -255,32 +422,28 @@ impl BitMix {
             let slots = bases.map(|base| base + node);
             let table = &self.stretch_table;
             let stretched = [
-                table_stretch(table, self.order1.p(slots[0])),
-                table_stretch(table, self.back2.p(slots[1])),
-                table_stretch(table, self.align.p(slots[2])),
+                table[self.order1.stretch_index(slots[0])],
+                table[self.back2.stretch_index(slots[1])],
+                table[self.align.stretch_index(slots[2])],
                 BIAS,
             ];
-            let set = depth as usize * WEIGHT_CONTEXTS + key;
-            let weights = &mut self.weights[set];
-            let mut dot = 0.0;
-            for (w, s) in weights.iter().zip(&stretched) {
-                dot += w * s;
-            }
-            let p = clamp_probability(table_squash(&self.squash_table, dot));
+            let weights = &mut self.weights[depth as usize * WEIGHT_CONTEXTS + key];
+            let dot = mix(weights, &stretched);
+            let p = i64::from(self.squash_table[squash_index(dot)]);
 
             let row = &mut self.apm[node];
-            let (lower, fraction) = apm_position(dot);
-            let calibrated = row[lower] * (1.0 - fraction) + row[lower + 1] * fraction;
+            let (lower, upper_weight) = apm_position(dot);
+            let calibrated = calibrate(row, lower, upper_weight);
             // The APM carries three quarters of the coded probability,
-            // lpaq1's blend. Plain operations, not `mul_add`, which is a
-            // libm call on baseline x86-64 (issue #1979).
-            let coded = clamp_probability((p + 3.0 * calibrated) / 4.0);
-            let bit = code_bit(mid, coded);
+            // lpaq1's blend.
+            let coded = ((p + 3 * calibrated) >> 2).clamp(MIN_UNITS, MAX_UNITS);
+            #[allow(clippy::cast_precision_loss, reason = "coded is below 2^24, exact")]
+            let bit = code_bit(mid, coded as f64 / f64::from(1u32 << UNIT_BITS));
 
-            let target = f64::from(u8::from(bit));
-            row[lower] += APM_RATE * (1.0 - fraction) * (target - row[lower]);
-            row[lower + 1] += APM_RATE * fraction * (target - row[lower + 1]);
-            logistic_gradient_step(weights, &stretched, MIXER_RATE, bit, p);
+            let target = if bit { UNIT } else { 0 };
+            nudge(&mut row[lower], target, (1 << APM_BIN_SHIFT) - upper_weight);
+            nudge(&mut row[lower + 1], target, upper_weight);
+            train(weights, &stretched, target, p);
             self.order1.update(slots[0], bit);
             self.back2.update(slots[1], bit);
             self.align.update(slots[2], bit);
