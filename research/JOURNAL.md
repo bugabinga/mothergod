@@ -10453,7 +10453,8 @@ record.
   beside the literal class. | **Not measured:** other CPUs; the published
   runner (EPYC 9V74), whose bar reads 34.4 MB/s against 2.447;
   multi-worker decode; Canterbury; whether (3)'s cuts compose to the
-  sum of their shares. `research/progress.jsonl` it304.
+  sum of their shares. `research/progress.jsonl` it304. The range
+  division on the bit paths: S2-A175.
 - S2-A154 | ACCEPTED | Charter #1922's measurement, the capability its
   pricing lacked (issue #1930): S2-R43's stage table from one command,
   `cargo run -p mothergod-bench --release --bin decode_profile --
@@ -11521,3 +11522,43 @@ record.
   cannot perturb one build; `-4`, `-1`, `-2` decode; Silesia, whose
   tables sit past the cache the train cases' do.
   `research/progress.jsonl` it384.
+- S2-A175 | ACCEPTED | Charter #1922's bit-identical decode cuts
+  (S2-R43's third finding): the range decoder's bit decision without its
+  64-bit division, the first suspect S2-A172 named in `decode_bit`'s
+  26 ns a coded bit. Hypothesis: `Decoder::decode_bit` and `decode_bits`
+  computed `target(BIT_SCALE)`, a division by the interval's width, only
+  to compare it with a threshold; the comparison needs no quotient, so
+  taking the division off every coded bit lowers the default level's
+  decode time with every frame bit-identical. | Mechanism:
+  `Decoder::target_below` answers `target(total) < cum` as
+  `(value - low + 1) * total <= cum * range`, exact because `floor(x / r) < c` holds
+  exactly when `x < c * r` for integers `x >= 0`, `r >= 1`; both products
+  are at most 2^48. `decode_bit` and `decode_bits` call it. `Model::decode`,
+  which needs the quotient to scan its frequency table, still divides.
+  The `baseline_gate` binary holds 101 `div` and `idiv` instructions
+  against main's 105. Bit-identity: `tests/golden.rs` unchanged and
+  passing; a test at every threshold on both sides of the one value where
+  the division is exact; a property over arbitrary intervals; `<=`
+  mutated to `<` fails two tests, the negation in `decode_bits` dropped
+  fails three. | Measured, main at `aa59727`, version 22, rustc 1.100.1,
+  release build, AMD EPYC 9V74 runner. `baseline_gate pair`, 7 pairs,
+  the head the branch: **1.0015**, range 0.9909 to 1.0132, no reading
+  inside the borrowed 8%. CLI `-3` decode, CPU seconds (user plus
+  system), pinned to CPU 3, main and branch alternating, each frame the
+  same bytes from both builds, Silesia files at the `bench/corpus.toml`
+  pins: `dickens`, 7 rounds, main 1.834 to 1.843 s, branch 1.802 to
+  1.822, per-round ratio 0.9788 to 0.9933, median **0.9863**, every round
+  below main; `xml`, 11 rounds, main 0.430 to 0.441, branch 0.426 to
+  0.436, ratio 0.9740 to 1.0126, median **0.9828**, eight of eleven below
+  main. | Verdict: **accepted** (`kind: "patch"`, null deltas, bytes
+  unchanged), as S2-A165 was: a division removed from every coded bit,
+  not a speedup past a margin. The two Silesia readings, 1.4% and 1.7%
+  less CPU, sit under the 8% floor `pair` borrows, and the gate cases
+  read no move; S2-A174's 0.3% layout swing on this model was read on
+  the gate cases, not these files, so it does not certify them. On this
+  model the division is a small part of the frame coder's per-bit work,
+  which leaves the one-bit refill loop as the larger suspect (inferred,
+  not isolated). | **Not measured:** any CPU but this one; the other ten
+  Silesia files; `Model::decode`'s division, which every token flag,
+  length bucket, rep slot, offset bucket and residual tree node pays;
+  the refill loop. `research/progress.jsonl` it385.

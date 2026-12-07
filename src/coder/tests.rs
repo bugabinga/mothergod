@@ -319,6 +319,43 @@ fn interval_ending_exactly_at_three_quarters_is_not_shifted() {
     roundtrip_boundary_then_tail((QUARTER, THREE_QUARTERS + 1, MASK));
 }
 
+/// A decoder over no input at interval `[low, high]` holding `value`, the
+/// state the decision arithmetic reads, built directly so a test reaches
+/// the interval's edges without a stream that lands there.
+pub(super) fn state(low: u64, high: u64, value: u64) -> Decoder<'static> {
+    Decoder {
+        low,
+        high,
+        value,
+        data: &[],
+        bit_pos: 0,
+    }
+}
+
+/// `target_below` answers `target(BIT_SCALE) < cum` at every threshold the
+/// coder can split at, on both sides of the one value where `target`'s
+/// division is exact: an interval `2^30` wide puts `target`'s step from
+/// `cum - 1` to `cum` between `value = cum * 2^14 - 1` and `cum * 2^14`.
+/// Random states almost never land there, and `<` in place of `<=` moves
+/// only those.
+#[test]
+fn target_below_agrees_with_target_at_every_exact_step() {
+    let width = 1u64 << 30;
+    let per_slot = width / BIT_SCALE;
+    for cum in 1..=BIT_SCALE {
+        for value in [cum * per_slot - 1, cum * per_slot] {
+            let decoder = state(0, width - 1, value);
+            assert_eq!(
+                decoder.target_below(cum, BIT_SCALE),
+                decoder.target(BIT_SCALE) < cum,
+                "cum {cum}, value {value}"
+            );
+        }
+    }
+    assert!(state(0, width - 1, per_slot - 1).target_below(1, BIT_SCALE));
+    assert!(!state(0, width - 1, per_slot).target_below(1, BIT_SCALE));
+}
+
 /// `target` maps `value` in `[low, high]` onto `[0, total)`: `low` is the
 /// first slot, `high` the last, for any `total` up to the interval's range
 /// (renormalization keeps the range above `QUARTER`). Random streams land on
@@ -327,13 +364,6 @@ fn interval_ending_exactly_at_three_quarters_is_not_shifted() {
 /// `target` is the value a caller's model lookup would index with.
 #[test]
 fn target_maps_the_interval_edges_onto_the_first_and_last_slot() {
-    let state = |low: u64, high: u64, value: u64| Decoder {
-        low,
-        high,
-        value,
-        data: &[],
-        bit_pos: 0,
-    };
     for (low, high) in [
         (0, MASK),
         (1_000, 1_000 + 4 * BIT_SCALE),
