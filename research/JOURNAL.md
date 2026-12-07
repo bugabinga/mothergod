@@ -11317,4 +11317,52 @@ record.
   what moves a build of one instruction stream by 12%, and so a floor
   for this model; a real range coder taking the 24-bit probability with
   no `f64`, the wiring slice's choice; Silesia's literal stream.
-  `research/progress.jsonl` it375 to it379.
+  `research/progress.jsonl` it375 to it379. The class on the budget's
+  CPU model, and the floor there: S2-A171.
+- S2-A171 | ACCEPTED | Charter #1922 question 2, class (b)'s rate read
+  on the CPU model S2-R43's literal budget was read on, and the rate
+  driver's layout floor there (S2-A170's first and third gaps; issue
+  #2089). Hypothesis: on an AMD EPYC 9V45, after S2-A170, `BitMix::walk`
+  reads under S2-R43's 147 ns a literal byte on `bit_mix_rate`, and
+  builds of one walk, layout-only, stay inside `RATE_NOISE_FLOOR`'s 8%
+  there. | Mechanism: a measurement, no code. Every reading is
+  `bit_mix_rate` against one `measure` file of main's build; a
+  perturbation is a scratch build, its walk's disassembly
+  (`<BitMix as RateWalk>::walk_byte`, 347 instructions) compared to
+  main's with branch targets normalized, deleted after its reading. |
+  Measured, main at `007b286`, version 22, rustc 1.100.1, release build,
+  AMD EPYC 9V45 runner, 219,956 literal bytes, under S2-A166's closure.
+  Main's build, three `measure` processes: ratio **0.0668, 0.0664,
+  0.0664**; candidate rounds 107.9 to 116.3 ns a literal byte, one round
+  at 128.9; champion rounds 1,651.8 to 1,734.1; candidate 22.8 to 24.2
+  calibration steps a literal byte. Two `verdict` runs per build after
+  that, all `Some(false)`: main's own binary 0.0667, 0.0665; an uncalled
+  function appended to `src/literal/bit_mix.rs` (S2-A161's shape, the
+  binary changed, the walk's address did not) 0.0661, 0.0663;
+  `apm_position`'s remainder as a mask, #2089's repro, the register and
+  `lea` differences #2089 describes 0.0669, 0.0667; an exported uncalled
+  function in `bench/src/bit_mix.rs`, the walk moved from offset 32 to 48
+  in its 64-byte line with the same instructions, 0.0668, 0.0668; a
+  second such function 0.0668, 0.0671; the first one's body grown
+  0.0674, 0.0654. Main's binary with the environment padded by 0, 100,
+  1,000, 2,500 and 4,000 bytes, which moves the stack (Mytkowicz et al.,
+  ASPLOS 2009): 0.0666, 0.0666, 0.0681, 0.0676, 0.0675. Twenty readings
+  over six builds, two walk addresses, two instruction streams and five
+  stack offsets span **0.0654 to 0.0681, 4.1%**. Two readings carried one
+  round 15% to 19% slow (spread 17.0% and 18.8%), the median unmoved, as
+  S2-A170 saw on the Xeon. | Verdict: **accepted**, both halves. The
+  walk reads about **114 ns** a literal byte against the 147 ns budget,
+  **0.78x**, on the budget's own model, where S2-A168's 1.2x was read on
+  the 9V74 against a budget read here. That
+  removes class (b)'s walk as the literal path's obstacle and does not
+  meet the bar: the reading leaves out the range decoder's per-bit work
+  and the gap between the closure's `xor` and a decoder's compare
+  (S2-A166), and the budget assumes a token and copy path at zero, which
+  S2-R43 read at 2.4x the whole bar alone. The 8% floor holds on this
+  model, the widest layout swing 4.1%; #2089's 12% on the Xeon 6973P-C
+  does not reproduce here under its own perturbation, so the swing is
+  the model's (inferred from one model each, not isolated). | **Not
+  measured:** the Xeon 6973P-C's floor (#2089's step 1); the 9V74 and
+  the 7763 under the new walk; Silesia's literal stream, whose tables
+  may sit past the cache the train cases' do; the token coder, question
+  2's other half. `research/progress.jsonl` it380.
