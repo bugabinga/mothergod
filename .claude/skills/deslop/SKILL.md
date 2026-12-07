@@ -85,7 +85,7 @@ idioms at once, which is worse than either idiom alone.
 - Never alias a return type. cargo-mutants picks replacement bodies from
   the type as written; behind an alias they stop compiling, and an
   unviable mutant is not a missed one, so the `mutants` job stays
-  green. #2085's `Alloc<T>` blinded 22 caught mutants, and its first
+  green. #2085's `Alloc<T>` blinded 18 caught mutants, and its first
   sign was a `tests/mutants.toml` entry gone dead.
 - A scaffold test (TESTING.md "Two classes", ADR-0056) goes with the
   code it pins: delete it in the same change and owe no replacement when
