@@ -47,7 +47,7 @@ console.log("https://github.com/o/r/pull/7");
   try {
     called = JSON.parse(readFileSync(log, "utf8"));
   } catch {
-    // gh never reached `pr create`; the refusal tests assert exactly that.
+    // gh never reached `pr create` or `pr edit`; the refusal tests assert exactly that.
   }
   return { ...proc, called };
 }
@@ -70,6 +70,35 @@ test("opens the PR from the named head with title, labels, one role footer, on t
   assert.equal(called.token, "app-token");
   // The admin PAT is stripped, not merely unused: an ambient one is the bug.
   assert.equal(called.admin, null);
+});
+
+// #1466: the heartbeat re-states a moved result in the body, and the squash
+// records the body, so an edit rides the same assembly as the open.
+test("--edit rewrites the body with exactly one footer, typed or not, on the app token", () => {
+  const footer = /^Now 12 tests\.\n\n---\n_bdfl · \[Claude Code\]\(https:\/\/claude\.ai\/code\)_$/;
+  const typed = "Now 12 tests.\n\n---\n_maintainer · [Claude Code](https://claude.ai/code)_";
+  for (const body of ["Now 12 tests.", typed]) {
+    const { status, stdout, called } = run(["--edit", "7"], { body });
+    assert.equal(status, 0);
+    assert.equal(stdout.trim(), "https://github.com/o/r/pull/7");
+    assert.deepEqual(called.argv.slice(0, 4), ["pr", "edit", "7", "--body"]);
+    assert.match(called.argv[4], footer);
+    assert.equal(called.argv.length, 5);
+    assert.equal(called.token, "app-token");
+    assert.equal(called.admin, null);
+  }
+});
+
+test("--edit takes a body and nothing else; neither form without its arguments reaches gh", () => {
+  for (const args of [["--edit", "7", "claude/x"], ["--edit", "7", "--label", "bug"], ["claude/x"], []]) {
+    const { status, stderr, called } = run(args);
+    assert.equal(status, 1);
+    assert.equal(called, null);
+    assert.match(stderr, /gh-pr --edit <pr-number> < body/);
+  }
+  // The edit's checks are the open's: an edit on the workflow token raises no review either.
+  assert.equal(run(["--edit", "7"], { env: { GH_TOKEN: "workflow-token" } }).called, null);
+  assert.equal(run(["--edit", "7"], { body: "" }).called, null);
 });
 
 test("typed footers of every census shape come off; exactly one footer lands", () => {

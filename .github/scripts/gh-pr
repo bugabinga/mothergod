@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open one pull request on the session's token, with the role footer assembled.
+"""Open one pull request, or rewrite an open one's body, on the session's token, with the role footer assembled.
 
 Extensionless and executable because agents type it as a command mid-session,
 like gh-comment and push-branch.
@@ -54,7 +54,18 @@ here, which `stalled-prs` reports as `branch-orphaned` and GOVERNANCE's
 sixth signature rescues. Put the rationale in the commit message, where
 that rescue reads it.
 
+`--edit <number>` rewrites an open PR's body through the same assembly
+(#1466). The body is the squash message, so a result corrected after a push
+belongs there, and a typed `gh pr edit --body` skips the scrub, the closing
+keywords, the citation check and the footer: it either drops the footer or
+has a seat type one. The footer names the seat that wrote the text, so a
+body one seat rewrites on another's PR carries the rewriter's. The edit
+raises a review (agent-review.yml's `edited` trigger), which is the point: a
+[must] that sits in the body is answered there, and the same two tokens
+that open a PR nobody reviews make an edit nobody reviews.
+
 Usage: gh-pr <head-branch> "<title>" [--label NAME]... < body
+       gh-pr --edit <pr-number> < body
 Prints the PR's URL on stdout.
 """
 
@@ -113,22 +124,32 @@ def die(*lines):
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="gh-pr", description=__doc__.splitlines()[0])
-    parser.add_argument("head", help="the branch to merge, already pushed")
-    parser.add_argument("title", help="the PR title")
+    parser.add_argument("head", nargs="?", help="the branch to merge, already pushed")
+    parser.add_argument("title", nargs="?", help="the PR title")
     parser.add_argument("--label", action="append", default=[], metavar="NAME",
                         help="label to apply, repeatable")
+    parser.add_argument("--edit", type=int, metavar="NUMBER",
+                        help="rewrite this open PR's body instead of opening one")
     args = parser.parse_args()
 
-    title = args.title.strip()
-    if not title:
-        die("a PR needs a title; one nobody can scan is nobody's review")
-    if len(title) > TITLE_MAX:
-        die(f"title is {len(title)} characters; T1 caps the squash subject at "
-            f"{TITLE_MAX} (CLAUDE.md Voice, #928)",
-            "say the effect, not the mechanism; the body carries the rest")
-    if title.endswith("."):
-        die("title ends with a period; T1 is `area: effect`, no period "
-            "(CLAUDE.md Voice, #928)")
+    if args.edit is not None:
+        if args.head is not None or args.label:
+            die("--edit rewrites a body and takes nothing else: "
+                "gh-pr --edit <pr-number> < body")
+    elif args.title is None:
+        die('usage: gh-pr <head-branch> "<title>" [--label NAME]... < body',
+            "       gh-pr --edit <pr-number> < body")
+    else:
+        title = args.title.strip()
+        if not title:
+            die("a PR needs a title; one nobody can scan is nobody's review")
+        if len(title) > TITLE_MAX:
+            die(f"title is {len(title)} characters; T1 caps the squash subject at "
+                f"{TITLE_MAX} (CLAUDE.md Voice, #928)",
+                "say the effect, not the mechanism; the body carries the rest")
+        if title.endswith("."):
+            die("title ends with a period; T1 is `area: effect`, no period "
+                "(CLAUDE.md Voice, #928)")
     role = os.environ.get("ROLE", "")
     if not role:
         die("ROLE is not set; the calling workflow must export it")
@@ -176,17 +197,21 @@ def main() -> int:
         die("no session token: GH_TOKEN is unset and `gh auth token` answered "
             "nothing; a PR needs the app token to raise ci and a review")
     if token == env.get("GH_WORKFLOW_TOKEN"):
-        die("GH_TOKEN is the workflow token; a PR opened on it raises no ci and "
-            "no review, forever (issue #489)",
-            "open it on the session's app token, which gh-comment never holds")
+        die("GH_TOKEN is the workflow token; a PR opened or edited on it raises "
+            "no ci and no review, forever (issue #489)",
+            "use the session's app token, which gh-comment never holds")
     env["GH_TOKEN"] = token
 
-    call = ["pr", "create", "--head", args.head, "--title", title, "--body", full_body]
-    for label in args.label:
-        call += ["--label", label]
+    if args.edit is not None:
+        call, what = ["pr", "edit", str(args.edit), "--body", full_body], f"gh pr edit on #{args.edit}"
+    else:
+        call, what = (["pr", "create", "--head", args.head, "--title", title, "--body", full_body],
+                      f"gh pr create from {args.head}")
+        for label in args.label:
+            call += ["--label", label]
     result = subprocess.run(["gh"] + call, env=env, capture_output=True, text=True)
     if result.returncode != 0:
-        die(f"gh pr create from {args.head} failed: {result.stderr.strip()}")
+        die(f"{what} failed: {result.stderr.strip()}")
     print(result.stdout.strip())
     return 0
 
