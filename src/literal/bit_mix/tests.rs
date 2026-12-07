@@ -23,7 +23,7 @@ fn encode_then_decode_round_trips_literal_runs_between_copies() {
             let symbol = usize::from(byte);
             let landed = model.walk(context, |mid, p| {
                 let bit = symbol >= mid;
-                encoder.encode_bit(bit, p);
+                encoder.encode(bit, p);
                 bit
             });
             assert_eq!(landed, byte, "the walk lands on the byte its bits spell");
@@ -40,7 +40,7 @@ fn encode_then_decode_round_trips_literal_runs_between_copies() {
         let landed: Vec<u8> = run
             .iter()
             .map(|_| {
-                let byte = model.walk(context, |_mid, p| decoder.decode_bit(p));
+                let byte = model.walk(context, |_mid, p| decoder.decode(p));
                 context = context.after_literal(byte);
                 byte
             })

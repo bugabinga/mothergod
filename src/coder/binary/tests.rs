@@ -29,7 +29,7 @@ fn bits_at_probabilities(seed: u32, count: usize) -> Vec<(bool, u32)> {
 fn encode(bits: &[(bool, u32)]) -> Vec<u8> {
     let mut encoder = BinaryEncoder::new();
     for &(bit, p) in bits {
-        encoder.encode_bit(bit, p);
+        encoder.encode(bit, p);
     }
     encoder.finish()
 }
@@ -38,7 +38,7 @@ fn assert_round_trips(bits: &[(bool, u32)]) {
     let stream = encode(bits);
     let mut decoder = BinaryDecoder::new(&stream);
     for (i, &(bit, p)) in bits.iter().enumerate() {
-        assert_eq!(decoder.decode_bit(p), bit, "bit {i} at p {p}");
+        assert_eq!(decoder.decode(p), bit, "bit {i} at p {p}");
     }
 }
 
@@ -117,7 +117,7 @@ fn a_truncated_stream_decodes_without_panic() {
     for cut in [0, 1, 3, stream.len() / 2, stream.len() - 1] {
         let mut decoder = BinaryDecoder::new(&stream[..cut]);
         for &(_, p) in &bits {
-            let _ = decoder.decode_bit(p);
+            let _ = decoder.decode(p);
         }
     }
 }
@@ -131,7 +131,7 @@ fn arbitrary_bytes_decode_without_panic_at_every_probability() {
     for data in [&[0xFF; 64][..], &[0x00; 64][..], &noise[..]] {
         let mut decoder = BinaryDecoder::new(data);
         for (_, p) in bits_at_probabilities(7, 20_000) {
-            let _ = decoder.decode_bit(p);
+            let _ = decoder.decode(p);
         }
     }
 }

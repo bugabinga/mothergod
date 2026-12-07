@@ -17,8 +17,8 @@
 //! class (b) rate driver decodes [`crate::literal::bit_mix::BitMix`]'s
 //! walk through it.
 
-/// The fixed point of the probability [`BinaryEncoder::encode_bit`] and
-/// [`BinaryDecoder::decode_bit`] take: `1 << PROBABILITY_BITS` is
+/// The fixed point of the probability [`BinaryEncoder::encode`] and
+/// [`BinaryDecoder::decode`] take: `1 << PROBABILITY_BITS` is
 /// certainty.
 pub const PROBABILITY_BITS: u32 = 24;
 
@@ -87,7 +87,7 @@ impl BinaryEncoder {
     /// Codes `bit` at `probability_of_one`, in [`PROBABILITY_BITS`] fixed
     /// point: `1` takes the low side of the split, as
     /// [`super::Encoder::encode_bit`]'s does.
-    pub fn encode_bit(&mut self, bit: bool, probability_of_one: u32) {
+    pub fn encode(&mut self, bit: bool, probability_of_one: u32) {
         let bound = split(self.range, threshold(probability_of_one));
         if bit {
             self.range = bound;
@@ -181,10 +181,10 @@ impl<'a> BinaryDecoder<'a> {
         byte
     }
 
-    /// Inverse of [`BinaryEncoder::encode_bit`]: the bit whose side of the
+    /// Inverse of [`BinaryEncoder::encode`]: the bit whose side of the
     /// same split `code` falls on.
     #[must_use]
-    pub fn decode_bit(&mut self, probability_of_one: u32) -> bool {
+    pub fn decode(&mut self, probability_of_one: u32) -> bool {
         let bound = split(self.range, threshold(probability_of_one));
         let bit = self.code < bound;
         if bit {

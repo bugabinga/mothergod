@@ -139,7 +139,7 @@ impl BitCoder for BinaryCoder {
     type Decoder<'a> = BinaryDecoder<'a>;
 
     fn encode_bit(encoder: &mut BinaryEncoder, bit: bool, p: u32) {
-        encoder.encode_bit(bit, p);
+        encoder.encode(bit, p);
     }
 
     fn finish(encoder: BinaryEncoder) -> Vec<u8> {
@@ -151,7 +151,7 @@ impl BitCoder for BinaryCoder {
     }
 
     fn decode_bit(decoder: &mut BinaryDecoder<'_>, p: u32) -> bool {
-        decoder.decode_bit(p)
+        decoder.decode(p)
     }
 }
 
