@@ -24,9 +24,11 @@
 //! The walk is integer arithmetic, lpaq1's fixed point: a slot's
 //! probability, the stretch the mixer reads, its weights and dot, the
 //! squashed probability, the APM's bins and the coded probability are
-//! integers, and the one float is the coded probability handed to the
-//! coder. Float-to-integer conversions and their saturation were most of
-//! the walk's instructions (`research/JOURNAL.md` S2-A168). [`stretch`]
+//! integers, and the coded probability reaches the coder as one, in
+//! [`crate::coder::binary`]'s fixed point. Float-to-integer conversions
+//! and their saturation were most of the walk's instructions
+//! (`research/JOURNAL.md` S2-A168), and a float hand-off cost the coder a
+//! conversion and a rounding a bit (`research/JOURNAL.md` S2-A173). [`stretch`]
 //! and [`squash`] are table lookups, built once per model from
 //! `crate::logistic`'s series and rounded to the fixed point
 //! (`research/JOURNAL.md` S2-A160).
@@ -63,8 +65,9 @@ const STRETCH_BITS: u32 = 8;
 const WEIGHT_BITS: u32 = 16;
 
 /// Fraction bits of a fixed-point probability: the squash table's entries,
-/// the APM's bins and the coded probability.
-const UNIT_BITS: u32 = 24;
+/// the APM's bins and the coded probability, which the coder reads in
+/// its own unit, so the two are one constant.
+const UNIT_BITS: u32 = crate::coder::binary::PROBABILITY_BITS;
 
 /// One in fixed-point probability units.
 const UNIT: i64 = 1 << UNIT_BITS;
@@ -411,14 +414,15 @@ impl BitMix {
 
     /// One byte's walk under `context`, the shape of
     /// [`super::Literal::walk_logit_sse`]: `code_bit` receives each node's
-    /// midpoint and the probability that the node's bit is `1` and returns
+    /// midpoint and the probability that the node's bit is `1`, in
+    /// [`crate::coder::binary::PROBABILITY_BITS`] fixed point, and returns
     /// the bit the node resolved to; every table learns that bit before
     /// the next node. Returns the landed byte.
     ///
     /// The coded probability lies in
     /// [`clamp_probability`]'s range, so a node costs at most 12
     /// bits.
-    pub fn walk(&mut self, context: Context, mut code_bit: impl FnMut(usize, f64) -> bool) -> u8 {
+    pub fn walk(&mut self, context: Context, mut code_bit: impl FnMut(usize, u32) -> bool) -> u8 {
         let bases = [
             usize::from(context.prev1) * SSE_CONTEXTS,
             usize::from(context.prev2) * SSE_CONTEXTS,
@@ -453,8 +457,12 @@ impl BitMix {
             // The APM carries three quarters of the coded probability,
             // lpaq1's blend.
             let coded = ((p + 3 * calibrated) >> 2).clamp(MIN_UNITS, MAX_UNITS);
-            #[allow(clippy::cast_precision_loss, reason = "coded is below 2^24, exact")]
-            let bit = code_bit(mid, coded as f64 / f64::from(1u32 << UNIT_BITS));
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "coded is clamped into MIN_UNITS..=MAX_UNITS, positive and below 2^24"
+            )]
+            let bit = code_bit(mid, coded as u32);
 
             let target = if bit { UNIT } else { 0 };
             nudge(&mut row[lower], target, (1 << APM_BIN_SHIFT) - upper_weight);

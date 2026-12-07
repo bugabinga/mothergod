@@ -9,6 +9,8 @@
 
 use crate::round::nearest;
 
+pub mod binary;
+
 /// The coder's `[low, high]` interval is `[0, TOP)`. `u64` arithmetic keeps
 /// every intermediate (`range * total`) from overflowing as long as `total`
 /// fits in 32 bits.

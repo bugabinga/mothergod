@@ -1,6 +1,5 @@
 use super::*;
-use crate::coder::{Decoder, Encoder};
-use crate::sse::MIN_PROBABILITY;
+use crate::coder::binary::{BinaryDecoder, BinaryEncoder};
 
 /// Literal runs split by copies, the shape a parse hands the literal
 /// coder: text, a 16-bit ramp the alignment and two-back experts key on,
@@ -18,7 +17,7 @@ fn encode_then_decode_round_trips_literal_runs_between_copies() {
     let (literals, copies) = runs();
     let mut model = BitMix::new();
     let mut context = Context::default();
-    let mut encoder = Encoder::new();
+    let mut encoder = BinaryEncoder::new();
     for (run, copy) in literals.iter().zip(&copies) {
         for &byte in run {
             let symbol = usize::from(byte);
@@ -36,7 +35,7 @@ fn encode_then_decode_round_trips_literal_runs_between_copies() {
 
     let mut model = BitMix::new();
     let mut context = Context::default();
-    let mut decoder = Decoder::new(&stream);
+    let mut decoder = BinaryDecoder::new(&stream);
     for (run, copy) in literals.iter().zip(&copies) {
         let landed: Vec<u8> = run
             .iter()
@@ -59,7 +58,7 @@ fn walk_lands_on_every_byte_value_with_each_probability_inside_the_clamp() {
         let symbol = usize::from(byte);
         let landed = model.walk(context, |mid, p| {
             assert!(
-                (MIN_PROBABILITY..=1.0 - MIN_PROBABILITY).contains(&p),
+                (MIN_UNITS..=MAX_UNITS).contains(&i64::from(p)),
                 "coded probability {p} left the clamp"
             );
             symbol >= mid
@@ -111,7 +110,7 @@ fn a_byte_repeated_under_one_context_gets_cheaper() {
         let mut bits = 0.0;
         model.walk(context, |mid, p| {
             let bit = symbol >= mid;
-            bits += cost_bits(bit, p);
+            bits += cost_bits(bit, real(i64::from(p)));
             bit
         });
         bits
