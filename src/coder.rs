@@ -239,6 +239,23 @@ impl<'a> Decoder<'a> {
         ((self.value - self.low + 1) * total - 1) / range
     }
 
+    /// Whether [`Self::target`] of `total` falls below `cum`, without
+    /// its division: the bit decision of [`Self::decode_bit`] and
+    /// [`Self::decode_bits`], which sits on every coded bit's serial
+    /// chain (`research/JOURNAL.md` S2-R43's third finding).
+    ///
+    /// Invariant, the one that keeps the answer `target(total) < cum`
+    /// bit for bit: for integers `x >= 0` and `r >= 1`,
+    /// `floor(x / r) < cum` exactly when `x < cum * r`. With `x =
+    /// (value - low + 1) * total - 1`, that is `(value - low + 1) *
+    /// total <= cum * range`. Both products fit `u64` because `total`
+    /// and `cum` are at most [`BIT_SCALE`] at every call site and the
+    /// interval is under `2^32` wide.
+    fn target_below(&self, cum: u64, total: u64) -> bool {
+        let range = self.high - self.low + 1;
+        (self.value - self.low + 1) * total <= cum * range
+    }
+
     /// Consumes the sub-range `[cum_low, cum_high)` out of `total` the
     /// caller determined from [`Self::target`], mirroring
     /// [`Encoder::encode`]'s narrowing and renormalization bit-for-bit.
@@ -274,8 +291,7 @@ impl<'a> Decoder<'a> {
     pub fn decode_bits(&mut self, bits: u32) -> u32 {
         let mut value = 0u32;
         for _ in 0..bits {
-            let target = self.target(BIT_SCALE);
-            let bit = u32::from(target >= BIT_SCALE / 2);
+            let bit = u32::from(!self.target_below(BIT_SCALE / 2, BIT_SCALE));
             let (cum_low, cum_high) = uniform_range(u64::from(bit));
             self.decode(cum_low, cum_high, BIT_SCALE);
             value = (value << 1) | bit;
@@ -286,11 +302,13 @@ impl<'a> Decoder<'a> {
     /// Inverse of [`Encoder::encode_bit`]: resolves which side of the same
     /// threshold the coder's value falls on, consumes that sub-range, and
     /// returns the coded bit. Never panics on adversarial `self` state:
-    /// [`Self::target`] is bounded to `[0, total)` whatever bytes produced it.
+    /// [`Self::target_below`] reads the same `value - low` that keeps
+    /// [`Self::target`] in `[0, total)` whatever bytes produced it, and
+    /// its products fit `u64`.
     #[must_use]
     pub fn decode_bit(&mut self, probability_of_one: f64) -> bool {
         let threshold = quantize_probability(probability_of_one);
-        let bit = self.target(BIT_SCALE) < threshold;
+        let bit = self.target_below(threshold, BIT_SCALE);
         let (cum_low, cum_high) = threshold_range(bit, threshold);
         self.decode(cum_low, cum_high, BIT_SCALE);
         bit
