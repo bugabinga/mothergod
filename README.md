@@ -189,7 +189,10 @@ what it later reversed:
 ## Principles (the short version)
 
 - Lossless is sacred; the decoder never panics on any input, and a flipped bit
-  in a compressed file is an error, never quietly wrong output.
+  in a compressed file is an error, never quietly wrong output. Once a month, a
+  sweep plants small bugs across the codec and counts how many the tests
+  catch; the latest score is on
+  [mothergod.dev/status](https://mothergod.dev/status#trust-section).
 - Every benchmark claim names its corpus; a ratio is a claim about data.
 - Every experiment, failed or not, is recorded. Rejections are knowledge.
 - Verification is independent of the proposer: agents never grade their own

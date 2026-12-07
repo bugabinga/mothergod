@@ -522,9 +522,11 @@ cmp FILE FILE.out</pre>
             >torture suite</a> that feed it truncated and bit-flipped input on
             purpose. Every frame ends in a CRC-32 of its own bytes, so a file
             damaged on disk or in transit by a flipped bit fails with an error,
-            never decodes to output that looks fine and is not. Cumulative fuzz
-            time and the crash count run live on
-            <a href="/status">the status page</a>.
+            never decodes to output that looks fine and is not. Once a month, a
+            sweep plants small bugs across the whole codec, one at a time, and
+            counts how many the tests catch. Cumulative fuzz time, the crash
+            count and that mutation score run live on
+            <a href="/status#trust-section">the status page</a>.
           </li>
           <li>
             Every benchmark claim names its corpus; a ratio without a corpus is
