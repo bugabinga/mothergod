@@ -66,6 +66,7 @@ pub mod frontier;
 pub mod graph;
 pub mod hostile;
 pub mod literal_pairing;
+pub mod pair;
 pub mod reference;
 pub mod speed;
 pub mod whole_stream;

@@ -380,6 +380,16 @@ pub(crate) fn median_of_sorted(sorted: &[f64]) -> f64 {
     }
 }
 
+/// The spread of `sorted`, ascending and above zero: largest over smallest
+/// less one, [`CpuSpread::range`]'s convention.
+///
+/// # Panics
+///
+/// Panics if `sorted` is empty.
+pub(crate) fn spread_of_sorted(sorted: &[f64]) -> f64 {
+    sorted[sorted.len() - 1] / sorted[0] - 1.0
+}
+
 /// The [`spread`] table as text, one line per CPU after a header, columns
 /// aligned.
 #[must_use]

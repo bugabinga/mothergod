@@ -289,6 +289,12 @@ const ROUNDS: NonZeroUsize = NonZeroUsize::new(5).expect("nonzero");
 /// move further.
 pub const RATE_NOISE_FLOOR: f64 = 0.08;
 
+/// The margin a reading whose own rounds disagree by `spread` states: that
+/// spread, never under [`RATE_NOISE_FLOOR`], which no single run can see.
+pub(crate) fn floored_margin(spread: f64) -> f64 {
+    spread.max(RATE_NOISE_FLOOR)
+}
+
 /// One round of [`rate_over`]: each walk's summed seconds, the champion's
 /// read first.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -354,15 +360,14 @@ impl RateReport {
     /// readings disagree.
     #[must_use]
     pub fn spread(&self) -> f64 {
-        let ratios = self.sorted_ratios();
-        ratios[ratios.len() - 1] / ratios[0] - 1.0
+        speed::spread_of_sorted(&self.sorted_ratios())
     }
 
     /// The margin this reading states: its [`Self::spread`], never under
     /// [`RATE_NOISE_FLOOR`], which no single run can see.
     #[must_use]
     pub fn margin(&self) -> f64 {
-        self.spread().max(RATE_NOISE_FLOOR)
+        floored_margin(self.spread())
     }
 
     /// Whether this reading's ratio falls below `before`'s by more than
