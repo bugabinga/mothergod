@@ -203,6 +203,21 @@ test("a quote left open on the operator line carries it into the next; every lin
   assert.equal(strip(command), command);
 });
 
+test("a substitution opened after the delimiter word carries the operator line on; every line stays", () => {
+  // The differential's find (#1461): bash runs the lines up to the
+  // closing delimiter as the substitution's commands, and the body
+  // starts after them.
+  for (
+    const command of [
+      "gh-comment 1 <<'EOF' `\nsleep 100 &\n`\nprose\nEOF",
+      "gh-comment 1 <<'EOF' $(\nsleep 100 &\n)\nprose\nEOF",
+      "gh-comment 1 <<'EOF' <(\nsleep 100 &\n)\nprose\nEOF",
+    ]
+  ) {
+    assert.equal(strip(command), command, command);
+  }
+});
+
 test("an operator inside an open substitution keeps every line", () => {
   for (
     const command of [

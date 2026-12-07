@@ -44,14 +44,22 @@ substitution at its closing delimiter and runs what follows. A here-string
 bodies in order. A word the parse cannot finish or does not model (an unclosed
 quote, `<<$'EOF'`, a trailing backslash) keeps every line after it, and so
 does a `$'` before the operator. The body starts after the command's last
-line, not the operator's: an operator line that ends in a backslash or
-inside an open quote runs on into the next line, so every line after it
-stays, as `continues` reads it.
+line, not the operator's: an operator line that ends in a backslash,
+inside an open quote or inside a substitution opened after the delimiter
+word runs on into the next line, so every line after it stays, as
+`continues` reads it. The substitution is the hole the differential
+found (#1461): bash runs the lines up to its closing delimiter as the
+substitution's commands and reads the body after them.
 
 The receiver is read from the operator's logical line, with quoted spans
 masked, so a `;` or a command name inside an argument names no segment, and
 `echo \\` over `gh-comment 1 <<'EOF'` is one command whose receiver is
 `echo`: masking turns a backslash-escaped newline into a plain character.
+
+An edit here is judged by `heredoc.differential.test.mjs`, this parse
+against real bash. `worker` runs its 600 commands; the session that
+edits runs it wide first, `HEREDOC_FUZZ_COUNT=26000 node --test` on that
+file, about a minute.
 """
 
 import os
@@ -148,12 +156,14 @@ def substitution_open(masked: str) -> bool:
 
 def continues(text: str) -> bool:
     """Whether the command line that `text` ends is not over at its last
-    newline: a backslash joins the next line into it, and an open quote
-    carries it on, so bash reads the heredoc body after a later line than
-    the physical one. Over-reports a comment ending in a backslash, which
-    only keeps more of the command in the scan."""
+    newline: a backslash joins the next line into it, and an open quote or
+    an open substitution carries it on, so bash reads the heredoc body
+    after a later line than the physical one. Over-reports a comment
+    ending in a backslash and whatever `substitution_open` over-reports,
+    which only keeps more of the command in the scan."""
     backslashes = len(text) - len(text.rstrip("\\"))
-    return backslashes % 2 == 1 or mask_quoted(text + "\n")[1]
+    masked, inside = mask_quoted(text + "\n")
+    return backslashes % 2 == 1 or inside or substitution_open(masked)
 
 
 def delimiter_word(line: str, start: int) -> tuple[str, bool, int] | None:
