@@ -95,6 +95,14 @@ exclude_re = [
   # mutants: 1
   "replace \\| with \\^ in Slot::update$",
 
+  # Equivalent: BinaryDecoder::decode's refill ORs `code << 8`, whose low
+  # 8 bits are zero, with a byte, which sets only those bits, so `|` and
+  # `^` agree. The coder.rs entries above say `in Decoder<'a>` and miss
+  # it. Function scope: this is the function's only `|`, and a later one
+  # must repeat this proof or narrow to a pin (#2095).
+  # mutants: 1
+  "replace \\| with \\^ in BinaryDecoder<'a>::decode$",
+
   # Equivalent: three relabelings in CmPath::walk, each a bijection on
   # the indices of a table it reads and updates through the same index,
   # every entry starting equal, so the mix and every coded bit are
@@ -151,6 +159,14 @@ exclude_re = [
   # mutants: 2
   "^src/read\\.rs:\\d+:21: replace == with != in Decoder<R>::fill$",
   "replace Decoder<R>::read_frame -> io::Result<bool> with Ok\\(true\\)$",
+
+  # Non-terminating: BinaryDecoder::decode's refill loop exits only once
+  # `range >= TOP`; `range <<= 8` to `range >>= 8` shrinks a range already
+  # under TOP toward 0, a fixed point, and the loop body neither panics
+  # nor ends (#2095: TIMEOUT at the auto-set 468s). Function scope: this
+  # is the function's only `<<=`.
+  # mutants: 1
+  "replace <<= with >>= in BinaryDecoder<'a>::decode$",
 
   # Non-terminating, constant geometry: HALF doubled past TOP makes
   # `high < HALF` a tautology; MASK = TOP + 1 or TOP pins the interval
