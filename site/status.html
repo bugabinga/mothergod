@@ -351,9 +351,16 @@
         </details>`;
       verdict.innerHTML = answer + detail;
 
-      // The gap to the field, and how long it has stood still. Ranked above
-      // the synthetic gate table below because it is the number the mission
-      // is judged on; the gate cases only say a PR did not regress.
+      // The gap to the field. Ranked above the synthetic gate table below
+      // because it is the number the mission is judged on; the gate cases
+      // only say a PR did not regress.
+      //
+      // No "stood still since" line: bench/baseline.json's commit date is
+      // not when this number last moved. That file also moves on a format
+      // bump that changes no ratio (d6cd022, 2026-11-07, digests only),
+      // and it measures the synthetic gate cases, not these reports, whose
+      // aggregate rows last moved 2026-10-29. A date returns once the data
+      // carries the reports' own (the frontier card's `moved`).
       const ratio = document.getElementById('ratio-card');
       ratio.removeAttribute('data-loading');
       if (data.ratio?.corpora?.length) {
@@ -366,7 +373,6 @@
               ${escapeHtml(c.best_reference)}</td>
           </tr>
         `).join('');
-        const days = data.ratio.baseline_age_days;
         ratio.innerHTML = `
           <table class="bench">
             <caption>
@@ -383,13 +389,6 @@
             </tr></thead>
             <tbody>${rows}</tbody>
           </table>
-          <p>
-            Regression baseline last rewritten
-            ${escapeHtml(data.ratio.baseline_written)}, ${days}
-            day${days === 1 ? '' : 's'} ago. It is rewritten only when a
-            measured ratio change is accepted, so that date is how long this
-            number has stood still.
-          </p>
         `;
       } else {
         ratio.textContent =
