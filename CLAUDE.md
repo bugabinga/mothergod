@@ -282,8 +282,9 @@ platform requirement). New files follow the placement rule in `agents/README.md`
   <realm>`, both on the one write credential that does not expire
   mid-run (issue #489). PRs open
   with `.github/scripts/gh-pr <branch> "<title>"`, on the session's
-  token, the only one that raises `ci` and a review. Body on stdin for
-  all three. `gh issue create`, `gh issue comment`, `gh pr create`,
+  token, the only one that raises `ci` and a review; `gh-pr --edit
+  <number>` rewrites a PR's body, which the squash records. Body on
+  stdin, always. `gh issue create`, `gh issue comment`, `gh pr create`,
   `gh pr comment` and `gh pr review` are never typed.
 - Work a run defers is an issue before the run ends, never only a
   sentence in an ops-log post or PR body: queues read labels, and nobody
