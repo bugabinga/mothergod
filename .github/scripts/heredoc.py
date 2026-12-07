@@ -55,6 +55,11 @@ The receiver is read from the operator's logical line, with quoted spans
 masked, so a `;` or a command name inside an argument names no segment, and
 `echo \\` over `gh-comment 1 <<'EOF'` is one command whose receiver is
 `echo`: masking turns a backslash-escaped newline into a plain character.
+
+An edit here is judged by `heredoc.differential.test.mjs`, this parse
+against real bash. `worker` runs its 600 commands; the session that
+edits runs it wide first, `HEREDOC_FUZZ_COUNT=26000 node --test` on that
+file, about a minute.
 """
 
 import os

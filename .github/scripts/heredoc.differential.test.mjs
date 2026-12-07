@@ -16,9 +16,10 @@
 // session, where the hooks themselves run. The test's diagnostic line
 // names it.
 //
-// A hole found here is not a ninth construct to pin. It is #1461's
-// signal to take the body out of the shell (a `--body-file` the Write
-// tool fills) and delete the parser.
+// A hole found here gets its fix and its swept form in one change, and
+// a wide run after it. #1461 first ruled that a hole ends the parser, for
+// a `--body-file` the Write tool fills; that costs every post a second
+// tool call, and with this oracle in the tree a hole costs a line.
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
