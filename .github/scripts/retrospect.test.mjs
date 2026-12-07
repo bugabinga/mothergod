@@ -697,16 +697,18 @@ test("spend leaves an artifact in an older shape unpriced", async (t) => {
   for (const [name, meta] of legacy) await t.test(name, () => assert.equal(spendOf(meta), null));
 });
 
-// download() tells a run without an audit artifact from one whose artifact
-// would not download. `gh run download` exits non-zero for both, and until
-// 2026-12-07 both read as "died before the audit step": that day run
+// download() and explain() tell a run without an audit artifact from one whose
+// artifact would not download. `gh run download` exits non-zero for both, and
+// until 2026-12-07 both read as "died before the audit step": that day run
 // 47822877686, a heartbeat that succeeded with its artifact uploaded,
-// printed under that heading and its session went unjudged. The fake stands
-// for subprocess.run: argv[2] scripts each `gh run download` in order, a
-// "files" list being what the call leaves on disk, and argv[3] is the
-// listing's stdout, or null for a listing gh could not read. Like gh
-// (2.106.0, "openat input-persona.md: file exists"), the fake refuses to
-// write over a file that is already there.
+// printed under that heading and its session went unjudged. The driver walks
+// one run the way main does: one download, and explain() when it fails. The
+// fake stands for subprocess.run: argv[2] scripts each `gh run download` in
+// order, a "files" list being what the call leaves on disk, argv[3] is the
+// listing's stdout, or null for a listing gh could not read, and argv[4] and
+// argv[5] are the run's probed jobs and conclusion. Like gh (2.106.0,
+// "openat input-persona.md: file exists"), the fake refuses to write over a
+// file that is already there.
 const downloadDriver = `
 import importlib.machinery, importlib.util, json, os, sys, tempfile, types
 sys.path.insert(0, sys.argv[1])
@@ -714,7 +716,7 @@ loader = importlib.machinery.SourceFileLoader("retrospect", sys.argv[1] + "/retr
 spec = importlib.util.spec_from_loader("retrospect", loader)
 mod = importlib.util.module_from_spec(spec)
 loader.exec_module(mod)
-tries, listing = json.loads(sys.argv[2]), json.loads(sys.argv[3])
+tries, listing, jobs = json.loads(sys.argv[2]), json.loads(sys.argv[3]), json.loads(sys.argv[4])
 calls = {"download": 0, "listing": 0}
 
 def fake(argv, **_):
@@ -734,18 +736,29 @@ def fake(argv, **_):
     return types.SimpleNamespace(returncode=0, stdout=listing, stderr="")
 
 with tempfile.TemporaryDirectory() as into:
-    try:
-        found = mod.download("o/r", 7, into, run=fake)
-        result = found and os.path.relpath(found, into)
-    except mod.audit_facts.Unreadable as error:
-        result = "UNREADABLE: " + str(error)
-print(json.dumps({"result": result, **calls}))
+    why, (found, _) = "read", mod.download("o/r", 7, into, run=fake)
+    if found is None:
+        try:
+            why, found = mod.explain("o/r", {"databaseId": 7, "conclusion": sys.argv[5]}, jobs, into, fetch=fake)
+        except mod.audit_facts.Unreadable as error:
+            why = "UNREADABLE: " + str(error)
+    found = found and os.path.relpath(found, into)
+print(json.dumps({"why": why, "found": found, **calls}))
 `;
 
-function download(tries, listing = "1\n") {
+// The default jobs are a session that ran: one Claude step, concluded.
+function located(tries, listing = "1\n", { claude = ["success"], conclusion = "success", ...shape } = {}) {
   const proc = spawnSync(
     "python3",
-    ["-c", downloadDriver, scriptsDir, JSON.stringify(tries), JSON.stringify(listing)],
+    [
+      "-c",
+      downloadDriver,
+      scriptsDir,
+      JSON.stringify(tries),
+      JSON.stringify(listing),
+      probed(claude, shape),
+      conclusion,
+    ],
     { encoding: "utf8" },
   );
   assert.equal(proc.status, 0, proc.stderr);
@@ -754,28 +767,30 @@ function download(tries, listing = "1\n") {
 
 const DELIVERED = { code: 0, files: ["audit-maintainer-7-1/metadata.json"] };
 const FAILED = { code: 1, stderr: "error downloading audit-maintainer-7-1: HTTP 503" };
+const NONE = { code: 1, stderr: "no valid artifacts found to download" };
+const READ = "7/audit-maintainer-7-1";
 
 test("a download that delivers is read with no listing call", () => {
-  assert.deepEqual(download([DELIVERED]), { result: "7/audit-maintainer-7-1", download: 1, listing: 0 });
+  assert.deepEqual(located([DELIVERED]), { why: "read", found: READ, download: 1, listing: 0 });
 });
 
-test("a failed download of a run that lists no audit artifact is a run without one", () => {
-  const none = { code: 1, stderr: "no valid artifacts found to download" };
-  assert.deepEqual(download([none], "0\n"), { result: null, download: 1, listing: 1 });
+test("a session whose run lists no audit artifact died before its audit step", () => {
+  assert.deepEqual(located([NONE], "0\n"), { why: "died", found: null, download: 1, listing: 1 });
 });
 
-test("a download that delivers only other artifacts is a run without one", () => {
+test("a session whose download delivers only other artifacts died before its audit step", () => {
   const other = { code: 0, files: ["mutants-report/caught.txt"] };
-  assert.deepEqual(download([other], "0\n"), { result: null, download: 1, listing: 1 });
+  assert.deepEqual(located([other], "0\n"), { why: "died", found: null, download: 1, listing: 1 });
 });
 
 test("run 47822877686: one failed download of a listed artifact is tried again and read", () => {
-  assert.deepEqual(download([FAILED, DELIVERED]), { result: "7/audit-maintainer-7-1", download: 2, listing: 1 });
+  assert.deepEqual(located([FAILED, DELIVERED]), { why: "read", found: READ, download: 2, listing: 1 });
 });
 
-test("a listed artifact that fails twice is UNREADABLE with gh's reason, never a run without one", () => {
-  assert.deepEqual(download([FAILED, FAILED]), {
-    result: "UNREADABLE: error downloading audit-maintainer-7-1: HTTP 503",
+test("a listed artifact that fails twice is UNREADABLE with gh's reason, never a death", () => {
+  assert.deepEqual(located([FAILED, FAILED]), {
+    why: "UNREADABLE: error downloading audit-maintainer-7-1: HTTP 503",
+    found: null,
     download: 2,
     listing: 1,
   });
@@ -783,13 +798,32 @@ test("a listed artifact that fails twice is UNREADABLE with gh's reason, never a
 
 test("a second try starts from an empty directory, where gh refuses to write over a half-extracted first", () => {
   const half = { code: 1, stderr: "unexpected EOF", files: ["audit-maintainer-7-1/metadata.json"] };
-  assert.deepEqual(download([half, DELIVERED]), { result: "7/audit-maintainer-7-1", download: 2, listing: 1 });
+  assert.deepEqual(located([half, DELIVERED]), { why: "read", found: READ, download: 2, listing: 1 });
 });
 
-test("a listing gh cannot read is UNREADABLE, never a run without an artifact", () => {
-  assert.deepEqual(download([FAILED], null), {
-    result: "UNREADABLE: artifact listing: HTTP 502",
+test("a listing gh cannot read is UNREADABLE, never a death", () => {
+  assert.deepEqual(located([FAILED], null), {
+    why: "UNREADABLE: artifact listing: HTTP 502",
+    found: null,
     download: 1,
     listing: 1,
   });
+});
+
+// #2105: a run that held no session uploads no audit artifact, and its jobs
+// already say so. The listing is null here, so a call to it would surface as
+// UNREADABLE as well as in the count.
+test("a run that held no session costs no listing call and no second download", async (t) => {
+  const sessionless = [
+    ["skipped", { claude: ["skipped"] }],
+    ["script", { claude: [], jobs: 3 }],
+    ["phantom", { claude: [], jobs: 0 }],
+    ["killed", { claude: ["failure"], conclusion: "cancelled" }],
+    ["debounced", { claude: ["skipped"], conclusion: "cancelled" }],
+  ];
+  for (const [why, shape] of sessionless) {
+    await t.test(why, () => {
+      assert.deepEqual(located([NONE], null, shape), { why, found: null, download: 1, listing: 0 });
+    });
+  }
 });
