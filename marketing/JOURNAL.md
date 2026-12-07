@@ -35,6 +35,23 @@ that does not change week to week):
   the daily rows without it. Uniques cannot be re-summed, so the restated
   figure is an upper bound and says so.
 
+## 2026-12-07: Editorial: the Principles lists name the mutation sweep, not its score
+
+#1640, unblocked by the first measured sweep: run 46813788765 at df7c5ea
+decided 2423 of 2423 mutants, 2115 caught and 104 missed, 95.31% (its
+`mutants-sweep-report` artifact), and the live `trust-data.json` reads
+`trend.mutation_score.latest` 95.31.
+README and `/` each gain one sentence in the lossless Principle: a monthly
+sweep plants small bugs and counts how many the tests catch, with the
+score linked on `/status#trust-section`.
+The number stays off both pages, because it lives in the trust ledger,
+outside the repo, where `tests/claims.rs` cannot hold it, and it moves
+every month: a typed 95% would be a stale claim no check catches. A dated
+figure ("95% on 2026-12-02") was rejected too: true forever and current
+for a month, and a reader cannot tell which one they are reading.
+Revisit if the score ever lands in a checked-in report that `claims.rs`
+can read.
+
 ## 2026-12-06: Editorial: "Try it" says a folder goes through `tar` first
 
 #2073, filed from the same day's survey. README and `/` each gain one
