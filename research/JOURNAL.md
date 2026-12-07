@@ -11320,7 +11320,8 @@ record.
   for this model; a real range coder taking the 24-bit probability with
   no `f64`, the wiring slice's choice; Silesia's literal stream.
   `research/progress.jsonl` it375 to it379. The class on the budget's
-  CPU model, and the floor there: S2-A171.
+  CPU model, and the floor there: S2-A171. This model's 12% did not
+  reproduce under S2-A173's driver: S2-A176.
 - S2-A171 | ACCEPTED | Charter #1922 question 2, class (b)'s rate read
   on the CPU model S2-R43's literal budget was read on, and the rate
   driver's layout floor there (S2-A170's first and third gaps; issue
@@ -11521,7 +11522,8 @@ record.
   first; a moved stack, which `pair` gives both children alike and so
   cannot perturb one build; `-4`, `-1`, `-2` decode; Silesia, whose
   tables sit past the cache the train cases' do.
-  `research/progress.jsonl` it384.
+  `research/progress.jsonl` it384. The Xeon 6973P-C under `pair` and
+  the walk's driver: S2-A176.
 - S2-A175 | ACCEPTED | Charter #1922's bit-identical decode cuts
   (S2-R43's third finding): the range decoder's bit decision without its
   64-bit division, the first suspect S2-A172 named in `decode_bit`'s
@@ -11562,3 +11564,62 @@ record.
   Silesia files; `Model::decode`'s division, which every token flag,
   length bucket, rep slot, offset bucket and residual tree node pays;
   the refill loop. `research/progress.jsonl` it385.
+- S2-A176 | ACCEPTED | Issues #2089 and #2100 on the Intel Xeon
+  6973P-C: the layout floor of `bit_mix_rate`'s walk and of the whole
+  `-3` decode under `baseline_gate pair`, read on one set of builds.
+  Hypothesis: on this model, layout-only builds of main stay inside
+  `RATE_NOISE_FLOOR`'s 8% on both drivers, and S2-A170's 12% does not
+  reproduce under the driver as it stands since S2-A172 and S2-A173
+  (condition changed: each bit is now range-decoded, the candidate's
+  through `BinaryDecoder` from an integer probability, where S2-A170's
+  12% was read on S2-A166's `xor`). | Mechanism: a measurement, no
+  code. Each perturbation is S2-A174's shape, one uncalled function of
+  multiply-rotate statements kept through the link by a `#[used]`
+  static, built into both binaries at once and deleted after its
+  readings. Every function's disassembly, addresses and branch targets
+  stripped, is compared with main's. Six builds, sizes to the next
+  symbol: S1 96 bytes before `codec::decode`'s docs in `src/codec.rs`;
+  P1 192 at the end of `src/literal/bit_mix.rs`; Q2 144 and Q7 240
+  after the imports of `bench/src/bit_mix.rs`; P3 608 at the end of
+  `src/coder.rs`; P2 1,824 at the end of `src/literal.rs`. In
+  `bit_mix_rate` all 707 functions keep their instructions and every
+  one moves; the timed walk,
+  `<BitMix as RateWalk>::walk_byte::<lands_stream<BitMix>::{closure#0}>`,
+  349 instructions, sits at line offset 0 on main and Q7 and 32 on
+  the other five, at three addresses besides main's. In `baseline_gate` all 1,109
+  functions keep their instructions and move, `codec::decode` at line
+  offsets 0, 16, 32 and 48 across the six, save P3's two
+  `refine_then_update` instances on `cm_path`'s `-4` walk, off the
+  `-3` path. | Measured, main at `1cdb219`, version 22, rustc 1.100.1,
+  release build, Intel Xeon 6973P-C runner. Walk, 219,956 literal
+  bytes, every verdict against one `measure` file of main: main's three
+  `measure` processes **0.0899, 0.0895, 0.0916** (round spreads 4.9% to
+  7.9%), candidate about 175 ns a literal byte, champion about
+  1,950; main's binary against its own file 0.0900, 0.0902. Three
+  verdicts a build, all `Some(false)`: S1 0.0924, 0.0894, 0.0896; P1
+  0.0905, 0.0902, 0.0903; Q2 0.0887, 0.0895, 0.0890; Q7 0.0890,
+  0.0888, 0.0888; P3 0.0909, 0.0909, 0.0911; P2 0.0897, 0.0899,
+  0.0899. The 18 readings span **0.0887 to 0.0924, 4.2%**, the build
+  medians 0.0888 to 0.0909, 2.4%; S1's 0.0924 and one Q7 reading
+  carried one slow round (spreads 20.3% and 19.3%), as S2-A170 and
+  S2-A171 saw.
+  Whole decode, `pair <main's binary>`, 7 pairs, the 11 train cases at
+  `CASE_LEN`, about 0.27 s a timing: main against a byte copy of
+  itself **1.0033** and 1.0009; S1 1.0039, 1.0050; P1 0.9913, 0.9810;
+  Q2 0.9995, 1.0117; Q7 1.0114, 1.0045; P3 0.9935, 1.0021; P2 1.0093,
+  1.0150. The 12 layout readings span **0.9810 to 1.0150, 3.5%**;
+  their 84 pairs 0.9099 to 1.0668. One run's own pairs spread up to
+  14.1%, the control's 11.8%, so on this model `pair`'s margin is
+  often the run's spread and not the floor. | Verdict: **accepted**,
+  both halves. The walk's layout swing on this model is 4.2%, inside
+  8%: S2-A170's 0.0667 is **not reproduced** under the current driver,
+  and its build's source is on no branch, so whether the `xor` driver
+  swung or that build did is not separable now. `RATE_NOISE_FLOOR`
+  stands. The whole decode swings 3.5% here against 0.3% on the EPYC
+  9V74 (S2-A174): narrower than 8% on both models, so #2100's rule
+  admits `pair` a floor of its own, which is that issue's step 3 and
+  its own PR. Both figures are lower bounds from six perturbations on
+  one model, as S2-A161's was. | **Not measured:** the Xeon 6975P-C
+  and the EPYC 7763; S2-A166's `xor` driver on this model; a moved
+  stack; `-1`, `-2`, `-4` decode; Silesia, whose tables sit past the
+  cache the train cases' do. `research/progress.jsonl` it386, it387.
