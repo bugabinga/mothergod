@@ -10843,7 +10843,8 @@ record.
   cut the ratio by more than 8% on one model to be kept; S2-A160's 3.6x
   would have passed, it345 would not. | **Not measured:** the floor on
   the EPYC 7763; why the 7763's ratio sits apart; pinning to one core;
-  Silesia's literal stream. `research/progress.jsonl` it346.
+  Silesia's literal stream. `research/progress.jsonl` it346. The whole
+  `-3` decode's layout swing under `baseline_gate pair`: S2-A174.
 - S2-A162 | ACCEPTED | Charter #1922's decoder copy loop, the piece of
   M9's route that needs no format bump (the BDFL's direction on #1922 of
   2026-11-07, item 5): a match or rep copies by chunk, not by byte.
@@ -11474,3 +11475,46 @@ record.
   coder through it, question 2's other half; a `decode_profile` rule for
   it, which the wiring slice adds; Silesia's literal stream.
   `research/progress.jsonl` it382, it383.
+- S2-A174 | ACCEPTED | Issue #2100's measurement: the whole `-3`
+  decode's layout floor under `baseline_gate pair`, which borrows
+  `RATE_NOISE_FLOOR` from S2-A161's walk. Hypothesis: on an AMD EPYC
+  9V74, layout-only builds of main read against main through `pair`
+  stay inside 8%. | Mechanism: a measurement, no code. Each
+  perturbation is a scratch build of main with one uncalled function
+  of straight-line multiply-rotate statements, kept through the link by
+  a `#[used]` static holding its pointer: a plain uncalled `pub fn` in
+  the library is dropped by the linker and leaves every function where
+  it was, and `#[unsafe(no_mangle)]` is refused by the crate's
+  `forbid(unsafe_code)`. Every function's disassembly, addresses and
+  branch targets stripped, is compared with main's; each build is
+  deleted after its readings. Every reading is `pair <main's binary>`,
+  7 pairs, the head the perturbed build. | Measured, main at
+  `ddd1707`, version 22, rustc 1.100.1, release build, AMD EPYC 9V74
+  runner, the 11 train cases at `CASE_LEN`, 550,000 bytes decoded a
+  timing. Main against a byte copy of itself, process noise alone:
+  median **1.0057**, pairs 0.9938 to 1.0233. P1, a 112-byte function
+  before `codec::decode`'s docs in `src/codec.rs`, all 1,109 functions
+  the same instructions and each moved, `codec::decode` by 208 bytes
+  (line offset 0 to 16): **1.0014**, 1.0011. P2, a 1,116-byte function
+  at the end of `src/literal.rs`, all functions the same, the function
+  order changed (`Literal::update` 6,016 bytes earlier): **1.0008**,
+  0.9998. P3, a 335-byte function at the end of `src/coder.rs`, the
+  same apart from three functions off the `-3` decode path, two of
+  `cm_path`'s `-4` walk instances and the encoder's `rank_by_delta`
+  (codegen unit placement, inferred, not isolated): **1.0017**, 1.0024. The six layout
+  readings span **0.9998 to 1.0024, 0.3%**; with the control 0.6%.
+  Their 42 pairs span 0.9884 to 1.0099, and one run's own pairs at
+  most 2.2%, the control's 3.0%. | Verdict: **accepted**. On this
+  model the whole decode's layout swing sits under its process noise,
+  so `pair`'s margin here is set by the run's spread, and the borrowed
+  8% sits 13x over the layout swing and 2.7x over the widest run's
+  spread (inferred from three perturbations on one
+  model, a lower bound as S2-A161's was). The walk moved further than
+  the whole decode on two Xeon models (S2-A161's 7.4%, #2089's 12%), so
+  this model's figure is not a floor for those; whether the whole
+  decode on a Xeon swings as its walk does remains to be tested. |
+  **Not measured:** any CPU but this one, the Xeon 6973P-C and 6975P-C
+  first; a moved stack, which `pair` gives both children alike and so
+  cannot perturb one build; `-4`, `-1`, `-2` decode; Silesia, whose
+  tables sit past the cache the train cases' do.
+  `research/progress.jsonl` it384.
