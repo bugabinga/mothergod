@@ -122,6 +122,9 @@ lacks:
   - a run that died before its audit step, which has no artifact. Reported by
     name with its URL, because that is the one case where `gh run view --log`
     still earns its cost.
+  - a run whose audit artifact is listed and would not download. Printed
+    UNREADABLE with gh's reason, never as a death: the session happened and
+    went unjudged, and this window is the only one that holds it.
   - a cancelled run the debounce displaced (ADR-0014): a Claude step that
     never ran, or no job at all. Neither counted nor listed. One the runner
     stopped under is a killed session, listed (#1661).
@@ -151,7 +154,8 @@ a gap costs the finding.
 
 Liveness: the last line always prints how many sessions were read, how many
 opened with an announcement, how many runs were skipped, had no artifact,
-were killed, were script workflows, phantoms or still pending, how many artifacts and comments the window
+had one that would not download, were killed, were script workflows,
+phantoms or still pending, how many artifacts and comments the window
 held and how many comments bypassed gh-comment, and the anchor, so a
 retrospect that returns nothing forever is distinguishable from a quiet
 hour.
@@ -230,23 +234,53 @@ def in_window(run, anchor):
     return run["status"] == "completed" and iso(run["updatedAt"]) >= anchor
 
 
-def download(run_id, into):
-    """Fetch one run's audit artifact. Returns its directory, or None.
+# Tries at one run's audit artifact before the run prints as UNREADABLE.
+DOWNLOAD_TRIES = 2
 
-    None is the honest answer for a run that died before uploading; gh's own
-    stderr is the diagnosis and the caller prints the URL to go read.
+# The run's own listing reduced to the one fact `download` needs: how many
+# audit artifacts the run uploaded.
+AUDIT_COUNT_JQ = '[.artifacts[] | select(.name | startswith("audit-"))] | length'
+
+
+def download(repo, run_id, into, run=subprocess.run):
+    """Fetch one run's audit artifact. Its directory, or None for a run with none.
+
+    A DOWNLOAD THAT FAILED IS NOT A RUN WITHOUT AN ARTIFACT. `gh run
+    download` exits non-zero for both, and this read both as None with
+    gh's reason dropped. On 2026-12-07 one call came back without the
+    artifact of a heartbeat that had succeeded, artifact uploaded and
+    session row written (47822877686), and the run printed as a session
+    that died before its audit step: a false heading, and a session nobody
+    judged. The run's own listing tells the two apart, asked only after a
+    failure, so an ordinary window spends no extra call. No audit artifact
+    listed is None. One listed gets a second try, and a second failure
+    raises Unreadable with gh's reason; so does a listing that cannot be
+    read.
     """
     target = os.path.join(into, str(run_id))
-    proc = subprocess.run(
-        ["gh", "run", "download", str(run_id), "-D", target],
-        capture_output=True, text=True,
-    )
-    if proc.returncode != 0:
-        return None
-    for root, _, files in os.walk(target):
-        if "metadata.json" in files:
-            return root
-    return None
+    for attempt in range(DOWNLOAD_TRIES):
+        shutil.rmtree(target, ignore_errors=True)
+        proc = run(
+            ["gh", "run", "download", str(run_id), "--repo", repo, "-D", target],
+            capture_output=True, text=True,
+        )
+        if proc.returncode == 0:
+            for root, _, files in os.walk(target):
+                if "metadata.json" in files:
+                    return root
+        if attempt == 0:
+            listing = run(
+                ["gh", "api", f"repos/{repo}/actions/runs/{run_id}/artifacts", "--jq", AUDIT_COUNT_JQ],
+                capture_output=True, text=True,
+            )
+            count = listing.stdout.strip()
+            if listing.returncode != 0 or not count.isdigit():
+                raise audit_facts.Unreadable(
+                    f"artifact listing: {(listing.stderr.strip() or count)[:200]}")
+            if int(count) == 0:
+                return None
+    raise audit_facts.Unreadable(
+        proc.stderr.strip()[:200] or "the download held no metadata.json")
 
 
 VITALS = ("SELECT at, mem_avail_mb, swap_free_mb, disk_avail_mb, load1, top_rss_mb, top_name "
@@ -663,14 +697,18 @@ def main():
 
     workspace = tempfile.mkdtemp(prefix="retrospect-")
     read, skipped, scripts, openers = 0, 0, 0, 0
-    orphans, phantoms, killed, samples, spent = [], [], [], [], []
+    orphans, unread, phantoms, killed, samples, spent = [], [], [], [], [], []
     try:
         for run in window:
             # A cancelled run has nothing worth a download: the debounce
             # displaced it before a session (ADR-0014), or the runner stopped
             # under it and the audit step never ran (#1661).
             cancelled = run["conclusion"] == "cancelled"
-            directory = None if cancelled else download(run["databaseId"], workspace)
+            try:
+                directory = None if cancelled else download(repo, run["databaseId"], workspace)
+            except audit_facts.Unreadable as error:
+                unread.append((run, str(error)))
+                continue
             if directory is None:
                 try:
                     jobs = probe(repo, run["databaseId"])
@@ -709,6 +747,13 @@ def main():
         for run in orphans:
             print(f"    {iso(run['updatedAt'])}  {run['name']}  {run['conclusion']}  {run['url']}")
 
+    if unread:
+        print("\nUNREADABLE (the run lists an audit artifact that would not download: "
+              "a session not judged, not one that died; run retrospect again to read it):")
+        for run, reason in unread:
+            print(f"    {iso(run['updatedAt'])}  {run['name']}  {run['conclusion']}  {run['url']}")
+            print(f"        gh: {reason}")
+
     if killed:
         print("\nkilled (the runner stopped under a running session: exit 143, "
               "no artifact, no row, no notice; what it pushed is the rescue; #1661):")
@@ -740,7 +785,8 @@ def main():
     trend_report()
     print(
         f"\nretrospect: sessions {read} | openers {openers} | skipped {skipped} "
-        f"| no-artifact {len(orphans)} | killed {len(killed)} | script {scripts} | phantom {len(phantoms)} | pending {len(pending)} "
+        f"| no-artifact {len(orphans)} | unreadable {len(unread)} | killed {len(killed)} | script {scripts} "
+        f"| phantom {len(phantoms)} | pending {len(pending)} "
         f"| artifacts {artifacts} | comments {len(comments)} | bypassed {bypassed} | since {anchor}"
     )
 

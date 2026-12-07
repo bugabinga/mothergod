@@ -696,3 +696,100 @@ test("spend leaves an artifact in an older shape unpriced", async (t) => {
   ];
   for (const [name, meta] of legacy) await t.test(name, () => assert.equal(spendOf(meta), null));
 });
+
+// download() tells a run without an audit artifact from one whose artifact
+// would not download. `gh run download` exits non-zero for both, and until
+// 2026-12-07 both read as "died before the audit step": that day run
+// 47822877686, a heartbeat that succeeded with its artifact uploaded,
+// printed under that heading and its session went unjudged. The fake stands
+// for subprocess.run: argv[2] scripts each `gh run download` in order, a
+// "files" list being what the call leaves on disk, and argv[3] is the
+// listing's stdout, or null for a listing gh could not read. Like gh
+// (2.106.0, "openat input-persona.md: file exists"), the fake refuses to
+// write over a file that is already there.
+const downloadDriver = `
+import importlib.machinery, importlib.util, json, os, sys, tempfile, types
+sys.path.insert(0, sys.argv[1])
+loader = importlib.machinery.SourceFileLoader("retrospect", sys.argv[1] + "/retrospect")
+spec = importlib.util.spec_from_loader("retrospect", loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+tries, listing = json.loads(sys.argv[2]), json.loads(sys.argv[3])
+calls = {"download": 0, "listing": 0}
+
+def fake(argv, **_):
+    if argv[1:3] == ["run", "download"]:
+        script = tries[calls["download"]]
+        calls["download"] += 1
+        for name in script.get("files", []):
+            path = os.path.join(argv[argv.index("-D") + 1], name)
+            if os.path.exists(path):
+                return types.SimpleNamespace(returncode=1, stdout="", stderr=name + ": file exists")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").close()
+        return types.SimpleNamespace(returncode=script["code"], stdout="", stderr=script.get("stderr", ""))
+    calls["listing"] += 1
+    if listing is None:
+        return types.SimpleNamespace(returncode=1, stdout="", stderr="HTTP 502")
+    return types.SimpleNamespace(returncode=0, stdout=listing, stderr="")
+
+with tempfile.TemporaryDirectory() as into:
+    try:
+        found = mod.download("o/r", 7, into, run=fake)
+        result = found and os.path.relpath(found, into)
+    except mod.audit_facts.Unreadable as error:
+        result = "UNREADABLE: " + str(error)
+print(json.dumps({"result": result, **calls}))
+`;
+
+function download(tries, listing = "1\n") {
+  const proc = spawnSync(
+    "python3",
+    ["-c", downloadDriver, scriptsDir, JSON.stringify(tries), JSON.stringify(listing)],
+    { encoding: "utf8" },
+  );
+  assert.equal(proc.status, 0, proc.stderr);
+  return JSON.parse(proc.stdout.trim());
+}
+
+const DELIVERED = { code: 0, files: ["audit-maintainer-7-1/metadata.json"] };
+const FAILED = { code: 1, stderr: "error downloading audit-maintainer-7-1: HTTP 503" };
+
+test("a download that delivers is read with no listing call", () => {
+  assert.deepEqual(download([DELIVERED]), { result: "7/audit-maintainer-7-1", download: 1, listing: 0 });
+});
+
+test("a failed download of a run that lists no audit artifact is a run without one", () => {
+  const none = { code: 1, stderr: "no valid artifacts found to download" };
+  assert.deepEqual(download([none], "0\n"), { result: null, download: 1, listing: 1 });
+});
+
+test("a download that delivers only other artifacts is a run without one", () => {
+  const other = { code: 0, files: ["mutants-report/caught.txt"] };
+  assert.deepEqual(download([other], "0\n"), { result: null, download: 1, listing: 1 });
+});
+
+test("run 47822877686: one failed download of a listed artifact is tried again and read", () => {
+  assert.deepEqual(download([FAILED, DELIVERED]), { result: "7/audit-maintainer-7-1", download: 2, listing: 1 });
+});
+
+test("a listed artifact that fails twice is UNREADABLE with gh's reason, never a run without one", () => {
+  assert.deepEqual(download([FAILED, FAILED]), {
+    result: "UNREADABLE: error downloading audit-maintainer-7-1: HTTP 503",
+    download: 2,
+    listing: 1,
+  });
+});
+
+test("a second try starts from an empty directory, where gh refuses to write over a half-extracted first", () => {
+  const half = { code: 1, stderr: "unexpected EOF", files: ["audit-maintainer-7-1/metadata.json"] };
+  assert.deepEqual(download([half, DELIVERED]), { result: "7/audit-maintainer-7-1", download: 2, listing: 1 });
+});
+
+test("a listing gh cannot read is UNREADABLE, never a run without an artifact", () => {
+  assert.deepEqual(download([FAILED], null), {
+    result: "UNREADABLE: artifact listing: HTTP 502",
+    download: 1,
+    listing: 1,
+  });
+});
