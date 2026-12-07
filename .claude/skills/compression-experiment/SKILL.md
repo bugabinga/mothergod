@@ -83,6 +83,15 @@ When measurement is possible:
    Past the speed gate's margin the slice either moves
    `speed::BASELINE_DECODE_COST` with the trade stated in the PR body, or
    is rejected on that trade; the corpus verdict stays the policy's (#907).
+   A decode speed claim is another number: the one line
+   `baseline_gate -- pair <base binary>` prints (`pair --help` builds the
+   base), pasted whole wherever the speed is stated.
+   No percentage is typed beside it and no hand-run alternation stands in
+   for it (#1978); `no reading` on that line means the slice claims no
+   speed.
+   A bit-identical cut that reads `no reading` is kept only as work
+   removed by construction, shown in the binary, with the code no more
+   entangled than before; otherwise it is a rejection entry and no code.
 7. Record the mechanism and verdict in both research records, a slice in
    the shape the journal's header gives it: its own entry, one pointer
    sentence in the lead's bullet.
