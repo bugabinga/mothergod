@@ -11412,4 +11412,65 @@ record.
   quantize), which an ablation under this driver would split; a binary
   coder taking an integer probability with no division, LZMA's shape;
   the layout floor under this driver on any model.
-  `research/progress.jsonl` it381.
+  `research/progress.jsonl` it381. The coder without the division:
+  S2-A173.
+- S2-A173 | ACCEPTED, unwired | Charter #1922 question 2, class (b)'s
+  rate: the range decoder S2-A172 read costing more than the walk,
+  replaced by a binary coder in LZMA's shape. Hypothesis: the 64-bit
+  division in `Decoder::target` and the one-bit-a-turn refill are most of
+  S2-A172's 26 ns a coded bit, so a coder that splits a 32-bit range by
+  one multiply and refills a byte a turn, then takes the walk's 24-bit
+  probability as an integer, lowers class (b)'s decode time past the rate
+  driver's margin with train unchanged. | Mechanism:
+  `mothergod::coder::binary`'s `BinaryEncoder` and `BinaryDecoder`. The
+  bit-`1` side is `(range >> 16) * threshold`, the threshold the
+  probability's top 16 bits clamped to `1..2^16`, so each side keeps at
+  least `range >> 16` and the refill under 2^24 takes at most two byte
+  shifts; the encoder carries through held `0xFF` bytes as LZMA's
+  `ShiftLow` does and never writes the leading zero byte. `BitMix::walk`
+  hands the coded probability as the `u32` it computes, in the coder's
+  `PROBABILITY_BITS`, which `UNIT_BITS` now is, so no bit converts a
+  float. The rate driver decodes each walk through its class's coder
+  (`RateWalk::Coder`): the champion through the frame's `Decoder`, the
+  candidate through `BinaryDecoder`. The pricer stays ideal cost on the
+  same probability, exact in `f64`, so no train or sealed figure can
+  move, and a coder that wasted range would hide from it; a driver test
+  bounds that instead, and on its 20,000 synthetic literals the class
+  coder wrote 13,514 bytes to the frame coder's 13,510 at the same
+  probabilities, the flush's difference. | Measured, main at `0b7ea4d`,
+  version 22, rustc 1.100.1, release build, AMD EPYC 7763 runner,
+  219,956 literal bytes, each verdict against one `measure` file of its
+  champion's build. Main's ratio **0.1507** (spread 2.0%), candidate
+  387.7 to 389.5 ns a literal byte, S2-A172's reading reproduced. Kept:
+  it382, the binary coder at `quantize_probability`'s `f64` threshold,
+  ratio **0.1293, 0.1293 and 0.1303** against main's file, `Some(true)`
+  each, candidate 332.2 to 332.6 ns; it383, the integer probability on
+  it382, 0.0920, 0.0922 and 0.0926 against it382's file (0.1299),
+  `Some(true)` each, and 0.0917 and 0.0920 against main's. The keeper as
+  landed, its methods renamed `encode` and `decode` because
+  `decode_profile`'s `RULES` names `decode_bit` once, read 0.0978, 0.0973
+  and 0.0977 against main's file, `Some(true)` each, 6% above the try
+  build and inside S2-A161's floor; its `measure` read 0.0971, candidate
+  **248.5 to 248.8 ns** a literal byte. The keeper through
+  `bit_mix::train_and_sealed_delta_bpb`: train **-0.039755**, sealed
+  `access_log` **-0.001262**, `gradient_image` **-0.250631**, S2-A170's
+  to six digits, as a coder change under an ideal-cost pricer must read.
+  The division and the bit refill were about 56 ns a literal byte; the
+  float hand-off, a conversion, a clamp and a rounding on the chain
+  between the walk's probability and the coder's compare, about 75 more.
+  Against S2-A172's `xor` reading of the walk alone (175 to 180 ns, the
+  same model, another build) the coder now adds about 70 ns a literal
+  byte where it added 210, about 9 ns a coded bit (inferred across
+  builds, not isolated). | Verdict: **accepted**, the corpus policy's:
+  train and both sealed cases equal to S2-A170's keeper and falling
+  against main, and the rate keep rule `Some(true)` on one CPU model for
+  each kept try; unwired, so no format change and no
+  `decode_cost_delta`. The wiring slice codes class (b)'s literals with
+  this coder, which is a bitstream change under its own `FORMAT_VERSION`
+  bump. | **Not measured:** any CPU but this one, so the class with its
+  coder against S2-R43's literal budget (147 ns, read on an EPYC 9V45);
+  the coder's size on the train streams, which no driver reads; the
+  champion's walk through it, which hands an `f64`; the frame's token
+  coder through it, question 2's other half; a `decode_profile` rule for
+  it, which the wiring slice adds; Silesia's literal stream.
+  `research/progress.jsonl` it382, it383.

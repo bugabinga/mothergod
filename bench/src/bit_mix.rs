@@ -15,6 +15,7 @@ use crate::cm_path::cost_bits;
 use crate::literal_pairing::{self, PairingReport, literal_replay};
 use crate::reference::cpu_model;
 use crate::speed::{self, Kernel, median_of_sorted};
+use mothergod::coder::binary::{BinaryDecoder, BinaryEncoder, PROBABILITY_BITS};
 use mothergod::coder::{Decoder, Encoder};
 use mothergod::literal::bit_mix::BitMix;
 use mothergod::literal::{Context, Literal, SurpriseLogisticMix};
@@ -41,7 +42,9 @@ pub fn champion() -> impl FnMut(&mut Literal, Context, u8) -> f64 {
 }
 
 /// The candidate's pricer: a fresh [`BitMix`], ignoring the [`Literal`]
-/// [`literal_pairing::literal_replay`] hands it.
+/// [`literal_pairing::literal_replay`] hands it. Each node's probability
+/// is priced as the walk computes it, in [`PROBABILITY_BITS`] fixed point,
+/// exact in `f64`.
 pub fn candidate() -> impl FnMut(&mut Literal, Context, u8) -> f64 {
     let mut model = BitMix::new();
     move |_: &mut Literal, context, byte| {
@@ -49,7 +52,7 @@ pub fn candidate() -> impl FnMut(&mut Literal, Context, u8) -> f64 {
         let mut bits = 0.0;
         model.walk(context, |mid, p| {
             let bit = symbol >= mid;
-            bits += cost_bits(bit, p);
+            bits += cost_bits(bit, f64::from(p) / f64::from(1u32 << PROBABILITY_BITS));
             bit
         });
         bits
@@ -75,15 +78,100 @@ pub fn literal_stream(data: &[u8]) -> Vec<(Context, u8)> {
     stream
 }
 
+/// A binary range coder as a class codes its walk through it: the
+/// encoding side outside the rate driver's timer, the decoding side
+/// inside it.
+trait BitCoder {
+    /// The probability that a bit is `1`, as the coder takes it.
+    type Probability: Copy;
+    /// The encoding side, fresh at a stream's start.
+    type Encoder: Default;
+    /// The decoding side over one coded stream.
+    type Decoder<'a>;
+
+    /// Codes `bit` at `p`.
+    fn encode_bit(encoder: &mut Self::Encoder, bit: bool, p: Self::Probability);
+
+    /// The coded stream.
+    fn finish(encoder: Self::Encoder) -> Vec<u8>;
+
+    /// A decoder primed on `coded`.
+    fn decoder(coded: &[u8]) -> Self::Decoder<'_>;
+
+    /// The bit [`Self::encode_bit`] coded at `p`.
+    fn decode_bit(decoder: &mut Self::Decoder<'_>, p: Self::Probability) -> bool;
+}
+
+/// The frame's coder, [`Encoder`] and [`Decoder`]: a division a bit and
+/// a bit-at-a-time refill.
+struct RangeCoder;
+
+impl BitCoder for RangeCoder {
+    type Probability = f64;
+    type Encoder = Encoder;
+    type Decoder<'a> = Decoder<'a>;
+
+    fn encode_bit(encoder: &mut Encoder, bit: bool, p: f64) {
+        encoder.encode_bit(bit, p);
+    }
+
+    fn finish(encoder: Encoder) -> Vec<u8> {
+        encoder.finish()
+    }
+
+    fn decoder(coded: &[u8]) -> Decoder<'_> {
+        Decoder::new(coded)
+    }
+
+    fn decode_bit(decoder: &mut Decoder<'_>, p: f64) -> bool {
+        decoder.decode_bit(p)
+    }
+}
+
+/// Class (b)'s coder, [`BinaryEncoder`] and [`BinaryDecoder`]: a
+/// multiply a bit, a byte-at-a-time refill, and an integer probability
+/// (`research/JOURNAL.md` S2-A173).
+struct BinaryCoder;
+
+impl BitCoder for BinaryCoder {
+    type Probability = u32;
+    type Encoder = BinaryEncoder;
+    type Decoder<'a> = BinaryDecoder<'a>;
+
+    fn encode_bit(encoder: &mut BinaryEncoder, bit: bool, p: u32) {
+        encoder.encode(bit, p);
+    }
+
+    fn finish(encoder: BinaryEncoder) -> Vec<u8> {
+        encoder.finish()
+    }
+
+    fn decoder(coded: &[u8]) -> BinaryDecoder<'_> {
+        BinaryDecoder::new(coded)
+    }
+
+    fn decode_bit(decoder: &mut BinaryDecoder<'_>, p: u32) -> bool {
+        decoder.decode(p)
+    }
+}
+
 /// A literal model as the rate driver times it: built fresh per case, then
 /// walked once per literal, each node's bit resolved by `code_bit`, which
-/// takes the node's midpoint and the probability that its bit is `1`.
+/// takes the node's midpoint and the probability that its bit is `1`, in
+/// its coder's [`BitCoder::Probability`].
 trait RateWalk {
+    /// The coder the model's class decodes its bits through.
+    type Coder: BitCoder;
+
     /// A fresh model, as a stream's first literal finds it.
     fn fresh() -> Self;
 
     /// One byte's walk under `context`; returns the landed byte.
-    fn walk_byte(&mut self, context: Context, code_bit: impl FnMut(usize, f64) -> bool) -> u8;
+    fn walk_byte(
+        &mut self,
+        context: Context,
+        code_bit: impl FnMut(usize, <Self::Coder as BitCoder>::Probability) -> bool,
+    ) -> u8;
 }
 
 /// [`champion`]'s walk without its pricing.
@@ -93,6 +181,8 @@ struct ChampionWalk {
 }
 
 impl RateWalk for ChampionWalk {
+    type Coder = RangeCoder;
+
     fn fresh() -> Self {
         Self {
             model: Literal::new(),
@@ -107,29 +197,32 @@ impl RateWalk for ChampionWalk {
 }
 
 impl RateWalk for BitMix {
+    type Coder = BinaryCoder;
+
     fn fresh() -> Self {
         Self::new()
     }
 
-    fn walk_byte(&mut self, context: Context, code_bit: impl FnMut(usize, f64) -> bool) -> u8 {
+    fn walk_byte(&mut self, context: Context, code_bit: impl FnMut(usize, u32) -> bool) -> u8 {
         self.walk(context, code_bit)
     }
 }
 
-/// `stream`'s bytes range-coded under `M`'s probabilities from a fresh
-/// model, as a frame codes its literals, for [`walk_seconds`] to decode.
+/// `stream`'s bytes coded by `M`'s coder under `M`'s probabilities from a
+/// fresh model, as a frame codes its literals, for [`walk_seconds`] to
+/// decode.
 fn encode_stream<M: RateWalk>(stream: &[(Context, u8)]) -> Vec<u8> {
     let mut model = M::fresh();
-    let mut encoder = Encoder::new();
+    let mut encoder = <M::Coder as BitCoder>::Encoder::default();
     for &(context, byte) in stream {
         let symbol = usize::from(byte);
         model.walk_byte(context, |mid, p| {
             let bit = symbol >= mid;
-            encoder.encode_bit(bit, p);
+            M::Coder::encode_bit(&mut encoder, bit, p);
             bit
         });
     }
-    encoder.finish()
+    M::Coder::finish(encoder)
 }
 
 /// Whether `model`, walking `stream`'s contexts with every bit from
@@ -137,12 +230,12 @@ fn encode_stream<M: RateWalk>(stream: &[(Context, u8)]) -> Vec<u8> {
 /// times.
 fn lands_stream<M: RateWalk>(
     model: &mut M,
-    mut decoder: Decoder<'_>,
+    mut decoder: <M::Coder as BitCoder>::Decoder<'_>,
     stream: &[(Context, u8)],
 ) -> bool {
     let mut landed = true;
     for &(context, byte) in stream {
-        landed &= model.walk_byte(context, |_, p| decoder.decode_bit(p)) == byte;
+        landed &= model.walk_byte(context, |_, p| M::Coder::decode_bit(&mut decoder, p)) == byte;
     }
     landed
 }
@@ -171,7 +264,7 @@ fn walk_seconds<M: RateWalk>(streams: &[Vec<(Context, u8)>]) -> f64 {
         let mut best = f64::MAX;
         for _ in 0..speed::REPEATS {
             let mut model = M::fresh();
-            let decoder = Decoder::new(black_box(&coded));
+            let decoder = M::Coder::decoder(black_box(&coded));
             let start = Instant::now();
             let landed = lands_stream(&mut model, decoder, black_box(stream));
             best = best.min(start.elapsed().as_secs_f64());
@@ -390,9 +483,12 @@ impl RateReport {
 }
 
 /// [`RateReport::record`]'s first line, which names the file a reading
-/// and the walks it timed: each node's bit decoded by the range coder. A
-/// reading whose bits came another way times other work, so its file is
-/// refused rather than compared (`research/JOURNAL.md` S2-A172).
+/// and the walks it timed: each node's bit decoded by a range coder, the
+/// one its class codes through ([`RateWalk::Coder`]). A reading whose bits
+/// came another way times other work, so its file is refused rather than
+/// compared (`research/JOURNAL.md` S2-A172). Which coder a class takes is
+/// the candidate's side of a try, like its walk, so a change of it keeps
+/// the header.
 const RECORD_HEADER: &str = "bit_mix rate record, range-decoded walks";
 
 /// The value of `lines[*at]`, which must read `<key> <value>`, advancing
@@ -557,6 +653,8 @@ mod tests {
     struct OffByOne;
 
     impl RateWalk for OffByOne {
+        type Coder = RangeCoder;
+
         fn fresh() -> Self {
             Self
         }
@@ -583,14 +681,61 @@ mod tests {
         let champion = encode_stream::<ChampionWalk>(&stream);
         let candidate = encode_stream::<BitMix>(&stream);
 
-        let by_champion =
-            |coded| lands_stream(&mut ChampionWalk::fresh(), Decoder::new(coded), &stream);
-        let by_candidate = |coded| lands_stream(&mut BitMix::fresh(), Decoder::new(coded), &stream);
+        let by_champion = |coded| {
+            lands_stream(
+                &mut ChampionWalk::fresh(),
+                RangeCoder::decoder(coded),
+                &stream,
+            )
+        };
+        let by_candidate =
+            |coded| lands_stream(&mut BitMix::fresh(), BinaryCoder::decoder(coded), &stream);
 
         assert!(by_champion(&champion));
         assert!(by_candidate(&candidate));
         assert!(!by_champion(&candidate));
         assert!(!by_candidate(&champion));
+    }
+
+    /// The pricer is ideal cost and never sees a coder, so a coder that
+    /// wasted range would hide from every train delta: class (b)'s coder
+    /// codes the walk's stream within a tenth of a percent of the frame's
+    /// coder at the same probabilities, plus four bytes for its longer
+    /// flush. The stream is 20,000 literals of 64 printable values drawn
+    /// unevenly, about 15 KB coded, so the tenth is some 15 bytes: a parse
+    /// of [`text`] leaves too few literals for a fraction to read.
+    #[test]
+    fn the_class_coder_codes_the_walk_within_a_tenth_of_a_percent_of_the_frame_coder() {
+        let mut state = 0x9E37_79B9_u32;
+        let mut context = Context::default();
+        let stream: Vec<(Context, u8)> = (0..20_000)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                let byte =
+                    b' ' + u8::try_from((state % 64) * (state >> 26) / 64).expect("under 64");
+                let literal = (context, byte);
+                context = context.after_literal(byte);
+                literal
+            })
+            .collect();
+        let class = encode_stream::<BitMix>(&stream).len();
+        let mut model = BitMix::new();
+        let mut encoder = Encoder::new();
+        for &(context, byte) in &stream {
+            let symbol = usize::from(byte);
+            model.walk(context, |mid, p| {
+                let bit = symbol >= mid;
+                encoder.encode_bit(bit, f64::from(p) / f64::from(1u32 << PROBABILITY_BITS));
+                bit
+            });
+        }
+        let frame = encoder.finish().len();
+        assert!(
+            class * 1_000 <= frame * 1_001 + 4_000,
+            "class coder {class} bytes, frame coder {frame}"
+        );
     }
 
     #[test]
