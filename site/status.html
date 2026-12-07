@@ -359,8 +359,10 @@
       // not when this number last moved. That file also moves on a format
       // bump that changes no ratio (d6cd022, 2026-11-07, digests only),
       // and it measures the synthetic gate cases, not these reports, whose
-      // aggregate rows last moved 2026-10-29. A date returns once the data
-      // carries the reports' own (the frontier card's `moved`).
+      // ratio figures last moved 2026-10-29 (Silesia) and 2026-10-16
+      // (Canterbury). A date returns once the data carries one per corpus,
+      // read from the ratio columns alone: the aggregate rows also carry
+      // speed columns, which moved 2026-12-06 with no ratio change.
       const ratio = document.getElementById('ratio-card');
       ratio.removeAttribute('data-loading');
       if (data.ratio?.corpora?.length) {
