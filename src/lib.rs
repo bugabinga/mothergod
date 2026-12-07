@@ -22,8 +22,8 @@
 // Every `pub` module but `filters`, `read` and `write` is `#[doc(hidden)]`: the
 // engine's internals, not a surface downstream crates are meant to call
 // (ROADMAP M6). They stay `pub` because `bench`, `fuzz` and `tests` call into
-// `cm_path`, `codec`, `crc32`, `literal`, `logistic` and `lz`; every other
-// engine module is `pub(crate)`. `filters` is documented: S2-A2 judged it "a
+// `cm_path`, `codec`, `coder`, `crc32`, `literal`, `logistic` and `lz`; every
+// other engine module is `pub(crate)`. `filters` is documented: S2-A2 judged it "a
 // defensible standalone library surface on their own merits"
 // (`research/JOURNAL.md`).
 // `read` and `write` are the library idiom matrix's front page (ADR-0064,
@@ -33,7 +33,8 @@ pub(crate) mod bittree;
 pub mod cm_path;
 #[doc(hidden)]
 pub mod codec;
-pub(crate) mod coder;
+#[doc(hidden)]
+pub mod coder;
 pub(crate) mod column;
 #[doc(hidden)]
 pub mod crc32;

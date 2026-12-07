@@ -15,6 +15,7 @@ use crate::cm_path::cost_bits;
 use crate::literal_pairing::{self, PairingReport, literal_replay};
 use crate::reference::cpu_model;
 use crate::speed::{self, Kernel, median_of_sorted};
+use mothergod::coder::{Decoder, Encoder};
 use mothergod::literal::bit_mix::BitMix;
 use mothergod::literal::{Context, Literal, SurpriseLogisticMix};
 use std::fmt::{self, Write as _};
@@ -75,32 +76,14 @@ pub fn literal_stream(data: &[u8]) -> Vec<(Context, u8)> {
 }
 
 /// A literal model as the rate driver times it: built fresh per case, then
-/// walked once per literal, the literal's own byte resolving every node, as
-/// a decoder's range coder would.
+/// walked once per literal, each node's bit resolved by `code_bit`, which
+/// takes the node's midpoint and the probability that its bit is `1`.
 trait RateWalk {
     /// A fresh model, as a stream's first literal finds it.
     fn fresh() -> Self;
 
-    /// One byte's walk under `context`, resolved to `byte`; returns the
-    /// landed byte.
-    fn walk_byte(&mut self, context: Context, byte: u8) -> u8;
-}
-
-/// The bit `byte` resolves a node at `mid` to. The probability goes
-/// through [`black_box`]: a decoder reads it in its range coder, and a walk
-/// that discards it lets the compiler delete the work that computes it, so
-/// the clock would time a walk no decoder runs.
-///
-/// The bit also depends on `p` in the data, as a decoder's does: its range
-/// coder compares against `p`, and the next node's slot index hangs on the
-/// bit, so one node's work waits on the last. A bit read from `byte` alone
-/// lets the core overlap neighbouring nodes and times the walk's throughput,
-/// which under-read the class (b) walk's decode time
-/// (`research/JOURNAL.md` S2-A166). `p` is never NaN, so the `xor` changes
-/// no bit; the compiler cannot prove that, so it keeps the dependency.
-fn resolve(byte: u8, mid: usize, p: f64) -> bool {
-    black_box(p);
-    (usize::from(byte) >= mid) ^ p.is_nan()
+    /// One byte's walk under `context`; returns the landed byte.
+    fn walk_byte(&mut self, context: Context, code_bit: impl FnMut(usize, f64) -> bool) -> u8;
 }
 
 /// [`champion`]'s walk without its pricing.
@@ -117,9 +100,9 @@ impl RateWalk for ChampionWalk {
         }
     }
 
-    fn walk_byte(&mut self, context: Context, byte: u8) -> u8 {
+    fn walk_byte(&mut self, context: Context, code_bit: impl FnMut(usize, f64) -> bool) -> u8 {
         self.model
-            .walk_logit_sse(context, &mut self.mixer, |mid, p| resolve(byte, mid, p))
+            .walk_logit_sse(context, &mut self.mixer, code_bit)
     }
 }
 
@@ -128,9 +111,40 @@ impl RateWalk for BitMix {
         Self::new()
     }
 
-    fn walk_byte(&mut self, context: Context, byte: u8) -> u8 {
-        self.walk(context, |mid, p| resolve(byte, mid, p))
+    fn walk_byte(&mut self, context: Context, code_bit: impl FnMut(usize, f64) -> bool) -> u8 {
+        self.walk(context, code_bit)
     }
+}
+
+/// `stream`'s bytes range-coded under `M`'s probabilities from a fresh
+/// model, as a frame codes its literals, for [`walk_seconds`] to decode.
+fn encode_stream<M: RateWalk>(stream: &[(Context, u8)]) -> Vec<u8> {
+    let mut model = M::fresh();
+    let mut encoder = Encoder::new();
+    for &(context, byte) in stream {
+        let symbol = usize::from(byte);
+        model.walk_byte(context, |mid, p| {
+            let bit = symbol >= mid;
+            encoder.encode_bit(bit, p);
+            bit
+        });
+    }
+    encoder.finish()
+}
+
+/// Whether `model`, walking `stream`'s contexts with every bit from
+/// `decoder`, lands every byte of `stream`: the decode [`walk_seconds`]
+/// times.
+fn lands_stream<M: RateWalk>(
+    model: &mut M,
+    mut decoder: Decoder<'_>,
+    stream: &[(Context, u8)],
+) -> bool {
+    let mut landed = true;
+    for &(context, byte) in stream {
+        landed &= model.walk_byte(context, |_, p| decoder.decode_bit(p)) == byte;
+    }
+    landed
 }
 
 /// `M`'s walk time over `streams`, each stream best of
@@ -138,23 +152,30 @@ impl RateWalk for BitMix {
 /// shape. A model is built outside the timer, because the champion's
 /// construction fills tables a decoder builds once per frame, not per byte.
 ///
+/// Each node's bit is [`Decoder::decode_bit`]'s over the stream
+/// [`encode_stream`] coded under `M`, so the clock times the walk with the
+/// range decoder's per-bit work, on a decoder's chain: the bit waits on the
+/// probability through the coder's compare, and the next node's slots wait
+/// on the bit. A bit read from the literal's own byte let the core overlap
+/// neighbouring nodes (`research/JOURNAL.md` S2-A166), and S2-A166's `xor`
+/// on the probability kept the chain without the coder's work (S2-A172).
+///
 /// # Panics
 ///
-/// Panics if a walk lands a byte other than the one that resolved it, so no
-/// time is reported for a walk that did not walk the stream.
+/// Panics if a walk lands a byte other than the stream's, so no time is
+/// reported for a walk that did not decode the stream.
 fn walk_seconds<M: RateWalk>(streams: &[Vec<(Context, u8)>]) -> f64 {
     let mut seconds = 0.0;
     for stream in streams {
+        let coded = encode_stream::<M>(stream);
         let mut best = f64::MAX;
         for _ in 0..speed::REPEATS {
             let mut model = M::fresh();
-            let mut landed = true;
+            let decoder = Decoder::new(black_box(&coded));
             let start = Instant::now();
-            for &(context, byte) in black_box(stream) {
-                landed &= model.walk_byte(context, byte) == byte;
-            }
+            let landed = lands_stream(&mut model, decoder, black_box(stream));
             best = best.min(start.elapsed().as_secs_f64());
-            assert!(landed, "a timed walk must land every literal it resolves");
+            assert!(landed, "a timed walk must land every literal it decodes");
         }
         seconds += best;
     }
@@ -294,11 +315,11 @@ impl RateReport {
 
     /// This reading as text [`Self::from_record`] reads back to an equal
     /// report, so a champion's reading taken in one build is a file the
-    /// try's build compares against: `bit_mix rate record`, then one line per
-    /// field in a fixed order, the CPU line absent when the model was
-    /// unread. Seconds print in `f64`'s shortest round-trip form, so no
-    /// digit is lost. A CPU model holds no line break, because
-    /// [`cpu_model`] reads one trimmed line.
+    /// try's build compares against: a header naming the range-decoded
+    /// walks, then one line per field in a fixed order, the CPU line absent
+    /// when the model was unread. Seconds print in `f64`'s shortest
+    /// round-trip form, so no digit is lost. A CPU model holds no line
+    /// break, because [`cpu_model`] reads one trimmed line.
     #[must_use]
     pub fn record(&self) -> String {
         let mut text = format!("{RECORD_HEADER}\n");
@@ -368,8 +389,11 @@ impl RateReport {
     }
 }
 
-/// [`RateReport::record`]'s first line, which names the file a reading.
-const RECORD_HEADER: &str = "bit_mix rate record";
+/// [`RateReport::record`]'s first line, which names the file a reading
+/// and the walks it timed: each node's bit decoded by the range coder. A
+/// reading whose bits came another way times other work, so its file is
+/// refused rather than compared (`research/JOURNAL.md` S2-A172).
+const RECORD_HEADER: &str = "bit_mix rate record, range-decoded walks";
 
 /// The value of `lines[*at]`, which must read `<key> <value>`, advancing
 /// `at` past it, so an error's `line {at}` is the line it names.
@@ -528,7 +552,8 @@ mod tests {
         assert_eq!(stream_bits, replay_bits);
     }
 
-    /// A model that lands every byte one above the byte that resolved it.
+    /// A model that codes every node at even odds and lands one above the
+    /// byte its bits name.
     struct OffByOne;
 
     impl RateWalk for OffByOne {
@@ -536,23 +561,40 @@ mod tests {
             Self
         }
 
-        fn walk_byte(&mut self, _: Context, byte: u8) -> u8 {
-            byte.wrapping_add(1)
-        }
-    }
-
-    #[test]
-    fn a_resolved_bit_depends_on_the_probability_and_splits_at_the_midpoint_for_a_real_one() {
-        for byte in [0u8, 127, 128, 255] {
-            for mid in [1usize, 128, 255] {
-                assert_eq!(resolve(byte, mid, 0.5), usize::from(byte) >= mid);
-                assert_ne!(resolve(byte, mid, f64::NAN), resolve(byte, mid, 0.5));
+        fn walk_byte(&mut self, _: Context, mut code_bit: impl FnMut(usize, f64) -> bool) -> u8 {
+            let mut lo = 0;
+            for width in [128, 64, 32, 16, 8, 4, 2, 1] {
+                if code_bit(lo + width, 0.5) {
+                    lo += width;
+                }
             }
+            u8::try_from(lo)
+                .expect("eight halvings of 256 stay under it")
+                .wrapping_add(1)
         }
     }
 
+    /// Each walk decodes the stream coded under its own probabilities and
+    /// lands other bytes from the other walk's, so its bits are the
+    /// decoder's and not the literal's own.
     #[test]
-    #[should_panic(expected = "a timed walk must land every literal it resolves")]
+    fn a_walk_lands_the_stream_its_own_model_coded_and_not_the_other_s() {
+        let stream = literal_stream(&text());
+        let champion = encode_stream::<ChampionWalk>(&stream);
+        let candidate = encode_stream::<BitMix>(&stream);
+
+        let by_champion =
+            |coded| lands_stream(&mut ChampionWalk::fresh(), Decoder::new(coded), &stream);
+        let by_candidate = |coded| lands_stream(&mut BitMix::fresh(), Decoder::new(coded), &stream);
+
+        assert!(by_champion(&champion));
+        assert!(by_candidate(&candidate));
+        assert!(!by_champion(&candidate));
+        assert!(!by_candidate(&champion));
+    }
+
+    #[test]
+    #[should_panic(expected = "a timed walk must land every literal it decodes")]
     fn a_walk_that_lands_another_byte_reports_no_time() {
         let _ = walk_seconds::<OffByOne>(&[literal_stream(&text())]);
     }
@@ -694,7 +736,7 @@ mod tests {
     fn a_record_prints_one_line_per_field_in_order() {
         assert_eq!(
             report(&[0.5, 0.25]).record(),
-            "bit_mix rate record\ncpu Xeon 6975P-C\nliteral_bytes 1000\n\
+            "bit_mix rate record, range-decoded walks\ncpu Xeon 6975P-C\nliteral_bytes 1000\n\
              calibration_seconds 4\nround 1 0.5\nround 1 0.25\n"
         );
     }
@@ -705,13 +747,20 @@ mod tests {
     fn a_record_out_of_order_or_format_or_without_a_round_is_refused() {
         let good = report(&[0.5, 0.25]).record();
         for (text, error) in [
-            (String::new(), "line 1: expected `bit_mix rate record`"),
             (
-                good.replace("bit_mix rate record", "{\"cases\": {}}"),
-                "line 1: expected `bit_mix rate record`",
+                String::new(),
+                "line 1: expected `bit_mix rate record, range-decoded walks`",
             ),
             (
-                "bit_mix rate record\ncpu Xeon 6975P-C\n".to_string(),
+                good.replace(RECORD_HEADER, "bit_mix rate record"),
+                "line 1: expected `bit_mix rate record, range-decoded walks`",
+            ),
+            (
+                good.replace(RECORD_HEADER, "{\"cases\": {}}"),
+                "line 1: expected `bit_mix rate record, range-decoded walks`",
+            ),
+            (
+                "bit_mix rate record, range-decoded walks\ncpu Xeon 6975P-C\n".to_string(),
                 "ends before its `literal_bytes` line",
             ),
             (

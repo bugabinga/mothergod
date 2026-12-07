@@ -11365,4 +11365,51 @@ record.
   measured:** the Xeon 6973P-C's floor (#2089's step 1); the 9V74 and
   the 7763 under the new walk; Silesia's literal stream, whose tables
   may sit past the cache the train cases' do; the token coder, question
-  2's other half. `research/progress.jsonl` it380.
+  2's other half. `research/progress.jsonl` it380. The walk with the range
+  decoder's per-bit work: S2-A172.
+- S2-A172 | ACCEPTED | Charter #1922 question 2, class (b)'s rate driver
+  given a real range decoder (S2-A166's and S2-A171's first unmeasured
+  gap). Hypothesis: S2-A166's `xor` on the probability timed the walk's
+  chain without the coder, so each node's bit read from
+  `Decoder::decode_bit` over a stream coded under the walk's own
+  probabilities reads both walks slower by the coder's per-bit work, the
+  candidate by a larger share than the champion, whose long node hides
+  more of it. | Mechanism: `bench/src/bit_mix.rs`'s `encode_stream`
+  range-codes each train case's literal stream once per walk, outside the
+  timer, through `Encoder::encode_bit` from a fresh model, as a frame
+  codes its literals; `lands_stream`, the timed loop, walks the stream's
+  contexts with every bit from a `Decoder` over that stream and checks
+  each landed byte against the stream's. The bit now waits on the
+  probability through the coder's quantize, division and compare, and
+  each node pays the coder's renormalization and bit reads. `coder` is
+  `#[doc(hidden)] pub` so the bench reaches it, as `cm_path` and
+  `literal` are. The record's first line names the range-decoded walks,
+  so a champion file from the `xor` driver is refused, not compared. |
+  Measured, main at `005d888`, version 22, rustc 1.100.1, release build,
+  AMD EPYC 7763 runner, 219,956 literal bytes, three `measure` processes
+  per driver. `xor` driver: ratio **0.0725, 0.0741, 0.0745**, champion
+  2,405.5 to 2,463.7 ns a literal byte, candidate **175.2 to 180.1**.
+  Range-decoded driver: ratio **0.1517, 0.1503, 0.1507**, spread 0.8% to
+  2.1%, champion 2,569.4 to 2,590.8, candidate **387.4 to 395.2**. The
+  coder adds about **210 ns a literal byte to the candidate**, about 26 ns
+  a coded bit, more than the walk itself, and about 165 ns to the
+  champion, so the ratio doubles. | Verdict: **accepted** (`kind:
+  "patch"`, null deltas), the capability tests passing: each walk lands
+  the stream its own model coded and lands other bytes from the other
+  walk's, which a loop reading the literal's own byte fails. No codec
+  code moved, so no bits and no `decode_cost_delta`. Consequence: under
+  today's coder the class's literal path is not the walk alone; the
+  coder's per-bit work is its larger part on this model, so a back end
+  that meets S2-R43's literal budget replaces the coder with the model
+  (inferred from this model's reading; the budget was read on an EPYC
+  9V45, where the coder is unread). Rate tries after this one are judged
+  against a champion file measured under this driver; every ratio
+  S2-A166 to S2-A171 printed stands as measured under the `xor`. | **Not
+  measured:** the coder's cost on the 9V45, so the class's place against
+  the 147 ns budget with the coder; which part of `decode_bit` costs the
+  26 ns (the 64-bit division by the range, the per-bit renormalization
+  loop and its branches, `next_bit`'s bounds check, the probability's
+  quantize), which an ablation under this driver would split; a binary
+  coder taking an integer probability with no division, LZMA's shape;
+  the layout floor under this driver on any model.
+  `research/progress.jsonl` it381.
