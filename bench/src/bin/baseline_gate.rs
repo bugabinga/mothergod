@@ -40,13 +40,19 @@
 //! command a reviewer reruns. The line format is owned by
 //! [`mothergod_bench::speed::cost_line`], which the parser sits beside.
 //!
+//! `pair <base binary>` is a decode speed claim's one line (issue #1978):
+//! it alternates the base build's `decode-seconds` with its own build's,
+//! as child processes, and prints each pair and the
+//! [`mothergod_bench::pair::PairReport`] (see [`PAIR_USAGE`]).
+//!
 //! Usage: `cargo run -p mothergod-bench --release --bin baseline_gate --
 //! check` (the default) or `... -- write` (after a codec change, to
 //! record the shrunk and new cases; a grown case is held at its old value,
 //! so an accepted loosening is a hand edit of the JSON) or `... -- speed` (print the
 //! decode cost, to commit as `BASELINE_DECODE_COST` after an accepted
 //! slowdown) or `... -- measure` or `... -- delta <file>` or
-//! `... -- spread [--fp] < logs` (see [`SPREAD_USAGE`]). `measure` and
+//! `... -- spread [--fp] < logs` (see [`SPREAD_USAGE`]) or
+//! `... -- pair <base binary> [--pairs <n>]`. `measure` and
 //! `delta <file>` take the [`parse_probe`] options after their own
 //! arguments.
 
@@ -55,13 +61,15 @@ use mothergod_bench::baseline::{
     output_changes, parse_baseline, regressions,
 };
 use mothergod_bench::field::level_of_digit;
+use mothergod_bench::pair::{self, Pair, PairReport};
 use mothergod_bench::reference::cpu_model;
 use mothergod_bench::speed;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Read as _;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 
 /// `bench/baseline.json`, located relative to this crate's manifest so the
 /// path is correct regardless of the caller's working directory.
@@ -341,6 +349,136 @@ The `ratio` job's log of every `ci.yml` push run on main:
     | cargo run -p mothergod-bench --release --bin baseline_gate -- spread
 ";
 
+/// `pair`'s `--help`: what it runs, what its line says, and how to build
+/// the base it reads.
+const PAIR_USAGE: &str = "\
+usage: baseline_gate pair <base binary> [--pairs <n>]
+
+Times the gate cases' decode in the base build and in this build, each a
+child process running `decode-seconds`, in <n> pairs (default 7), the order
+alternating base first. Prints each pair, then one line: the median of the
+pairs' head/base time ratios, the pair count and range, the margin (the
+run's own spread, never under RATE_NOISE_FLOOR) and the head's change in
+decode time, or no reading inside the margin, on the CPU model named.
+A decode speed claim and its review each paste that line from their own
+runner.
+
+The base must be a build with the `decode-seconds` mode (issue #1978).
+Build it once from the commit the head is compared against:
+
+  git worktree add ../base <commit>
+  cargo build --manifest-path ../base/Cargo.toml -p mothergod-bench \\
+      --release --bin baseline_gate
+  cargo run -p mothergod-bench --release --bin baseline_gate -- \\
+      pair ../base/target/release/baseline_gate
+";
+
+/// Pairs `pair` runs without `--pairs`: odd, so the median is one pair's
+/// ratio.
+const DEFAULT_PAIRS: NonZeroUsize = NonZeroUsize::new(7).expect("nonzero");
+
+/// The base binary and pair count `pair`'s arguments name: the binary
+/// first, then `--pairs <n>` with `n` at least 1. `Err` names the first
+/// argument it cannot read.
+fn parse_pair_args(
+    args: impl IntoIterator<Item = String>,
+) -> Result<(PathBuf, NonZeroUsize), String> {
+    let mut args = args.into_iter();
+    let base = args
+        .next()
+        .filter(|base| !base.starts_with("--"))
+        .ok_or("pair needs the base binary first; see `pair --help`")?;
+    let mut pairs = DEFAULT_PAIRS;
+    while let Some(arg) = args.next() {
+        if arg != "--pairs" {
+            return Err(format!("unknown pair option {arg:?}, expected --pairs"));
+        }
+        let value = args.next().unwrap_or_default();
+        pairs = value
+            .parse()
+            .map_err(|_| format!("--pairs {value:?}: a count of at least 1"))?;
+    }
+    Ok((PathBuf::from(base), pairs))
+}
+
+/// `binary`'s `decode-seconds` reading, its seconds and bytes, the child's
+/// stderr passed through. `Err` names the binary when it cannot run or
+/// prints no seconds line.
+fn decode_seconds_of(binary: &Path) -> Result<(f64, usize), String> {
+    let output = Command::new(binary)
+        .arg("decode-seconds")
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|err| format!("failed to run {}: {err}", binary.display()))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    match pair::parse_seconds_line(&stdout) {
+        Some(reading) if output.status.success() => Ok(reading),
+        _ => Err(format!(
+            "{} decode-seconds ({}) printed no seconds line; \
+             a build without issue #1978's `decode-seconds` mode cannot be a base",
+            binary.display(),
+            output.status
+        )),
+    }
+}
+
+/// The `pair` mode: `pairs` pairs of `base` and this build's own binary,
+/// each printed as it lands, pooled into the report. `Err` when either
+/// build cannot be read, or when the two decode different byte counts,
+/// because their times would be of two workloads.
+fn run_pairs(base: &Path, pairs: NonZeroUsize) -> Result<PairReport, String> {
+    let head =
+        std::env::current_exe().map_err(|err| format!("failed to locate this build: {err}"))?;
+    let mut read = Vec::with_capacity(pairs.get());
+    for index in 0..pairs.get() {
+        let head_first = pair::head_first(index);
+        let ((base_seconds, base_bytes), (head_seconds, head_bytes)) = if head_first {
+            let head = decode_seconds_of(&head)?;
+            (decode_seconds_of(base)?, head)
+        } else {
+            let base = decode_seconds_of(base)?;
+            (base, decode_seconds_of(&head)?)
+        };
+        if base_bytes != head_bytes {
+            return Err(format!(
+                "base decoded {base_bytes} bytes and head {head_bytes}: \
+                 the gate cases differ, so the times are of two workloads"
+            ));
+        }
+        let pair = Pair {
+            base: base_seconds,
+            head: head_seconds,
+        };
+        println!(
+            "pair {} of {pairs}, {} first: base {base_seconds:.6} s, head {head_seconds:.6} s, head/base {:.4}",
+            index + 1,
+            if head_first { "head" } else { "base" },
+            pair.ratio()
+        );
+        read.push(pair);
+    }
+    Ok(PairReport::new(cpu_model(), read).expect("a nonzero count ran at least one pair"))
+}
+
+/// The `pair` mode over the arguments after it: its usage on `--help`,
+/// else [`run_pairs`] and the report's line.
+fn pair_mode(args: Vec<String>) -> ExitCode {
+    if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+        print!("{PAIR_USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    match parse_pair_args(args).and_then(|(base, pairs)| run_pairs(&base, pairs)) {
+        Ok(report) => {
+            println!("{report}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let mode = args.next().unwrap_or_else(|| "check".to_string());
@@ -373,6 +511,14 @@ fn main() -> ExitCode {
     if mode == "speed" {
         measure_decode_cost();
         return ExitCode::SUCCESS;
+    }
+    if mode == "decode-seconds" {
+        let (seconds, bytes) = speed::decode_seconds(&mothergod_bench::baseline::cases());
+        println!("{}", pair::seconds_line(seconds, bytes));
+        return ExitCode::SUCCESS;
+    }
+    if mode == "pair" {
+        return pair_mode(args.collect());
     }
     let baseline_file = if mode == "delta" {
         let Some(file) = args.next() else {
@@ -418,7 +564,7 @@ fn main() -> ExitCode {
         "check" => check(&measure_gate()),
         other => {
             eprintln!(
-                "unknown mode {other:?}, expected \"check\", \"write\", \"speed\", \"spread\", \"measure\" or \"delta\""
+                "unknown mode {other:?}, expected \"check\", \"write\", \"speed\", \"spread\", \"measure\", \"delta\", \"pair\" or \"decode-seconds\""
             );
             ExitCode::FAILURE
         }
@@ -428,7 +574,8 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        BTreeMap, CaseSet, PathBuf, Probe, Snapshot, delta_report, format_baseline, parse_probe,
+        BTreeMap, CaseSet, DEFAULT_PAIRS, PathBuf, Probe, Snapshot, delta_report, format_baseline,
+        parse_pair_args, parse_probe,
     };
     use mothergod::Level;
     use mothergod_bench::baseline::Entry;
@@ -616,6 +763,38 @@ mod tests {
         let result = delta_report(&path, Probe::default(), |_| BTreeMap::new());
         std::fs::remove_file(&path).unwrap();
         assert!(result.is_err());
+    }
+
+    fn pair_args(args: &[&str]) -> Result<(PathBuf, usize), String> {
+        parse_pair_args(args.iter().map(ToString::to_string))
+            .map(|(base, pairs)| (base, pairs.get()))
+    }
+
+    #[test]
+    fn pair_reads_the_base_and_an_optional_count() {
+        assert_eq!(
+            pair_args(&["base/baseline_gate"]),
+            Ok((PathBuf::from("base/baseline_gate"), DEFAULT_PAIRS.get()))
+        );
+        assert_eq!(
+            pair_args(&["b", "--pairs", "3"]),
+            Ok((PathBuf::from("b"), 3))
+        );
+    }
+
+    #[test]
+    fn pair_arguments_it_cannot_read_are_errors_naming_them() {
+        for (args, named) in [
+            (&[][..], "base binary first"),
+            (&["--pairs", "3"], "base binary first"),
+            (&["b", "--pairs", "0"], "\"0\""),
+            (&["b", "--pairs", "-1"], "\"-1\""),
+            (&["b", "--pairs"], "\"\""),
+            (&["b", "--rounds", "3"], "\"--rounds\""),
+        ] {
+            let err = pair_args(args).expect_err(&format!("{args:?}"));
+            assert!(err.contains(named), "{args:?}: {err}");
+        }
     }
 
     fn probe(args: &[&str]) -> Result<Probe, String> {
