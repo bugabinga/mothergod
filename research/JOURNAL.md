@@ -11506,13 +11506,16 @@ record.
   Their 42 pairs span 0.9884 to 1.0099, and one run's own pairs at
   most 2.2%, the control's 3.0%. | Verdict: **accepted**. On this
   model the whole decode's layout swing sits under its process noise,
-  so `pair`'s margin here is set by the run's spread, and the borrowed
-  8% sits 13x over the layout swing and 2.7x over the widest run's
-  spread (inferred from three perturbations on one
-  model, a lower bound as S2-A161's was). The walk moved further than
-  the whole decode on two Xeon models (S2-A161's 7.4%, #2089's 12%), so
-  this model's figure is not a floor for those; whether the whole
-  decode on a Xeon swings as its walk does remains to be tested. |
+  so `pair`'s margin here is set by the run's spread: the borrowed 8%
+  sits 27x over the 0.3% layout swing, 13x over the 0.6% with the
+  control, and 2.7x over the widest run's 3.0% spread (inferred from
+  three perturbations on one model, a lower bound as S2-A161's was). On
+  this model the walk alone swung 1.7% (S2-A161), more than the whole
+  decode's 0.3%. The walk alone swung 4.1% on an EPYC 9V45 (S2-A171),
+  7.4% on a Xeon 6975P-C (S2-A161) and 12% on a Xeon 6973P-C (#2089);
+  no whole decode was read on those models, so this model's figure is
+  not a floor for them, and whether the whole decode there swings as
+  its walk does remains to be tested. |
   **Not measured:** any CPU but this one, the Xeon 6973P-C and 6975P-C
   first; a moved stack, which `pair` gives both children alike and so
   cannot perturb one build; `-4`, `-1`, `-2` decode; Silesia, whose
