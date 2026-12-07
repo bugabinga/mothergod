@@ -234,53 +234,64 @@ def in_window(run, anchor):
     return run["status"] == "completed" and iso(run["updatedAt"]) >= anchor
 
 
-# Tries at one run's audit artifact before the run prints as UNREADABLE.
-DOWNLOAD_TRIES = 2
-
-# The run's own listing reduced to the one fact `download` needs: how many
+# The run's own listing reduced to the one fact `explain` needs: how many
 # audit artifacts the run uploaded.
 AUDIT_COUNT_JQ = '[.artifacts[] | select(.name | startswith("audit-"))] | length'
 
 
 def download(repo, run_id, into, run=subprocess.run):
-    """Fetch one run's audit artifact. Its directory, or None for a run with none.
+    """One try at a run's audit artifact: (its directory, None), or (None, gh's reason).
 
-    A DOWNLOAD THAT FAILED IS NOT A RUN WITHOUT AN ARTIFACT. `gh run
-    download` exits non-zero for both, and this read both as None with
-    gh's reason dropped. On 2026-12-07 one call came back without the
-    artifact of a heartbeat that had succeeded, artifact uploaded and
-    session row written (47822877686), and the run printed as a session
-    that died before its audit step: a false heading, and a session nobody
-    judged. The run's own listing tells the two apart, asked only after a
-    failure, so an ordinary window spends no extra call. No audit artifact
-    listed is None. One listed gets a second try, and a second failure
-    raises Unreadable with gh's reason; so does a listing that cannot be
-    read.
+    The try starts from an empty directory, because gh refuses to extract
+    over what an earlier one left ("openat input-persona.md: file exists",
+    gh 2.106.0). None is not yet a verdict: `gh run download` exits non-zero
+    for a run without an artifact and for a download that failed alike, and
+    `explain` tells them apart.
     """
     target = os.path.join(into, str(run_id))
-    for attempt in range(DOWNLOAD_TRIES):
-        shutil.rmtree(target, ignore_errors=True)
-        proc = run(
-            ["gh", "run", "download", str(run_id), "--repo", repo, "-D", target],
-            capture_output=True, text=True,
-        )
-        if proc.returncode == 0:
-            for root, _, files in os.walk(target):
-                if "metadata.json" in files:
-                    return root
-        if attempt == 0:
-            listing = run(
-                ["gh", "api", f"repos/{repo}/actions/runs/{run_id}/artifacts", "--jq", AUDIT_COUNT_JQ],
-                capture_output=True, text=True,
-            )
-            count = listing.stdout.strip()
-            if listing.returncode != 0 or not count.isdigit():
-                raise audit_facts.Unreadable(
-                    f"artifact listing: {(listing.stderr.strip() or count)[:200]}")
-            if int(count) == 0:
-                return None
-    raise audit_facts.Unreadable(
-        proc.stderr.strip()[:200] or "the download held no metadata.json")
+    shutil.rmtree(target, ignore_errors=True)
+    proc = run(
+        ["gh", "run", "download", str(run_id), "--repo", repo, "-D", target],
+        capture_output=True, text=True,
+    )
+    if proc.returncode == 0:
+        for root, _, files in os.walk(target):
+            if "metadata.json" in files:
+                return root, None
+    return None, proc.stderr.strip()[:200] or "the download held no metadata.json"
+
+
+def explain(repo, run, jobs, into, fetch=subprocess.run):
+    """Why a run whose download failed has no session to read, or the directory a second try found.
+
+    Returns (why, directory). `why` is `classify`'s word for a run that held
+    no session or was killed, with no directory and no further call: its
+    jobs already say it uploaded nothing (#2105). Past that a session ran,
+    and A DOWNLOAD THAT FAILED IS NOT A RUN WITHOUT AN ARTIFACT. On
+    2026-12-07 one call came back without the artifact of a heartbeat that
+    had succeeded, artifact uploaded and session row written (47822877686),
+    and the run printed as a session that died before its audit step: a
+    false heading, and a session nobody judged. The run's own listing tells
+    the two apart. No audit artifact listed is ("died", None). One listed
+    gets a second try: ("read", directory), or Unreadable with gh's reason
+    when that fails too. A listing that cannot be read is Unreadable.
+    """
+    why = classify(jobs, run["conclusion"])
+    if why is not None:
+        return why, None
+    listing = fetch(
+        ["gh", "api", f"repos/{repo}/actions/runs/{run['databaseId']}/artifacts", "--jq", AUDIT_COUNT_JQ],
+        capture_output=True, text=True,
+    )
+    count = listing.stdout.strip()
+    if listing.returncode != 0 or not count.isdigit():
+        raise audit_facts.Unreadable(f"artifact listing: {(listing.stderr.strip() or count)[:200]}")
+    if int(count) == 0:
+        return "died", None
+    directory, reason = download(repo, run["databaseId"], into, fetch)
+    if directory is None:
+        raise audit_facts.Unreadable(reason)
+    return "read", directory
 
 
 VITALS = ("SELECT at, mem_avail_mb, swap_free_mb, disk_avail_mb, load1, top_rss_mb, top_name "
@@ -704,17 +715,17 @@ def main():
             # displaced it before a session (ADR-0014), or the runner stopped
             # under it and the audit step never ran (#1661).
             cancelled = run["conclusion"] == "cancelled"
-            try:
-                directory = None if cancelled else download(repo, run["databaseId"], workspace)
-            except audit_facts.Unreadable as error:
-                unread.append((run, str(error)))
-                continue
+            directory = None if cancelled else download(repo, run["databaseId"], workspace)[0]
             if directory is None:
                 try:
                     jobs = probe(repo, run["databaseId"])
                 except audit_facts.Unreadable as error:
                     die(f"jobs of run {run['databaseId']}: {error}")
-                why = classify(jobs, run["conclusion"])
+                try:
+                    why, directory = explain(repo, run, jobs, workspace)
+                except audit_facts.Unreadable as error:
+                    unread.append((run, str(error)))
+                    continue
                 if why == "skipped":
                     skipped += 1
                 elif why == "script":
@@ -723,9 +734,10 @@ def main():
                     phantoms.append(run)
                 elif why == "killed":
                     killed.append((run, claude_seconds(jobs)))
-                elif why != "debounced":
+                elif why == "died":
                     orphans.append(run)
-                continue
+                if directory is None:
+                    continue
             meta, response = read_session(directory)
             openers += describe(run, meta, response)
             read += 1
@@ -748,8 +760,8 @@ def main():
             print(f"    {iso(run['updatedAt'])}  {run['name']}  {run['conclusion']}  {run['url']}")
 
     if unread:
-        print("\nUNREADABLE (the run lists an audit artifact that would not download: "
-              "a session not judged, not one that died; run retrospect again to read it):")
+        print("\nUNREADABLE (a session whose audit artifact would not download or could not be listed: "
+              "not judged, and not one that died; run retrospect again to read it):")
         for run, reason in unread:
             print(f"    {iso(run['updatedAt'])}  {run['name']}  {run['conclusion']}  {run['url']}")
             print(f"        gh: {reason}")
