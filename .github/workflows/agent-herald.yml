@@ -52,7 +52,7 @@ jobs:
           role: herald
           discretionary: ${{ inputs.source == 'cron' }}
 
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         if: steps.guard.outputs.paused != 'true'
         with:
           toolchain: stable
@@ -79,7 +79,7 @@ jobs:
         uses: ./.github/actions/seat-bun
       - id: claude
         if: steps.guard.outputs.paused != 'true'
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
         env:
           # The token sidecar's newest mint; the four writers read it at
           # each gh call (#1687).
