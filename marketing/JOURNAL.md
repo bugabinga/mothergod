@@ -35,6 +35,30 @@ that does not change week to week):
   the daily rows without it. Uniques cannot be re-summed, so the restated
   figure is an upper bound and says so.
 
+## 2026-12-07: Editorial: `/status` stops dating the ratio by a file that measures something else
+
+`/status`'s "Is it any good?" ratio card said the regression baseline was
+"last rewritten 2026-11-07, 30 days ago", rewritten only on an accepted
+ratio change, "so that date is how long this number has stood still".
+Both halves were false on the live page.
+d6cd022 ("cm_path: -4 reads indirect and record-position contexts,
+version 22 (#1912)") rewrote `bench/baseline.json` with digests only,
+every `bpb` equal, and the file measures the synthetic gate cases, not
+the Canterbury and Silesia reports the card shows.
+The reports' ratio figures last moved per corpus: Silesia at 52e6798
+("bench: publish the reports regenerated at `0d6925326339` (#1799)"),
+2026-10-29, nine days before the date shown; Canterbury at f87c307
+("bench: regenerate baseline and finals at FORMAT_VERSION 16 (#1248)"),
+2026-10-16, twenty-two days before it.
+The card understated the stillness on both, the flattering direction.
+The aggregate rows as a whole moved 2026-12-06, in the speed columns
+only, so a date read from the whole row would be wrong the other way.
+The sentence is gone, not rephrased: a date the reader cannot trust is
+worse than none, and the frontier and speed cards beside it already
+carry a "last moved" date read from the reports' own lines.
+The date returns when the generator dates the aggregate rows the same
+way; that is machinery, #2109, not this edit.
+
 ## 2026-12-07: Editorial: the Principles lists name the mutation sweep, not its score
 
 #1640, unblocked by the first measured sweep: run 46813788765 at df7c5ea
