@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use dprint_plugin_typescript::configuration::ConfigurationBuilder;
-use dprint_plugin_typescript::{FormatTextOptions, format_text as format_script};
+use dprint_plugin_typescript::{FormatMemory, FormatTextOptions, format_text as format_script};
 use markup_fmt::{Language, config::FormatOptions as MarkupOptions, format_text as format_markup};
 use pretty_yaml::{config::FormatOptions as YamlOptions, format_text as format_yaml};
 use serde_json::Value;
@@ -112,10 +112,10 @@ fn format_document(path: &Path, source: &str) -> Result<String, String> {
             format_script(FormatTextOptions {
                 path,
                 extension: None,
-                text: source.into(),
+                text: source,
                 config: &config,
                 external_formatter: None,
-                arena_pool: None,
+                memory: &FormatMemory::new(),
             })
             .map_err(|error| error.to_string())?
             .unwrap_or_else(|| source.to_owned())
