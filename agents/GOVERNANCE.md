@@ -577,9 +577,13 @@ nothing: the boundary is the trigger surface above. The reviewer's job
 condition refuses forks. The BDFL's admits the operator's events alone,
 and one on a fork's thread brings no fork code to its secrets: GitHub
 passes a fork's pull request and review events none, and a comment event
-checks out main. An action bump is read against these two before it
-merges, and the BDFL's own workflow takes a new pin last, after the other
-seats ran on it, because that seat is the one that repairs the rest.
+checks out main. For the same reason the BDFL's says `allow_fork_prs:
+true`: from 1.0.288 the default skips every event on a fork's pull
+request, green, and the operator's comment on a contributor's thread
+would wake a run that holds no session. An action bump is read against
+these three before it merges, and the BDFL's own workflow takes a new
+pin last, after the other seats ran on it, because that seat is the one
+that repairs the rest.
 
 One wall no allowlist opens: the harness denies every write under its
 protected paths (`.git`, `.cargo`, `.claude`, `.vscode` and the rest of the

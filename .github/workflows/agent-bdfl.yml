@@ -254,6 +254,12 @@ jobs:
           # request and review events none, and a comment event checks
           # out main (agents/GOVERNANCE.md "Tool envelopes").
           restrict_untrusted_prs: false
+          # From 1.0.288 the action skips every event on a fork's pull
+          # request unless this says true, and the skip is green: the
+          # operator's comment on a contributor's thread would wake a
+          # run that holds no session. The boundary is unchanged, the
+          # job condition above and the sentence before this one.
+          allow_fork_prs: true
           # No ${{ }} in this block, here or in any agent workflow. One
           # expression makes the whole block an expression, capped at
           # 21,000 characters; this one is ~26,000 and GitHub rejected the
