@@ -238,6 +238,31 @@ def last_moved(source, line_start):
     return moved
 
 
+def figure_moved(source, *needles):
+    """Commit date of the newest commit that changed how often any of
+    `needles` occurs in `source`. A pickaxe, not `last_moved`: a regeneration
+    that moves only the speed columns rewrites the whole row, so a line match
+    dates it, while a count of the figure's text does not (#2109). Each
+    needle must occur exactly once in the current file: a figure repeated
+    elsewhere (the frontier table repeats mothergod's b/B) would date the
+    commit that added the copy, so a needle that is not unique raises rather
+    than dates the card by a guess."""
+    text = (ROOT / source).read_text(encoding="utf-8")
+    moved = []
+    for needle in needles:
+        if text.count(needle) != 1:
+            raise ValueError(f"{needle!r} occurs {text.count(needle)} times in {source}, not once")
+        moved.append(
+            subprocess.run(
+                ["git", "-C", str(ROOT), "log", "-1", "--format=%cs", f"-S{needle}", "--", source],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+        )
+    return max(moved)  # ISO dates order as strings
+
+
 @field("benchmarks")
 def _benchmarks():
     baseline = json.loads((ROOT / "bench" / "baseline.json").read_text())
@@ -256,10 +281,12 @@ def _ratio():
     one flat for a month, and the operator could not either (2026-09-18).
     Both halves derive from sources that already exist and are already
     guarded, so this adds no file anyone has to maintain: the gap comes
-    from the generated finals reports' own aggregate row, and the date is
-    the commit date of `bench/baseline.json`, which the ratio gate's
-    `write` mode rewrites on an accepted ratio change and nothing else
-    touches.
+    from the generated finals reports' own aggregate row, and `moved` is
+    the commit date of the newest change to the two figures the card shows
+    from it, mothergod's b/B and its gap to the strongest reference. It is not
+    `bench/baseline.json`'s date: that file measures the synthetic gate
+    cases and also moves on a format bump that changes no ratio (#2109).
+    `figure_moved` says why it is not the row's date either.
 
     Reference names are read from the report's header row rather than
     hardcoded, so a change to the pinned reference flags carries through
@@ -293,19 +320,18 @@ def _ratio():
                 "best_bits_per_byte": references[best],
                 # Positive means mothergod is behind the strongest reference.
                 "gap": round(ours - references[best], 6),
+                # Anchored on the neighbouring cell so the needle is the aggregate
+                # row's alone: mothergod's b/B alone also heads the frontier
+                # table. The gap cell moves with either b/B, so it dates the
+                # reference side.
+                "moved": figure_moved(
+                    f"docs/benchmarks/{filename}",
+                    f"| {row[1]} | **{row[2]}** |",
+                    f"**{row[header.index('regret')]}** |",
+                ),
             }
         )
-
-    written = subprocess.run(
-        ["git", "-C", str(ROOT), "log", "-1", "--format=%cs", "--", "bench/baseline.json"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    if not written:
-        raise ValueError("no commit touches bench/baseline.json")
-    age = (NOW.date() - datetime.fromisoformat(written).date()).days
-    return {"corpora": corpora, "baseline_written": written, "baseline_age_days": age}
+    return {"corpora": corpora}
 
 
 @field("frontier")
