@@ -1451,7 +1451,7 @@ fn site_silesia_speed_prose_matches_its_generated_report() {
             15.0,
             30.0,
         ),
-        ("under a minute to read back", minutes(decode), 0.5, 1.0),
+        ("about a minute to read back", minutes(decode), 0.5, 1.5),
         (
             "more than ten times slower than decoding",
             decode / encode,
