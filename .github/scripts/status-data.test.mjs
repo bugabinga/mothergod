@@ -113,6 +113,37 @@ test("benchmarks publishes bits/byte per case, never the gate's digest objects",
 });
 
 for (const [corpus, file] of [["Canterbury", "canterbury.md"], ["Silesia", "silesia.md"]]) {
+  test(`ratio dates ${corpus}'s b/B and gap, not the aggregate row's speed columns (#2109)`, () => {
+    const git = (...args) =>
+      spawnSync("git", args, {
+        encoding: "utf-8",
+        cwd: new URL("../..", import.meta.url).pathname,
+      }).stdout;
+    const path = `docs/benchmarks/${file}`;
+    // The figures the card shows: b/B and regret cells of the aggregate row.
+    const figures = (text) => {
+      const header = text.split("\n").find((l) => l.startsWith("| file |"))
+        .split("|").map((c) => c.trim());
+      const cells = text.split("\n").find((l) => l.startsWith("|") && l.includes("aggregate"))
+        .split("|").map((c) => c.trim());
+      return [cells[3], cells[header.indexOf("regret")]].join(" ");
+    };
+    // An independent derivation: walk the file's history newest first and
+    // stop where the figures differ, so a speed-only regeneration, which
+    // rewrites the row and the frontier table, is walked through.
+    const now = figures(readFileSync(new URL(`../../${path}`, import.meta.url).pathname, "utf-8"));
+    let moved;
+    for (const entry of git("log", "--format=%H %cs", "--", path).trim().split("\n")) {
+      const [sha, date] = entry.split(" ");
+      if (figures(git("show", `${sha}:${path}`)) !== now) break;
+      moved = date;
+    }
+    const published = up.ratio.corpora.find((c) => c.corpus === corpus);
+    assert.equal(published.moved, moved);
+    assert.ok(!("baseline_written" in up.ratio) && !("baseline_age_days" in up.ratio));
+    assert.ok(!up.problems.some((p) => p.startsWith("ratio:")), up.problems.join("\n"));
+  });
+
   test(`frontier names ${corpus}'s two neighbours as its report's own lines`, () => {
     const report = readFileSync(
       new URL(`../../docs/benchmarks/${file}`, import.meta.url).pathname,
