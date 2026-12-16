@@ -217,16 +217,16 @@ its own id, pending a genuinely new mechanism and not a variant:
 btultra2-class parse (S1-P2), PPM escape (S1-P3), per-expert rate gating
 (S2-R33), the previous-token flag state (S2-R34).
 
-Live thread: `-4`'s speed (#2131). The context-mixing path over every
-byte (charter #1763, ADR-0079, read on the finals in S2-A144) is the one
-mothergod level no gzip, zstd or xz level beats on size, and it runs about
-two orders of magnitude under xz -9e's rate, so that lead reaches no user
-(`docs/benchmarks/`, the `-4` sections). The default level's speed is
-M9's; this program's ratio lead rides the CM path. Second: S1-P4's
-remainder, large windows. The filter bank thread ended with the per-field
-byte-order rejection (it196). Target: the CM path at a rate a user waits
-for, still under xz -9e on both finals; then the default level below xz
--9e too.
+Live thread: `-4`'s speed (S1-P9, charter #2131). The context-mixing
+path over every byte (charter #1763, ADR-0079, read on the finals in
+S2-A144) is the one mothergod level no gzip, zstd or xz level beats on
+size, and its encode and decode rates both sit far under xz -9e's, so
+that lead reaches no user (`docs/benchmarks/`, the `-4` sections). The
+bar is #2131's. The default level's speed is M9's; this program's ratio
+lead rides the CM path. Second: S1-P4's remainder, large windows. The
+filter bank thread ended with the per-field byte-order rejection (it196).
+Target: `-4` at #2131's bar on both finals; then the default level below
+xz -9e too.
 
 ## M0: Scaffolding ✅
 
