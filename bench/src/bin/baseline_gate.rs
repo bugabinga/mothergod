@@ -358,7 +358,7 @@ Times the gate cases' decode in the base build and in this build, each a
 child process running `decode-seconds`, in <n> pairs (default 7), the order
 alternating base first. Prints each pair, then one line: the median of the
 pairs' head/base time ratios, the pair count and range, the margin (the
-run's own spread, never under RATE_NOISE_FLOOR) and the head's change in
+run's own spread, never under PAIR_NOISE_FLOOR) and the head's change in
 decode time, or no reading inside the margin, on the CPU model named.
 A decode speed claim and its review each paste that line from their own
 runner.
