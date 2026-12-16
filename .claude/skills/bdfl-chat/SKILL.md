@@ -28,7 +28,11 @@ wake catches up on whatever the chat crowds out.
    <message_id>` per message, the status line folded into the last
    reply, so the wake never posts twice. `inbox done <key>` after each
    reply lands. The reply is the receipt, so a message stays queued
-   only if the run crashed before replying.
+   only if the run crashed before replying. A reply's claim about what
+   the project will or will not do rests on a line of MISSION.md or
+   ROADMAP.md read this run; a scope neither file states is a proposal
+   and is worded as one (a 2026-12-16 reply called the fast end of the
+   field "not on the roadmap", against MISSION.md's "best").
 6. Before the last send, `inbox drain` again and answer whatever
    arrived mid-run.
 
