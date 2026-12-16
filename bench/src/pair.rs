@@ -15,9 +15,19 @@
 //! This module holds the arithmetic and the line format; the binary owns
 //! the processes.
 
-use crate::bit_mix::{self, RATE_NOISE_FLOOR};
 use crate::speed::{median_of_sorted, spread_of_sorted};
 use std::fmt;
+
+/// The least margin a [`PairReport`] states: how far the whole `-3`
+/// decode's [`PairReport::ratio`] moved across layout-only builds of one
+/// commit, largest over smallest less one. The widest reading is 3.5% on
+/// an Intel Xeon 6973P-C, 0.3% on an AMD EPYC 9V74 (`research/JOURNAL.md`
+/// S2-A176, S2-A174), rounded up to the next whole percent as S2-A161's
+/// 7.4% became `RATE_NOISE_FLOOR`'s 8%. It is a lower bound, six builds on
+/// one model and three on the other, and a wider reading on any model
+/// raises it; a narrower one lowers it only with a Xeon reading that
+/// agrees (issue #2100).
+pub const PAIR_NOISE_FLOOR: f64 = 0.04;
 
 /// Text before the seconds in a [`seconds_line`].
 const SECONDS_PREFIX: &str = "bench speed pair: decode seconds ";
@@ -119,12 +129,10 @@ impl PairReport {
     }
 
     /// The margin this run states: its [`Self::spread`], never under
-    /// [`RATE_NOISE_FLOOR`]. That floor was measured on the `bit_mix` walk
-    /// alone (`research/JOURNAL.md` S2-A161), so the whole decode borrows
-    /// it until a floor of its own is measured.
+    /// [`PAIR_NOISE_FLOOR`], which no single run can see.
     #[must_use]
     pub fn margin(&self) -> f64 {
-        bit_mix::floored_margin(self.spread())
+        self.spread().max(PAIR_NOISE_FLOOR)
     }
 
     /// The head's change in decode time, [`Self::ratio`] less one, when it
@@ -143,10 +151,10 @@ impl PairReport {
 impl fmt::Display for PairReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let ratios = self.sorted_ratios();
-        let source = if self.spread() > RATE_NOISE_FLOOR {
+        let source = if self.spread() > PAIR_NOISE_FLOOR {
             "this run's spread"
         } else {
-            "RATE_NOISE_FLOOR, borrowed from the bit_mix walk"
+            "PAIR_NOISE_FLOOR"
         };
         write!(
             f,
@@ -228,20 +236,26 @@ mod tests {
 
     #[test]
     fn a_change_inside_the_floor_is_no_reading_either_way() {
-        for ratios in [[0.95, 0.95, 0.95], [1.05, 1.05, 1.05], [1.0, 1.0, 1.0]] {
+        for ratios in [[0.97, 0.97, 0.97], [1.03, 1.03, 1.03], [1.0, 1.0, 1.0]] {
             let inside = report(&ratios);
-            assert!(inside.spread() < RATE_NOISE_FLOOR);
-            assert!((inside.margin() - RATE_NOISE_FLOOR).abs() < 1e-12);
+            assert!(inside.spread() < PAIR_NOISE_FLOOR);
+            assert!((inside.margin() - PAIR_NOISE_FLOOR).abs() < 1e-12);
             assert_eq!(inside.change(), None, "{ratios:?}");
         }
     }
 
     #[test]
     fn a_change_past_the_floor_reads_with_its_sign() {
-        let faster = report(&[0.80, 0.80, 0.81]).change().expect("past 8%");
+        let faster = report(&[0.80, 0.80, 0.81]).change().expect("past 4%");
         assert!((faster + 0.20).abs() < 1e-12, "{faster}");
-        let slower = report(&[1.20, 1.20, 1.21]).change().expect("past 8%");
+        let slower = report(&[1.20, 1.20, 1.21]).change().expect("past 4%");
         assert!((slower - 0.20).abs() < 1e-12, "{slower}");
+    }
+
+    #[test]
+    fn a_five_percent_change_reads_past_the_floor() {
+        let slower = report(&[1.05, 1.05, 1.05]).change().expect("past 4%");
+        assert!((slower - 0.05).abs() < 1e-12, "{slower}");
     }
 
     #[test]
@@ -257,8 +271,8 @@ mod tests {
         assert_eq!(
             report(&[0.80, 0.81, 0.80]).to_string(),
             "bench speed pair: head/base decode time 0.8000, median of 3 pairs, \
-             range 0.8000 to 0.8100, margin 8.0% (RATE_NOISE_FLOOR, borrowed from \
-             the bit_mix walk): head decode time -20.0% on A"
+             range 0.8000 to 0.8100, margin 4.0% (PAIR_NOISE_FLOOR): \
+             head decode time -20.0% on A"
         );
         let wide = PairReport::new(
             None,
