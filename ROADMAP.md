@@ -28,7 +28,13 @@ Outcome metrics (the product):
   machine (ADR-0074). Success is position on the field's frontier, read as
   two neighbours per corpus: the fastest competitor level that compresses
   at least as well, and the best-compressing level that is at least as
-  fast; a win moves a neighbour. Decode holds a ratchet against unexplained
+  fast; a win moves a neighbour. Success ladder, the mission's "best"
+  made countable: (1) M9's bar below; (2) every `xz` level dominated,
+  meaning some mothergod level compresses smaller and encodes and
+  decodes at least as fast, on both finals; (3) every `gzip` level
+  dominated the same way; (4) every `zstd` level; (5) hold all of it as
+  the corpus grows. No level of the field is conceded: the fast end is
+  a rung not yet reached, never out of scope. Decode holds a ratchet against unexplained
   slowdown (`baseline_gate check`, M5). Published: the frontier tables in
   `docs/benchmarks/`, one machine, indicative only, and the neighbours with
   the date they last moved on /status, both #1340's deliverable. The bar
