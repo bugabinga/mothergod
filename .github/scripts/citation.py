@@ -15,7 +15,10 @@ Bare means: 7 to 40 hex characters carrying at least one letter and one
 digit, on word boundaries, outside inline code, fenced blocks and HTML
 comments, not inside a URL or an action pin (`/` or `@` before it), not
 either half of an `a..b` or `a...b` range, and not followed by ` ("` or
-` (“`, the cited form with straight or curly quotes. The pin exception is
+` (“`, the cited form with straight or curly quotes. A hash inside that
+quoted subject is the commit's own text, not a citation: #2121's verdict
+was refused three times for quoting "bench: publish the reports
+regenerated at 0d6925326339 (#1799)" verbatim. The pin exception is
 spelled by backticks: a pin is a literal identifier and rides as code, a
 citation is prose and carries its subject.
 A 64-hex verdict stamp is longer than 40 and never matches; a run id is
@@ -36,15 +39,21 @@ import re
 FENCE = re.compile(r"```.*?```", re.DOTALL)
 INLINE = re.compile(r"`[^`\n]*`")
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-HASH = re.compile(
+# The shape of a bare hash, one copy: HASH and SUBJECT both build on it.
+SHAPE = (
     r"(?<![\w/@])(?<!\.\.)(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}"
-    r"(?!\w)(?!\.\.)(?! \([\"“])"
+    r"(?!\w)(?!\.\.)"
 )
+HASH = re.compile(SHAPE + r"(?! \([\"“])")
+# A cited commit's subject, after a token of HASH's own shape: emptied, not
+# removed, so HASH's lookahead still sees the ` ("` that marks the hash
+# before it as cited.
+SUBJECT = re.compile(r"(" + SHAPE + r") \([\"“][^\n]*?[\"”]\)")
 
 
 def bare_hashes(body: str) -> list[str]:
     """Each bare hash in `body`, in first-occurrence order, no repeats."""
-    prose = COMMENT.sub(" ", INLINE.sub(" ", FENCE.sub(" ", body)))
+    prose = SUBJECT.sub(r'\1 ("")', COMMENT.sub(" ", INLINE.sub(" ", FENCE.sub(" ", body))))
     found: list[str] = []
     for match in HASH.finditer(prose):
         if match.group() not in found:
