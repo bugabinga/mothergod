@@ -23,7 +23,7 @@ use std::fmt;
 /// commit, largest over smallest less one. The widest reading is 3.5% on
 /// an Intel Xeon 6973P-C, 0.3% on an AMD EPYC 9V74 (`research/JOURNAL.md`
 /// S2-A176, S2-A174), rounded up to the next whole percent as S2-A161's
-/// 7.4% became `PAIR_NOISE_FLOOR`'s 8%. It is a lower bound, six builds on
+/// 7.4% became `RATE_NOISE_FLOOR`'s 8%. It is a lower bound, six builds on
 /// one model and three on the other, and a wider reading on any model
 /// raises it; a narrower one lowers it only with a Xeon reading that
 /// agrees (issue #2100).
