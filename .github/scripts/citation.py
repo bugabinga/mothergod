@@ -39,18 +39,21 @@ import re
 FENCE = re.compile(r"```.*?```", re.DOTALL)
 INLINE = re.compile(r"`[^`\n]*`")
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-# A cited commit's subject: emptied, not removed, so HASH's lookahead still
-# sees the ` ("` that marks the hash before it as cited.
-SUBJECT = re.compile(r"(?<=[0-9a-f]{7}) \([\"“][^\n]*?[\"”]\)")
-HASH = re.compile(
+# The shape of a bare hash, one copy: HASH and SUBJECT both build on it.
+SHAPE = (
     r"(?<![\w/@])(?<!\.\.)(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}"
-    r"(?!\w)(?!\.\.)(?! \([\"“])"
+    r"(?!\w)(?!\.\.)"
 )
+HASH = re.compile(SHAPE + r"(?! \([\"“])")
+# A cited commit's subject, after a token of HASH's own shape: emptied, not
+# removed, so HASH's lookahead still sees the ` ("` that marks the hash
+# before it as cited.
+SUBJECT = re.compile(r"(" + SHAPE + r") \([\"“][^\n]*?[\"”]\)")
 
 
 def bare_hashes(body: str) -> list[str]:
     """Each bare hash in `body`, in first-occurrence order, no repeats."""
-    prose = SUBJECT.sub(' ("")', COMMENT.sub(" ", INLINE.sub(" ", FENCE.sub(" ", body))))
+    prose = SUBJECT.sub(r'\1 ("")', COMMENT.sub(" ", INLINE.sub(" ", FENCE.sub(" ", body))))
     found: list[str] = []
     for match in HASH.finditer(prose):
         if match.group() not in found:

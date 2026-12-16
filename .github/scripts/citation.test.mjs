@@ -81,6 +81,9 @@ test("a hash inside a cited commit's quoted subject is not bare, one after it is
   assert.deepEqual(bare("3e32118 (“bench: regenerated at 1eaf152”) moved it."), []);
 });
 
-test("a quoted parenthetical after a non-hash word does not exempt a hash in it", () => {
+test("a quoted parenthetical after a non-hash token does not exempt a hash in it", () => {
   assert.deepEqual(bare("the run (\"at df405fc\") failed"), ["df405fc"]);
+  assert.deepEqual(bare("the page defaced (\"at df405fc\") ok"), ["df405fc"]);
+  assert.deepEqual(bare("run 49681636892 (\"at df405fc\") failed"), ["df405fc"]);
+  assert.deepEqual(bare("issue 1234567 (\"df405fc\") x"), ["df405fc"]);
 });
