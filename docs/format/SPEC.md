@@ -16,7 +16,7 @@ first version a 1.0 build writes, no version is ever retired.
 ```
 offset  size  field
 0       4     magic: 0x4D 0x47 0x44 0x43 ("MGDC")
-4       1     format version (currently 22)
+4       1     format version (currently 23)
 5       1     method byte
 6       ...   payload (method-defined)
 end-4   4     check value: CRC-32 of every byte before it, u32 LE
@@ -48,7 +48,8 @@ alphabet of its own (ADR-0078); 19 added the `Cm` method (ADR-0079); 20
 gave its model order 2 and two word contexts (ADR-0081); 21 gave it record
 and sparse contexts and a calibration stage (ADR-0082); 22 gave it
 indirect, record-position and order-8 contexts and a seen-order mixer
-selector (ADR-0083).
+selector (ADR-0083); 23 coded every `Lz` literal through the class (b) walk
+into a literal stream of its own and dropped the column expert (ADR-0085).
 
 ## Check value (ADR-0068)
 
@@ -121,45 +122,55 @@ payload) applied to
 the frame data, then optimal-parse LZ tokens (`src/lz.rs`), entropy-coded
 by adaptive flag/length/offset/rep-slot tables (`src/model.rs`) and a
 six-expert context-mixing literal model (`src/literal.rs`), over an
-adaptive range coder (`src/coder.rs`).
+adaptive range coder (`src/coder.rs`); the literals are coded apart, by
+a three-expert bit-level model (`src/literal/bit_mix.rs`) over a binary
+range coder (`src/coder/binary.rs`).
 
 ```
 offset  size  field
 0       2     selector: [kind | reach << 6, param]
 2       4     declared length of the filtered bytes, u32 LE
 6       4     token count, u32 LE
-10      8     coded length: the range-coded stream's byte count, u64 LE
-18      ...   range-coded stream, of the FILTERED bytes
+10      8     literal stream length: the literal stream's byte count, u64 LE
+18      8     coded length: the byte count of both streams, u64 LE
+26      ...   token stream (range coder), then literal stream (binary
+              range coder), of the FILTERED bytes
 ```
 
 A decoder MUST reject a payload holding fewer stream bytes than the coded
 length declares as `Truncated`; bytes past it are the next frame's. The
 field is never an allocation size: it is compared with the bytes present,
-as `Stored`'s is, and it is a `u64` for the same reason. A decoder MUST
+as `Stored`'s is, and it is a `u64` for the same reason. The literal stream
+is the last `literal stream length` bytes of the coded bytes, and the token
+stream the bytes before it; a decoder MUST reject a literal stream length
+past the coded length as `Corrupt`, compared with the bytes present and
+never used as a size (ADR-0085). A decoder MUST
 also reject a payload longer than a `Stored` payload of the same output, an
-`Lz` payload of more than `8 + output length` bytes (coded length plus 18,
+`Lz` payload of more than `8 + output length` bytes (coded length plus 26,
 against the output length plus 8), as `Corrupt`, from the header alone: the Stored floor below makes it one no conforming encoder writes
 (ADR-0069).
 
-**Literal sub-stream (ADR-0038, ADR-0046, ADR-0052, ADR-0054, ADR-0055).**
+**Literal stream (ADR-0085).**
 Each literal byte is 8 chained binary decisions over the symbol alphabet
-(`bittree`'s chain-rule decomposition). A frame whose filter selector does
-not name `Candidate::Transpose` codes them through a logit-domain mixer:
-each of the six experts' per-node probability is mapped to the logit
-domain, blended under a weight vector whose per-key rate is a learned
-baseline (a fast EMA of each key's own squared prediction error read
-against a slower EMA of the identical signal), mapped back, and calibrated
-through a stretch-domain SSE table (evenly spaced bins in logit space,
-concentrating resolution near 0/1) keyed on tree position
-(`literal::Literal::encode_logit_sse`/`decode_logit_sse`). A frame whose
-selector names `Candidate::Transpose` codes its literals one step further
-still: a column-keyed seventh expert (`column::column_of`/`bank_of`,
-keyed on the byte's position among the transposed stream's columns) is
-blended into the six-expert mix before a linear-domain SSE-calibrated
-binary-tree coding (`literal::Literal::encode_column`/`decode_column`).
-`flag` and `slot` are coded identically regardless of candidate; a decoder
-dispatches the literal sub-stream on the frame's already-parsed filter
-selector.
+(`bittree`'s chain-rule decomposition), coded into the literal stream
+whatever the filter selector names. The decisions' probabilities come from
+`literal::bit_mix::BitMix`: three experts, each an adaptive probability per
+bit-tree node of its key (the previous byte; the byte two back; the output
+position's phase mod 4 with the previous byte's high nibble), mixed in the
+logit domain by a weight set chosen by node depth and by the previous
+byte's high nibble and whether a copy preceded the byte, then calibrated by
+one 33-bin interpolating APM per node and blended three parts APM to one
+part mix. The model is integer arithmetic in lpaq1's fixed point, with
+`stretch` and `squash` read from tables built from the codec's own series
+(ADR-0024), so an encoder and a decoder run the same walk bit for bit. Each
+decision's probability, a 24-bit integer clamped to `[2^-12, 1 - 2^-12]`,
+splits the range of `coder::binary`: a 32-bit range, one multiply by the
+probability's top 16 bits, bytewise renormalization, a carry-propagating
+low end, the first (always zero) byte not written. A frame that codes no
+literal has a literal stream length of 0 and no literal stream; a literal
+stream shorter than its decode reads as trailing zero bytes, which can only
+decode to wrong bytes the check value has already refused. `flag` and
+`slot` stay in the token stream, coded identically regardless of candidate.
 
 **The `length` symbol (ADR-0057).** A `Token::Match`'s length and a
 `Token::Rep`'s length are coded through two independent adaptive models,

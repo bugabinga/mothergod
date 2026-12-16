@@ -83,7 +83,7 @@ pub(crate) fn floor_declared_len() -> u32 {
 /// value is left stale: the extent is read before it.
 pub(crate) fn forge_floor_extent(frame: &mut [u8], declared_len: u32) {
     let coded_field = crate::HEADER_LEN + crate::codec::EXTENT_PREFIX_LEN - size_of::<u64>();
-    let declared_field = coded_field - 2 * size_of::<u32>();
+    let declared_field = crate::HEADER_LEN + crate::codec::SELECTOR_LEN;
     let coded_len = u64::from(declared_len) + (crate::STORED_LEN_BYTES as u64)
         - crate::codec::EXTENT_PREFIX_LEN as u64;
     frame[declared_field..declared_field + size_of::<u32>()]
@@ -92,20 +92,34 @@ pub(crate) fn forge_floor_extent(frame: &mut [u8], declared_len: u32) {
 }
 
 /// A `Method::Lz` payload from its parts: the filter `selector`, the
-/// declared output length and token count, then `stream`, with the coded
-/// length computed from it. Tests that hand-build a payload each needed
-/// this layout and had each re-spelled its fields.
+/// declared output length and token count, then `stream` as the token
+/// stream and no literal stream, with the coded length computed from it.
+/// Tests that hand-build a payload each needed this layout and had each
+/// re-spelled its fields.
 pub(crate) fn lz_payload(
     selector: [u8; 2],
     declared_len: u32,
     token_count: u32,
     stream: &[u8],
 ) -> Vec<u8> {
+    lz_payload_with_literals(selector, declared_len, token_count, stream, &[])
+}
+
+/// [`lz_payload`] with a `literals` stream after the token `stream`.
+pub(crate) fn lz_payload_with_literals(
+    selector: [u8; 2],
+    declared_len: u32,
+    token_count: u32,
+    stream: &[u8],
+    literals: &[u8],
+) -> Vec<u8> {
     let mut payload = selector.to_vec();
     payload.extend_from_slice(&declared_len.to_le_bytes());
     payload.extend_from_slice(&token_count.to_le_bytes());
-    payload.extend_from_slice(&(stream.len() as u64).to_le_bytes());
+    payload.extend_from_slice(&(literals.len() as u64).to_le_bytes());
+    payload.extend_from_slice(&((stream.len() + literals.len()) as u64).to_le_bytes());
     payload.extend_from_slice(stream);
+    payload.extend_from_slice(literals);
     payload
 }
 
@@ -189,11 +203,15 @@ pub(crate) fn tabular_columns_data(columns: usize, rows: usize, seed: u32) -> Ve
     data
 }
 
-/// One 45-byte sentence repeated 50 times: input on which the trial encode
-/// prefers `Candidate::Delta(45)` to every other filter, the one class here
-/// `Candidate::ReverseDelta` does not take (`JOURNAL` S2-A120).
+/// One 43-byte sentence repeated 50 times: input on which the trial encode
+/// prefers `Candidate::Delta(43)` to every other filter, the one class here
+/// `Candidate::ReverseDelta` does not take (`JOURNAL` S2-A120). The sentence
+/// is a pick, not a property: `Delta` and `ReverseDelta` code a repeated
+/// sentence within a few bytes of each other, and the literal coder decides
+/// which is smaller (`research/JOURNAL.md` S2-A177 moved it from "the quick
+/// brown fox jumps over the lazy dog. ").
 pub(crate) fn repeated_sentence() -> Vec<u8> {
-    b"the quick brown fox jumps over the lazy dog. ".repeat(50)
+    b"a quick brown fox jumps over the lazy dog. ".repeat(50)
 }
 
 /// A stream of a `Stored` frame, an `Lz` frame and a `Stored` frame, with

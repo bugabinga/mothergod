@@ -710,20 +710,6 @@ pub mod select {
             }
         }
 
-        /// The column count of [`Self::Transpose`], the one candidate whose
-        /// literals are coded by a column-keyed expert.
-        pub(crate) fn columns(self) -> Option<NonZeroUsize> {
-            match self {
-                Self::Transpose(columns) => Some(columns),
-                Self::Identity
-                | Self::Delta(_)
-                | Self::Bcj
-                | Self::Base64
-                | Self::Reverse
-                | Self::ReverseDelta(_) => None,
-            }
-        }
-
         /// The candidates whose undo runs one filtered byte at a time, and
         /// so decode without the whole buffer resident; `None` for the rest.
         /// The one statement of which candidates stream: a new variant

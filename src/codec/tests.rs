@@ -2,7 +2,8 @@ use std::sync::LazyLock;
 
 use super::*;
 use crate::test_support::{
-    as_codec_error, bcj_call_dense_data, columnar_drift_data, lz_payload, tabular_columns_data,
+    as_codec_error, bcj_call_dense_data, columnar_drift_data, lz_payload, lz_payload_with_literals,
+    tabular_columns_data,
 };
 
 /// [`super::encode`] with its trials in sequence: the search the payload is
@@ -180,7 +181,7 @@ fn decode_to_writer_delta_path_covers_match_copies_too() {
     let filtered: Vec<u8> = [1u8, 2, 3, 4].iter().copied().cycle().take(200).collect();
     let raw = filters::delta::decode(&filtered, stride);
     let mut frame = Candidate::Delta(stride).to_header_bytes().to_vec();
-    frame.extend(encode_tokens(&filtered, None, Reach::Standard));
+    frame.extend(encode_tokens(&filtered, Reach::Standard));
 
     assert_decode_matches(&frame, &raw, "Delta path with match/rep copies");
 }
@@ -250,7 +251,7 @@ fn length_streams_through_both_split_models_roundtrip() {
     let data = vec![0u8; 4 + 30 * 50 + 30 * 5];
 
     let mut frame = Candidate::Identity.to_header_bytes().to_vec();
-    frame.extend(encode_tokens_with(&data, None, Reach::Standard, &tokens));
+    frame.extend(encode_tokens_with(&data, Reach::Standard, &tokens));
 
     assert_decode_matches(&frame, &data, "match and rep lengths, split models");
 }
@@ -270,7 +271,7 @@ fn length_match_and_rep_models_adapt_independently() {
     for _ in 0..50 {
         EncodeSink {
             ac: &mut ac,
-            column: None,
+            literals: &mut BinaryEncoder::new(),
         }
         .length(&mut models, CopyKind::Match, 10);
     }
@@ -323,7 +324,7 @@ fn offsets_through_length_keyed_models_roundtrip() {
     let data = vec![0u8; 4 + 30 * short_len as usize + 30 * long_len as usize];
 
     let mut frame = Candidate::Identity.to_header_bytes().to_vec();
-    frame.extend(encode_tokens_with(&data, None, Reach::Standard, &tokens));
+    frame.extend(encode_tokens_with(&data, Reach::Standard, &tokens));
 
     assert_decode_matches(&frame, &data, "offsets keyed on match length");
 }
@@ -346,7 +347,7 @@ fn offset_models_adapt_independently_by_length_state() {
     for _ in 0..50 {
         EncodeSink {
             ac: &mut ac,
-            column: None,
+            literals: &mut BinaryEncoder::new(),
         }
         .offset(&mut models, short_len, 10);
     }
@@ -384,7 +385,7 @@ fn decode_to_writer_bcj_path_covers_match_copies_too() {
     let filtered: Vec<u8> = unit.iter().copied().cycle().take(200).collect();
     let raw = filters::bcj::decode(&filtered);
     let mut frame = Candidate::Bcj.to_header_bytes().to_vec();
-    frame.extend(encode_tokens(&filtered, None, Reach::Standard));
+    frame.extend(encode_tokens(&filtered, Reach::Standard));
 
     assert_decode_matches(&frame, &raw, "Bcj path with match/rep copies");
 }
@@ -407,7 +408,7 @@ fn decode_to_writer_bcj_path_flushes_a_trailing_opcode_on_finish() {
     filtered.extend_from_slice(&[0xE8, 0x01, 0x02, 0x03]);
     let raw = filters::bcj::decode(&filtered);
     let mut frame = Candidate::Bcj.to_header_bytes().to_vec();
-    frame.extend(encode_tokens(&filtered, None, Reach::Standard));
+    frame.extend(encode_tokens(&filtered, Reach::Standard));
 
     assert_decode_matches(
         &frame,
@@ -503,7 +504,7 @@ fn single_match_payload(distance: u32) -> Vec<u8> {
     models.flag[0].encode(&mut ac, FlagKind::Match.index());
     let mut sink = EncodeSink {
         ac: &mut ac,
-        column: None,
+        literals: &mut BinaryEncoder::new(),
     };
     sink.length(&mut models, CopyKind::Match, 4);
     sink.offset(&mut models, 4, distance);
@@ -552,13 +553,16 @@ const OVERRUN_DECLARED_LEN: u32 = 8;
 fn overrun_payload() -> Vec<u8> {
     let data: Vec<u8> = (0..OVERRUN_TOKENS).collect();
     let tokens: Vec<Token> = data.iter().map(|&byte| Token::Literal(byte)).collect();
-    let coded = encode_tokens_with(&data, None, Reach::Standard, &tokens);
-    let (header, stream) = split_token_header(&coded).expect("the encoder wrote a header");
-    lz_payload(
+    let coded = encode_tokens_with(&data, Reach::Standard, &tokens);
+    let (header, streams) = split_token_header(&coded).expect("the encoder wrote a header");
+    let literal_len = usize::try_from(header.literal_len).expect("a few bytes");
+    let (tokens, literals) = streams.split_at(streams.len() - literal_len);
+    lz_payload_with_literals(
         Candidate::Identity.to_header_bytes(),
         OVERRUN_DECLARED_LEN,
         header.token_count,
-        stream,
+        tokens,
+        literals,
     )
 }
 
@@ -571,9 +575,9 @@ fn overrun_payload() -> Vec<u8> {
 fn decode_overrun<S: DecodeSink<Err = Error>>(sink: &mut S) -> Result<(), Error> {
     let payload = overrun_payload();
     let (_, _, filtered) = split_selector(&payload).expect("the selector is valid");
-    let (declared_len, token_count, ac_bytes) =
+    let coded =
         read_header(filtered, MAX_DECODED_LEN, Candidate::Identity).expect("the header is valid");
-    decode_tokens(token_count, declared_len, Reach::Standard, ac_bytes, sink)
+    decode_tokens(&coded, Reach::Standard, sink)
 }
 
 #[test]
@@ -581,7 +585,6 @@ fn a_whole_buffer_decode_stops_producing_at_the_declared_len() {
     let mut output = Vec::new();
     let mut sink = VecSink {
         output: &mut output,
-        column: None,
     };
 
     assert_eq!(decode_overrun(&mut sink), Err(Error::Corrupt));
@@ -598,7 +601,6 @@ fn a_counted_decode_stops_producing_and_counting_at_the_declared_len() {
     let mut sink = Counted {
         inner: VecSink {
             output: &mut output,
-            column: None,
         },
         classes: &mut classes,
     };
@@ -698,7 +700,7 @@ fn far_match_frame(distance: usize, reach: Reach) -> (Vec<u8>, Vec<u8>) {
     });
     let data = lz::replay(&tokens);
     let mut frame = selector(Candidate::Identity, reach).to_vec();
-    frame.extend(encode_tokens_with(&data, None, reach, &tokens));
+    frame.extend(encode_tokens_with(&data, reach, &tokens));
     (frame, data)
 }
 
@@ -1162,7 +1164,7 @@ fn length_residual_trees_roundtrip_through_a_frame() {
     let data = vec![0u8; 4 + 30 * 50];
 
     let mut frame = Candidate::Identity.to_header_bytes().to_vec();
-    frame.extend(encode_tokens_with(&data, None, Reach::Standard, &tokens));
+    frame.extend(encode_tokens_with(&data, Reach::Standard, &tokens));
 
     assert_decode_matches(&frame, &data, "residual bits through trees");
 }
@@ -1177,7 +1179,7 @@ fn length_residual_trees_adapt_independently_by_kind() {
     for _ in 0..50 {
         EncodeSink {
             ac: &mut ac,
-            column: None,
+            literals: &mut BinaryEncoder::new(),
         }
         .length(&mut models, CopyKind::Match, 50);
     }
@@ -1348,15 +1350,104 @@ fn a_hostile_coded_length_is_truncated_not_allocated() {
     assert_eq!(decode(&payload, MAX_DECODED_LEN), Err(Error::Truncated));
 }
 
+#[test]
+fn a_literal_length_past_the_coded_bytes_is_corrupt_not_a_size() {
+    // The literal stream is the tail of the coded bytes, so a length past
+    // them names bytes no frame holds: compared with the bytes present,
+    // never allocated or sliced from (hard rule 2).
+    let payload = encode(
+        b"the quick brown fox jumps over the lazy dog. "
+            .repeat(40)
+            .as_slice(),
+    );
+    let field = SELECTOR_LEN + TOKEN_HEADER_LEN - 2 * size_of::<u64>();
+    let coded_len = payload.len() - EXTENT_PREFIX_LEN;
+    for literal_len in [coded_len as u64 + 1, u64::MAX] {
+        let mut forged = payload.clone();
+        forged[field..field + size_of::<u64>()].copy_from_slice(&literal_len.to_le_bytes());
+        assert_eq!(decode(&forged, MAX_DECODED_LEN), Err(Error::Corrupt));
+    }
+}
+
+#[test]
+fn the_literal_stream_is_the_tail_of_the_coded_bytes() {
+    // 32 literals and no copy: every byte codes through the literal walk,
+    // so the literal stream is most of the frame, and the token stream
+    // (32 flags) is the rest.
+    let data: Vec<u8> = (0..OVERRUN_TOKENS).collect();
+    let tokens: Vec<Token> = data.iter().map(|&byte| Token::Literal(byte)).collect();
+    let coded = encode_tokens_with(&data, Reach::Standard, &tokens);
+    let (header, streams) = split_token_header(&coded).expect("the encoder wrote a header");
+    assert_eq!(header.coded_len, streams.len() as u64);
+    let literal_len = usize::try_from(header.literal_len).expect("a few bytes");
+    assert!(
+        0 < literal_len && literal_len < streams.len(),
+        "{literal_len}"
+    );
+    let (token_stream, literal_stream) = streams.split_at(streams.len() - literal_len);
+
+    // Both streams are read: cut from the token stream's end the frame
+    // still names the same lengths, so it is Truncated, not a shorter decode.
+    assert!(!token_stream.is_empty() && !literal_stream.is_empty());
+    let mut frame = Candidate::Identity.to_header_bytes().to_vec();
+    frame.extend_from_slice(&coded);
+    assert_decode_matches(&frame, &data, "literals through the tail stream");
+    frame.pop();
+    assert_eq!(decode(&frame, MAX_DECODED_LEN), Err(Error::Truncated));
+}
+
+#[test]
+fn a_frame_that_codes_no_literal_writes_no_literal_stream() {
+    // The binary coder's flush is four bytes: a frame with nothing to
+    // put in it leaves it out.
+    let coded = encode_tokens_with(&[], Reach::Standard, &[]);
+    let (header, streams) = split_token_header(&coded).expect("the encoder wrote a header");
+    assert_eq!(header.literal_len, 0);
+    assert_eq!(header.coded_len, streams.len() as u64);
+}
+
+#[test]
+fn literal_rich_data_round_trips_under_every_filter() {
+    // Hard rule 1's target class for the literal walk: bytes the parse
+    // codes as literals, through each filter a selector can name, so the
+    // walk meets the context every filter's output gives it.
+    let mut state = 0x2545_F491u32;
+    let noise: Vec<u8> = (0..3000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state >> 24) as u8
+        })
+        .collect();
+    let text = crate::test_support::record_text(60);
+    let wrapped = filters::base64_unwrap::decode(&text);
+    let stride = crate::test_support::nz(4);
+    let cases = [
+        (Candidate::Identity, noise.clone()),
+        (Candidate::Delta(stride), noise.clone()),
+        (Candidate::Bcj, noise.clone()),
+        (
+            Candidate::Transpose(crate::test_support::nz(8)),
+            noise.clone(),
+        ),
+        (Candidate::Base64, wrapped),
+        (Candidate::Reverse, noise.clone()),
+        (Candidate::ReverseDelta(stride), noise),
+    ];
+    for (candidate, data) in cases {
+        let forced = forced_payload(candidate, &data);
+        assert_decode_matches(&forced, &data, &format!("{candidate:?}"));
+    }
+}
+
 /// The `Method::Lz` payload of `data` filtered through `candidate`
 /// whatever [`filters::select::pick`] would choose, so a decode path is
 /// reached by a data class the picker might decline.
 fn forced_payload(candidate: Candidate, data: &[u8]) -> Vec<u8> {
-    let columns = None;
     let mut payload = candidate.to_header_bytes().to_vec();
     payload.extend(encode_tokens(
         &apply_filter(candidate, data),
-        columns,
         Reach::Standard,
     ));
     payload
@@ -1371,7 +1462,7 @@ fn base64_text_picks_the_base64_filter_and_beats_identity() {
         Some(Candidate::Base64)
     );
     assert!(
-        encoded.len() < SELECTOR_LEN + encode_tokens(&wrapped, None, Reach::Standard).len(),
+        encoded.len() < SELECTOR_LEN + encode_tokens(&wrapped, Reach::Standard).len(),
         "unwrapping must beat coding the base64 text as it stands"
     );
     assert_decode_matches(&encoded, &wrapped, "picked Base64");
@@ -1466,7 +1557,7 @@ fn le_rows_pick_the_reverse_filter_and_beat_identity() {
         Some(Candidate::Reverse)
     );
     assert!(
-        encoded.len() < SELECTOR_LEN + encode_tokens(&rows, None, Reach::Standard).len(),
+        encoded.len() < SELECTOR_LEN + encode_tokens(&rows, Reach::Standard).len(),
         "reversing must beat coding the rows as they stand"
     );
     assert_decode_matches(&encoded, &rows, "picked Reverse");
@@ -1509,7 +1600,7 @@ fn le_rows_pick_reverse_delta_and_beat_every_single_filter() {
         "picked {picked:?}"
     );
     assert!(
-        encoded.len() < SELECTOR_LEN + encode_tokens(&rows, None, Reach::Standard).len(),
+        encoded.len() < SELECTOR_LEN + encode_tokens(&rows, Reach::Standard).len(),
         "reversing then differencing must beat coding the rows as they stand"
     );
     assert_decode_matches(&encoded, &rows, "picked ReverseDelta");
@@ -1666,11 +1757,13 @@ fn byte_classes_count_every_token_the_header_declares() {
     // independently of the decode that produced it.
     let payload = &frame[crate::HEADER_LEN..frame.len() - crate::CHECK_LEN];
     let (candidate, _, rest) = split_selector(payload).expect("a selector");
-    let (declared_len, token_count, _) =
-        read_header(rest, MAX_DECODED_LEN, candidate).expect("a header");
-    assert_eq!(classes.literals + classes.copies, u64::from(token_count));
-    assert_eq!(classes.literals + classes.copied, declared_len as u64);
-    assert_eq!(declared_len, data.len());
+    let coded = read_header(rest, MAX_DECODED_LEN, candidate).expect("a header");
+    assert_eq!(
+        classes.literals + classes.copies,
+        u64::from(coded.token_count)
+    );
+    assert_eq!(classes.literals + classes.copied, coded.declared_len as u64);
+    assert_eq!(coded.declared_len, data.len());
     assert!(classes.literals > 0 && classes.copies > 0, "{classes:?}");
     assert_eq!(classes.untokened, 0);
 }

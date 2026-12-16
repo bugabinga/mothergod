@@ -42,7 +42,8 @@ pub enum Stage {
     /// The bit-tree walk: squash, gradients, and the loop around the SSE
     /// call.
     Walk,
-    /// The range decoder's literal bit.
+    /// The literal bit of either range decoder: the dividing one
+    /// (`-4`'s path) and the binary one (`-3`'s literals since version 23).
     BitDecode,
     /// The literal model's remaining work: `exp`, `pow2`, bank update.
     LiteralRest,
@@ -175,6 +176,10 @@ pub const RULES: &[(&[&str], Stage)] = &[
     (&["upper_half_masses"], Stage::UpperMasses),
     (&["walk_nodes"], Stage::Walk),
     (&["walk_logit_sse"], Stage::Walk),
+    // The default level's literal path since version 23 (ADR-0085): the
+    // class (b) walk and the division-free coder it reads its bits from.
+    (&["BitMix", "walk"], Stage::Walk),
+    (&["BinaryDecoder", "decode"], Stage::BitDecode),
     (&["decode_bit"], Stage::BitDecode),
     (&["exp"], Stage::LiteralRest),
     (&["pow2"], Stage::LiteralRest),
@@ -957,6 +962,23 @@ mod tests {
             .add("   1001001 \n\t    5a2aff29cf30 crc32\n")
             .expect_err("neither inlined nor an object");
         assert!(err.starts_with("perf script line 2: "), "{err}");
+    }
+
+    #[test]
+    fn the_wired_literal_path_has_a_stage_for_its_walk_and_its_coder() {
+        // Version 23's `-3` literals (ADR-0085): without these rules the
+        // class (b) walk and the binary coder's bit fall to `rest` and the
+        // table cannot name where the default level's literal time goes.
+        assert_eq!(
+            rule_stage("<mothergod::literal::bit_mix::BitMix>::walk"),
+            Some(Stage::Walk)
+        );
+        assert_eq!(
+            rule_stage("<mothergod::coder::binary::BinaryDecoder>::decode"),
+            Some(Stage::BitDecode)
+        );
+        // The dividing coder's `decode` is not the binary coder's.
+        assert_eq!(rule_stage("<mothergod::coder::Decoder>::decode"), None);
     }
 
     #[test]

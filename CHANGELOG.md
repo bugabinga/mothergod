@@ -194,12 +194,12 @@ release.
   LZ with in-DP repeat offsets and a six-expert context-mixing adaptive
   range coder, blended in the logit domain and SSE-calibrated. Zero
   runtime dependencies.
-- Bitstream format at `FORMAT_VERSION` 22, specified in
+- Bitstream format at `FORMAT_VERSION` 23, specified in
   [`docs/format/SPEC.md`](docs/format/SPEC.md). Until 1.0 a version a
   release has written is retired only after a later release that still
   reads it and writes its successor, named here, so you can re-compress
   first; from 1.0 on, no version is ever retired (ADR-0050).
-- Format versions below 22 no longer decode: no release ever wrote them, and
+- Format versions below 23 no longer decode: no release ever wrote them, and
   before the first release each version bump retires its predecessor
   (ADR-0063). Frames from a source build older than this one must be
   re-compressed.
@@ -237,6 +237,17 @@ release.
 
 ### Changed
 
+- cli, library: decompressing `-3` output takes 3.3x to 5.4x less time on the
+  files read (an 890 KB executable 0.381 to 0.071 s, an 808 KB text file 0.171
+  to 0.047 s), because every literal now decodes through a three-expert
+  integer model and a division-free coder, and ratio falls 0.022 bits/byte on
+  average over `bench/`'s 11 synthetic training cases and 0.125 on the two
+  held-out ones. Source and prose grow 0.3% to 0.75% and a 1 KB file 3.5%,
+  and `x86_dense_code` grows 0.007 bits/byte, because that model has no
+  order-0 or word expert; the finals read both corpora next. `-1` to `-3`
+  write the new frames, `-4` frames that carry `Cm` change only their version
+  byte and check value. A file an earlier build wrote no longer decodes and
+  must be re-compressed. `FORMAT_VERSION` 22 to 23, ADR-0085 (#2134).
 - perf: decompressing data that repeats itself takes less time, about 10%
   on Silesia's `xml`, and none on mostly-literal text such as `dickens`;
   every level writes the bytes it wrote (#2029).

@@ -1,4 +1,4 @@
-//! Charter #1922's binary range coder, unwired: LZMA's shape, a 32-bit
+//! Charter #1922's binary range coder: LZMA's shape, a 32-bit
 //! range split by one multiply and renormalized a byte at a time
 //! (`research/JOURNAL.md` S2-A173).
 //!
@@ -13,9 +13,9 @@
 //! no bit converts a float on the decode's serial chain: the model's
 //! probability to the threshold is one shift and a clamp.
 //!
-//! No frame this build writes codes through it; `mothergod_bench`'s
-//! class (b) rate driver decodes [`crate::literal::bit_mix::BitMix`]'s
-//! walk through it.
+//! A `Method::Lz` frame's literal stream is coded through it since version
+//! 23 (ADR-0085); `mothergod_bench`'s class (b) rate driver decodes
+//! [`crate::literal::bit_mix::BitMix`]'s walk through it too.
 
 /// The fixed point of the probability [`BinaryEncoder::encode`] and
 /// [`BinaryDecoder::decode`] take: `1 << PROBABILITY_BITS` is

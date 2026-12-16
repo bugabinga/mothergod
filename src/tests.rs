@@ -994,7 +994,7 @@ fn decodes_incrementally_reads_a_wide_reach_selector_as_decompress_does() {
     // #1554: `codec::encode` writes a reach code in the top two bits of the
     // selector's kind byte when a wider trial wins, 1 wide and 2 far; the
     // code is reach, not filter, so the answer is the candidate's alone.
-    let data = b"the quick brown fox jumps over the lazy dog. ".repeat(50);
+    let data = test_support::repeated_sentence();
     let narrow = compress(&data);
     assert_eq!(narrow[METHOD_OFFSET], Method::Lz as u8);
     assert_eq!(decodes_incrementally(&narrow), Ok(true));
@@ -1214,8 +1214,11 @@ fn extreme_writes_cm_frames_where_smaller_and_every_writer_agrees_on_the_stream(
 #[test]
 fn extreme_keeps_the_lz_frame_where_the_path_is_not_smaller() {
     // A run is a handful of LZ bytes at any length; the path codes every
-    // byte, so `Lz` wins and `Extreme` writes `Best`'s frame.
-    let input = vec![b'a'; 20_000];
+    // byte, so past a run's length `Lz` is no larger and `Extreme` writes
+    // `Best`'s frame. A short run is the path's: `Lz` carries a header
+    // field and a coder flush the path's frame does not (20,000 bytes: 45
+    // against 36).
+    let input = vec![b'a'; 100_000];
     let frame = compress_level(&input, Level::Extreme);
     assert_eq!(frame_methods(&frame), [Method::Lz]);
     assert_eq!(frame, compress_level(&input, Level::Best));
