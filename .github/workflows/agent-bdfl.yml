@@ -416,12 +416,12 @@ jobs:
                say what breaks if it becomes a mechanism.
             5. Agent-system queue: issues labeled agent-system are yours
                (CLAUDE.md, realm labels). When the steps above found
-               nothing needing direction, do not stop at a no-op:
-               `.github/scripts/agent-queue`, ship its top item, one per
-               run. Route the unrouted issues it prints before anything
-               else; it ranks on labels, so an item in the wrong tier is
-               a triage call made on the issue, not by picking around
-               the order.
+               nothing needing direction, run `.github/scripts/agent-queue`
+               and ship its top item, one per run; while M9 is open, only
+               a bug or ready-to-ship item, because the budget goes to
+               0.1's speed bar (operator, 2026-12-16). Route the unrouted
+               issues it prints first; an item in the wrong tier is
+               retriaged on the issue, never picked around.
             If the delta core found nothing and the queue is empty, the
             status line is the whole run.
 
@@ -443,8 +443,6 @@ jobs:
                work with this change?
             5. Direction: if the evidence says the architecture or plan
                is wrong, change it, with an ADR.
-            6. Product surface: where a reader would stumble, a herald
-               charter issue, not your own edit (ADR-0040).
 
             Shipping: every change to main is a PR, trivia included (the
             ruleset refuses direct pushes, #583). Non-code changes

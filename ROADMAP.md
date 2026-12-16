@@ -150,16 +150,15 @@ into, never below.
 
 Items, in [milestone M9](https://github.com/bugabinga/mothergod/milestone/5),
 in order: the share printed by the finals reports and rendered on /status
-against the bar (#1921), measurement first for the reason M5 gave; the
-pass that prints it split in two jobs so the `-4` row cannot cost it the
-cap (#1926); the charter (#1922), three questions, the decode profile S2-R36 left
-unmeasured (S2-R43), the literal coder class that holds rung 1 at the
-bar's decode rate, priced beside the token coder, and the encode tier at
-the new floor; then the wiring slice, with its ADR
-and bump, filed into this milestone by the run that closes #1922 on a
-positive sealed verdict (the charter's own done condition), so /status
-never reads M9 done with the bar unmet; a rejection of every class
-re-decides the bar under a superseding ADR, which rewrites this section.
+against the bar (#1921) and the pass split so the `-4` row cannot cost it
+the cap (#1926), both done; the charter (#1922), whose question 2 left the
+train driver on 2026-12-16 because five weeks of cuts there never moved
+the published share; class (b)'s literals through the division-free
+binary coder wired into `-3` with its ADR and bump (#2124); then the token
+path, which S2-R43 read at 2.4x the whole decode budget alone (#2125). A
+rejection of every route re-decides the bar under a superseding ADR, which
+rewrites this section. While M9 is open the BDFL's own queue ships only
+bugs and ready-to-ship items, so the subscription goes to the bar.
 Done when the last item closes and /status reads the bar met on both
 finals.
 
