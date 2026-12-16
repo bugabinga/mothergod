@@ -219,8 +219,9 @@ btultra2-class parse (S1-P2), PPM escape (S1-P3), per-expert rate gating
 
 Live thread: `-4`'s speed (S1-P9, charter #2131). The context-mixing
 path over every byte (charter #1763, ADR-0079, read on the finals in
-S2-A144) is the one mothergod level no gzip, zstd or xz level beats on
-size, and its encode and decode rates both sit far under xz -9e's, so
+S2-A144) is, on Silesia, the one mothergod level no gzip, zstd or xz level
+beats on size (on Canterbury the default level stands unbeaten too), and
+its encode and decode rates both sit far under xz -9e's, so
 that lead reaches no user (`docs/benchmarks/`, the `-4` sections). The
 bar is #2131's. The default level's speed is M9's; this program's ratio
 lead rides the CM path. Second: S1-P4's remainder, large windows. The

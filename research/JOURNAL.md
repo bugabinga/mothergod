@@ -11624,8 +11624,9 @@ record.
   stack; `-1`, `-2`, `-4` decode; Silesia, whose tables sit past the
   cache the train cases' do. `research/progress.jsonl` it386, it387.
 - S1-P9 | LEAD | Speed of `-4`, the context-mixing path over every byte
-  (charter #1763, ADR-0079, S2-A142, S2-A144): the one level no gzip, zstd
-  or xz level beats on size, at a rate no user waits for. Charter and bar
+  (charter #1763, ADR-0079, S2-A142, S2-A144): on Silesia the one level no
+  gzip, zstd or xz level beats on size (on Canterbury the default level
+  stands unbeaten too), at a rate no user waits for. Charter and bar
   are issue #2131: at least 1 MB/s encode and decode on both finals, with
   each aggregate at least 10% under xz -9e's. | Evidence, the `-4`
   frontier sections of `docs/benchmarks/silesia.md` and `canterbury.md`
