@@ -217,21 +217,17 @@ its own id, pending a genuinely new mechanism and not a variant:
 btultra2-class parse (S1-P2), PPM escape (S1-P3), per-expert rate gating
 (S2-R33), the previous-token flag state (S2-R34).
 
-Live thread: the model, not the parse, under ADR-0077, with large windows
-(S1-P4) second. The hybrid's Silesia aggregate is 1.976 b/B since the
-16 MiB reach (S2-A137, #1790), under zstd -19's 1.997 for the first time
-and the Scorecard's rung 1 on both corpora since 2026-10-29, with every
-xz level from -4 up still smaller and faster both ways
-(`docs/benchmarks/silesia.md`); S2-R37 put the floor in the model, 86%
-of the cheapest encoder tier's time. A context-mixing
-path over every byte, a match model as an expert and no LZ tokens, was
-charter #1763, wired at `-4` (ADR-0079, S2-A142), read on the
-finals (S2-A144) and the default kept at the hybrid (ADR-0080), worked ahead of S1-P4's
-remainder (S2-A137's far reach, a whole 16 MiB block, flipped `reymont`
-and narrowed the six Silesia losses to zstd -19 that remain). The filter bank thread (selector kinds 4 to 6, `FORMAT_VERSION`
-14 to 16, it193 to it195) ended with the per-field byte-order rejection
-(it196). Target: beat zstd -19 per-file on all of Silesia/Canterbury
-with real bitstreams; then xz -9e.
+Live thread: `-4`'s speed (S1-P9, charter #2131). The context-mixing
+path over every byte (charter #1763, ADR-0079, read on the finals in
+S2-A144) is, on Silesia, the one mothergod level no gzip, zstd or xz level
+beats on size (on Canterbury the default level stands unbeaten too), and
+its encode and decode rates both sit far under xz -9e's, so
+that lead reaches no user (`docs/benchmarks/`, the `-4` sections). The
+bar is #2131's. The default level's speed is M9's; this program's ratio
+lead rides the CM path. Second: S1-P4's remainder, large windows. The
+filter bank thread ended with the per-field byte-order rejection (it196).
+Target: `-4` at #2131's bar on both finals; then the default level below
+xz -9e too.
 
 ## M0: Scaffolding ✅
 

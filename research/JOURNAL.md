@@ -11623,3 +11623,29 @@ record.
   and the EPYC 7763; S2-A166's `xor` driver on this model; a moved
   stack; `-1`, `-2`, `-4` decode; Silesia, whose tables sit past the
   cache the train cases' do. `research/progress.jsonl` it386, it387.
+- S1-P9 | LEAD | Speed of `-4`, the context-mixing path over every byte
+  (charter #1763, ADR-0079, S2-A142, S2-A144): on Silesia the one level no
+  gzip, zstd or xz level beats on size (on Canterbury the default level
+  stands unbeaten too), at a rate no user waits for. Charter and bar
+  are issue #2131: at least 1 MB/s encode and decode on both finals, with
+  each aggregate at least 10% under xz -9e's. | Evidence, the `-4`
+  frontier sections of `docs/benchmarks/silesia.md` and `canterbury.md`
+  as of 2026-12-16, AMD EPYC 7763 CI runner, one pass: Silesia 1.521331
+  b/B against xz -9e's 1.829058 (-16.8%), encode 0.023 against 1.865 MB/s
+  (81x slower), decode 0.071 against 66.867 MB/s (about 940x slower);
+  Canterbury 1.047952 against 1.403395 b/B (-25.3%). Both reports print
+  `fastest level at least as good as mothergod -4: none`. Silesia at 0.023
+  MB/s encodes in about 2.5 hours. A context-mixing decoder runs at its
+  encoder's rate, so decode, not encode, is where the bar is hard; that is
+  an argument, not a measurement. Candidates, priced in #2131 and none
+  run: a prefix trial of the real model to pick the filter (S1-A1
+  falsified histogram and order-1 proxies, not this); block-split streams
+  decoded in parallel (S1-A6 read about 2.3% on the hybrid at 2 MB blocks,
+  the tax at 16 MiB and up unmeasured); an integer mixer and calibration
+  under ADR-0024's determinism (S1-A5 bought 1.5x to 4x on the hybrid);
+  bits saved per nanosecond per input, dropping the tail of the 22; a BWT
+  front end with a CM back end, which the journal has no entry for. | Each
+  candidate tried gets its own entry with its finals reading; this bullet
+  keeps one pointer sentence per slice. Ranked behind M9's #2124 and
+  #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
+  decode cost of any candidate.
