@@ -11623,6 +11623,65 @@ record.
   and the EPYC 7763; S2-A166's `xor` driver on this model; a moved
   stack; `-1`, `-2`, `-4` decode; Silesia, whose tables sit past the
   cache the train cases' do. `research/progress.jsonl` it386, it387.
+- S2-A177 | ACCEPTED | Charter #1922 question 2, class (b) wired into the
+  default level's frames (issue #2124, `FORMAT_VERSION` 23, ADR-0085).
+  Hypothesis: `Method::Lz` literals coded through `BitMix` into a stream of
+  their own, read by `BinaryDecoder`, leave rung 1's room on train and
+  sealed untouched, as S2-A159 priced the walk with ideal cost, and take
+  the literal path's decode time from the six-expert mix to the walk's
+  integer rate. | Mechanism: the payload header gains the literal stream's
+  byte length; the coded bytes are the token stream, which codes as before
+  through the dividing `Decoder`, then the literal stream, which the
+  encoder codes through `BinaryEncoder` from `BitMix::walk`'s integer
+  probabilities and leaves out when the frame codes no literal (the flush
+  alone is four bytes). The decoder reads both in token order, so the
+  literal walk meets the same `Context` it did. Every filter selector codes
+  literals the same way: the column-keyed seventh expert of a transposed
+  frame has no wire path left, and `Literal`'s two `Lz` paths
+  (`encode_logit_sse`, `encode_column` and their decoders) are unused by any
+  frame. Tokens are unchanged (ADR-0080). | Measured, main at `c4becf7`
+  (version 22) against this build (version 23), release, AMD EPYC 9V45,
+  `baseline_gate delta` over `bench/`'s 11 train cases at `CASE_LEN` 50,000
+  and the 2 sealed cases, read once: train mean **-0.022473** b/B,
+  `interleaved_audio16` -0.206720, `entropy_ladder_h6` -0.024320,
+  `sqlite_like_records` -0.011040, `entropy_ladder_h4` -0.010560;
+  `x86_dense_code` **+0.007360**, `json_records` +0.002080,
+  `base64_wrapped` +0.000640, `entropy_ladder_h1` +0.000480; sealed mean
+  **-0.125120**, `access_log` -0.001280, `gradient_image` -0.248960. The
+  Stored floor and every case under `TOLERANCE_BITS` 0.02. Whole `-3`
+  decode in the speed gate's unit, the gate cases on the same runner:
+  95.92 to **14.55** calibration steps a byte. Real files, `-3`, the
+  repository's working tree at `c4becf7`, sizes main to this build:
+  `LICENSE` 630 to 652 (+3.49%), `README.md` +0.68%, `ROADMAP.md` +0.33%,
+  `Cargo.lock` -0.45%, `research/JOURNAL.md` +0.75%, the 890,152-byte
+  `mothergod` executable -0.04%; the 12 files total 602,441 to 604,251
+  bytes (+0.30%). Decode of `JOURNAL.md` best of five 0.171 to 0.047 s, the
+  executable 0.381 to 0.071 s, `Cargo.lock` 0.026 to 0.008 s, each
+  round-tripped byte for byte. A 3,000-byte golden input grows 14 bytes at
+  most (`tabular-columns` 112 to 120), the field and the flush. A 20,000
+  byte run: 33 to 45 bytes at `-3`, so `-4` now writes the `Cm` frame (36)
+  where it wrote the `Lz` one. `hostile_decode`: `Lz` at 256 MiB 45.49 s
+  (169 ns a byte) on this CPU, `Cm` at 16 MiB 213.49 s, **469%**: ADR-0079's
+  ordering inverts, issue #2133. A scratch timing of 1,000,000 match tokens
+  of length 4 at a 4 MiB distance read 61 ns a byte, so a literal is still
+  the dearest byte and the bound still reads the all-literal frame. |
+  Verdict: **accepted**, the corpus policy's: train mean and both sealed
+  cases fall, and no case rises past the gate's tolerance. The cost is
+  real and sits on text: the class has no order-0, word or fast and slow
+  experts, so source and prose files grow 0.3% to 0.75% and a 1 KB file
+  3.5%, against train's synthetic kinds, which gain. Silesia and Canterbury
+  are the instrument rung 1 is held on, and they are **not read here**: the
+  next finals pass reads both, and a rung 1 loss on either reverts this
+  entry's wiring, not the class. | **Not measured:** the finals, at any
+  level; `-1`, `-2` and `-4` frames' decode time in the speed gate's unit
+  (`-4` carries `Cm` frames, which this change leaves alone); encode time;
+  a trimmed `BinaryEncoder` flush, which would return about three bytes a
+  frame; whether the gate's `BASELINE_DECODE_COST` 120.0 should fall with a
+  gate case now at 14.55. `research/progress.jsonl` it388. The fixture
+  `repeated_sentence()` moved from "the quick brown fox ..." to "a quick
+  brown fox ...", because `Delta` and `ReverseDelta` code a repeated
+  sentence within a few bytes and the new literal coder swapped which is
+  smaller.
 - S1-P9 | LEAD | Speed of `-4`, the context-mixing path over every byte
   (charter #1763, ADR-0079, S2-A142, S2-A144): on Silesia the one level no
   gzip, zstd or xz level beats on size (on Canterbury the default level

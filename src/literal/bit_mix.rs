@@ -1,4 +1,4 @@
-//! Charter #1922's literal coder class (b), unwired: three bit-level
+//! Charter #1922's literal coder class (b): three bit-level
 //! experts mixed in the logit domain, lpaq1's shape cut to three small
 //! contexts and one APM (`research/JOURNAL.md` S2-A159).
 //!
@@ -33,9 +33,9 @@
 //! `crate::logistic`'s series and rounded to the fixed point
 //! (`research/JOURNAL.md` S2-A160).
 //!
-//! No frame this build writes codes through it; `mothergod_bench` prices
-//! [`BitMix::walk`] against [`super::Literal::walk_logit_sse`] on the
-//! literal stream. The tables come from [`crate::logistic`]'s vendored
+//! Every `Method::Lz` frame's literals code through it since version 23
+//! (ADR-0085); `mothergod_bench` prices [`BitMix::walk`] against
+//! [`super::Literal::walk_logit_sse`] on the literal stream. The tables come from [`crate::logistic`]'s vendored
 //! [`stretch`] and [`squash`], never libm (ADR-0024), and the walk is
 //! integer operations and one exact division by a power of two, so the
 //! walk an encoder and a decoder run is bit-identical.
@@ -400,7 +400,9 @@ impl BitMix {
         crate::abort_on_oom(Self::try_new())
     }
 
-    fn try_new() -> Result<Self, std::collections::TryReserveError> {
+    /// [`Self::new`], returning `Err` if the allocator refuses a table
+    /// (hard rule 2): the decoder's constructor.
+    pub(crate) fn try_new() -> Result<Self, std::collections::TryReserveError> {
         Ok(Self {
             order1: Slots::try_new(BYTE_KEYS * SSE_CONTEXTS)?,
             back2: Slots::try_new(BYTE_KEYS * SSE_CONTEXTS)?,

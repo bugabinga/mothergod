@@ -2,8 +2,8 @@ use std::io::ErrorKind;
 
 use super::*;
 use crate::test_support::{
-    bcj_call_dense_data, columnar_drift_data, forge_floor_extent, lz_total_past_max_decoded_len,
-    mixed_stream, repeated_sentence, tabular_columns_data,
+    bcj_call_dense_data, columnar_drift_data, floor_declared_len, forge_floor_extent,
+    lz_total_past_max_decoded_len, mixed_stream, repeated_sentence, tabular_columns_data,
 };
 use crate::{FORMAT_VERSION, MAGIC, METHOD_OFFSET, WriteError, compress, decompress_to_writer};
 
@@ -373,11 +373,12 @@ fn a_hostile_declared_length_is_truncated_not_read_into_memory() {
 
 #[test]
 fn an_lz_header_over_the_stored_floor_buffers_no_payload() {
-    // #1137: a frame that declares 10 bytes of output and a huge coded length
-    // is convicted by its header, so `with_max_len` holds the header and
-    // not what the source would go on to send.
+    // #1137: a frame that declares the least output the Stored floor
+    // admits and a huge coded length is convicted by its header, so
+    // `with_max_len` holds the header and not what the source would go on
+    // to send.
     let mut frame = compress(&b"the quick brown fox ".repeat(50));
-    forge_floor_extent(&mut frame, 10);
+    forge_floor_extent(&mut frame, floor_declared_len());
     let coded_field = HEADER_LEN + codec::EXTENT_PREFIX_LEN - size_of::<u64>();
     frame[coded_field..coded_field + size_of::<u64>()].copy_from_slice(&(1u64 << 40).to_le_bytes());
     let sent = 400 << 20;

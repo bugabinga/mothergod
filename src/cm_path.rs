@@ -71,14 +71,18 @@ use crate::{Error, fan_out, logistic, try_filled_vec, try_with_capacity};
 /// The most bytes one [`crate::Method::Cm`] frame, and one [`decode`],
 /// outputs: a ceiling below [`MAX_DECODED_LEN`], because every output byte
 /// pays a full walk and none is a copy. A hostile frame at this ceiling
-/// decodes no slower than a hostile `Method::Lz` frame at
+/// was sized to decode no slower than a hostile `Method::Lz` frame at
 /// [`MAX_DECODED_LEN`] (ADR-0079): the bench crate's `hostile_decode`
 /// times both on one CPU and exits non-zero when that inverts (issue
-/// #1915). Its read at version 22, release build, AMD EPYC 7763: 267 s
-/// here, 32% of `Lz`'s 843 s. The walk's cost does not depend on the
-/// stream, so the worst case is linear in the declared length
-/// (`research/JOURNAL.md` S2-A152). It equals the block length
-/// [`crate::compress`] cuts at, so no frame this crate writes is refused.
+/// #1915). At version 22 it read, release build, AMD EPYC 7763: 267 s
+/// here, 32% of `Lz`'s 843 s. At version 23, where `Lz` literals decode
+/// through `BitMix`, it reads, AMD EPYC 9V45: 213.5 s here against `Lz`'s
+/// 45.5 s, 469%: the ordering is inverted and the decoder's slowest hostile
+/// frame is now this one (issue #2133 holds the choice). The walk's cost
+/// does not depend on the stream, so the worst case is linear in the
+/// declared length (`research/JOURNAL.md` S2-A152). It equals the block
+/// length [`crate::compress`] cuts at, so no frame this crate writes is
+/// refused.
 pub const MAX_OUTPUT_LEN: u32 = 16 * 1024 * 1024;
 
 const _: () = assert!(

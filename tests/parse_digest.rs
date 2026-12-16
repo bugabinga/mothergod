@@ -38,9 +38,9 @@ use fixture_dirs::golden_dir;
 use mothergod::lz::{RepSlot, Token, parse_greedy, parse_optimal};
 
 /// Digest of the per-input digests of `parse_optimal`.
-const OPTIMAL_DIGEST: u64 = 0x22a5_0aec_ab0f_241c;
+const OPTIMAL_DIGEST: u64 = 0x0b29_4316_55ae_b21c;
 /// Digest of the per-input digests of `parse_greedy`.
-const GREEDY_DIGEST: u64 = 0xe8d9_0a62_8bbf_ca8e;
+const GREEDY_DIGEST: u64 = 0x1183_b190_f677_ca23;
 
 /// Seeded xorshift64*: the generated inputs must be identical on every
 /// platform and toolchain, which `std` offers no source for.

@@ -10,18 +10,20 @@
 //! `(prev-byte nibble, after-copy)` key, so the mixer favors different
 //! experts after a match than after a run of literals.
 //!
-//! The coding paths every frame this build decodes takes:
+//! No `Method::Lz` frame codes through this model since version 23: its
+//! literals take [`bit_mix::BitMix`] (ADR-0085). The model's wire path is
+//! [`Literal::walk_logit_sse`], the walk `Method::Cm` frames take
+//! ([`crate::cm_path`]): each expert's estimate
+//! `crate::logistic::stretch`ed into the logit domain and blended by
+//! [`SurpriseLogisticMix`], whose step size comes from a fast EMA of a
+//! key's squared error against a slower one, the result calibrated through
+//! [`SurpriseLogisticMix`]'s bins, even in `crate::logistic::stretch`-space.
 //!
-//! - [`Literal::encode_logit_sse`]/[`Literal::decode_logit_sse`]: each
-//!   expert's estimate `crate::logistic::stretch`ed into the logit domain
-//!   and blended by [`SurpriseLogisticMix`], whose step size comes from a
-//!   fast EMA of a key's squared error against a slower one, the result
-//!   calibrated through [`SurpriseLogisticMix`]'s bins, even in
-//!   `crate::logistic::stretch`-space. The wire path of every frame
-//!   except a transposed one.
-//! - [`Literal::encode_column`]/[`Literal::decode_column`]: a seventh,
-//!   column-keyed expert ([`ColumnExpertState`]) blended into the six
-//!   before `Sse` calibration. The wire path of a transposed frame.
+//! [`Literal::encode_logit_sse`]/[`Literal::decode_logit_sse`] and
+//! [`Literal::encode_column`]/[`Literal::decode_column`] (a seventh,
+//! column-keyed expert, [`ColumnExpertState`]) were `Lz`'s two paths until
+//! version 23 and no frame takes them now; the tests and the benchmark
+//! harness still call them.
 //!
 //! [`Literal::ideal_cost_bits_sse`] prices the blended `cum` table as 8
 //! calibrated binary decisions and is no frame's wire path; the benchmark

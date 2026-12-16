@@ -1,10 +1,11 @@
 //! `Method::Lz` wiring (`research/JOURNAL.md` S2-D2):
 //! [`crate::filters::select::pick`] shortlists candidate filters, each is
 //! trial-encoded through the optimal-parse LZ parser ([`crate::lz`]), the
-//! flag/length/offset/rep-slot adaptive tables (`crate::model`), the
-//! six-expert literal mixer ([`crate::literal`]), and the range coder
-//! (`crate::coder`), and whichever candidate produces the smallest payload
-//! wins.
+//! flag/length/offset/rep-slot adaptive tables (`crate::model`) over the
+//! range coder (`crate::coder`), and the literal walk
+//! ([`crate::literal::bit_mix::BitMix`]) over the division-free binary coder
+//! ([`crate::coder::binary`]), and whichever candidate produces the smallest
+//! payload wins.
 //!
 //! # Payload layout
 //!
@@ -13,8 +14,10 @@
 //! 0       2     selector: [kind | reach << 6, param] (`filters::select::Candidate`, `lz::Reach`)
 //! 2       4     declared length of the filtered bytes, u32 LE
 //! 6       4     token count, u32 LE
-//! 10      8     range-coded stream length in bytes, u64 LE
-//! 18      ...   range-coded stream (crate::coder), of the FILTERED bytes
+//! 10      8     literal stream length in bytes, u64 LE
+//! 18      8     coded length: the bytes after this header, u64 LE
+//! 26      ...   token stream (crate::coder), then literal stream (crate::coder::binary),
+//!               of the FILTERED bytes; the literal stream is the last `literal stream length` bytes
 //! ```
 //!
 //! [`decode`] reads exactly one wire version, `FORMAT_VERSION`: every
@@ -23,14 +26,10 @@
 //! `docs/adr/0063-retire-format-versions-1-through-9.md`), so
 //! [`crate::decompress`] rejects any `Method::Lz` frame naming another
 //! version before calling [`decode`] at all. Each literal byte codes
-//! through [`crate::literal::Literal::encode_logit_sse`]/`decode_logit_sse`
-//! (`docs/adr/0055-wire-logit-domain-sse-bins-into-the-literal-model.md`),
-//! except in a frame whose filter selector names [`Candidate::Transpose`],
-//! which goes one step further: each literal byte blends a column-keyed
-//! seventh expert into the mix before the same SSE-calibrated coding
-//! ([`crate::literal::Literal::encode_column`]/`decode_column`,
-//! `docs/adr/0046-wire-the-column-expert-into-the-literal-mixer.md`,
-//! `research/JOURNAL.md` S1-P5). A [`Token::Match`]'s and a [`Token::Rep`]'s
+//! through [`crate::literal::bit_mix::BitMix::walk`] into the literal
+//! stream, whatever the filter selector names
+//! (`docs/adr/0085-the-lz-literal-walk-is-class-b-on-its-own-stream-version-23.md`).
+//! A [`Token::Match`]'s and a [`Token::Rep`]'s
 //! length code through two independent `Model`s
 //! (`docs/adr/0057-wire-the-match-rep-length-model-split.md`), the bits
 //! below a length's `lz::bucket` through an adaptive tree per model and
@@ -38,7 +37,8 @@
 //! [`Token::Match`]'s `offset` (its distance) through one of four
 //! independent models selected by a coarse bucket of that match's length
 //! (`docs/adr/0058-wire-the-offset-length-state-split.md`); a distance's
-//! residual bits stay raw. `slot` codes through one model.
+//! residual bits stay raw. `slot` codes through one model. All of these
+//! stay in the token stream.
 //!
 //! The declared length is [`decode`]'s allocation bound
 //! (`docs/format/SPEC.md`, `rust-craft` skill's allocation-discipline): a
@@ -55,27 +55,17 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
+use crate::coder::binary::{BinaryDecoder, BinaryEncoder};
 use crate::coder::{Decoder, Encoder};
-use crate::column;
 use crate::filters::{
     self,
     select::{Candidate, Streaming},
 };
-use crate::literal::{ColumnExpertState, Context, Literal, SurpriseLogisticMix};
+use crate::literal::Context;
+use crate::literal::bit_mix::BitMix;
 use crate::lz::{self, Reach, RepCache, RepSlot, Token};
 use crate::model::Model;
 use crate::{Error, Level, fan_out, rejoin, try_with_capacity};
-
-/// Fixed bank count [`crate::literal::ColumnExpertState`] sizes its storage
-/// from on the real coding path (`encode_tokens`'s [`EncodeSink`], `decode`):
-/// a decoder reads a frame's `columns` param from untrusted input, so bank
-/// storage must size from a constant, never from that field directly
-/// (`crate::column`'s own docs, CLAUDE.md hard rule 2). 256 covers every
-/// column count `filters::select::pick` can ever choose (its widest
-/// candidate is 96) with no aliasing at all, and matches the alphabet-sized
-/// scale every other `literal.rs` bank-count constant in this range already
-/// uses (`ALPHABET`).
-const MAX_COLUMN_BANKS: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 
 /// Largest output length [`decode`] accepts, checked before any
 /// allocation or decode work: `rust-craft`'s allocation-discipline
@@ -101,14 +91,17 @@ const MAX_COLUMN_BANKS: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 /// corpus (Silesia's `mozilla`, ~51 MB) with headroom, while keeping a
 /// worst-case adversarial decode bounded rather than unbounded. That
 /// worst case is an all-literal stream (`research/JOURNAL.md` S2-A27):
-/// every literal byte pays [`crate::literal::Literal::decode_logit_sse`]'s
-/// full logit-domain mix plus 8 chained binary decisions over
-/// the 256-symbol alphabet, the most expensive of the three token kinds
-/// per output byte (a match or rep byte, by contrast, is a single
-/// unmodeled array copy in this module's `copy_checked`).
+/// every literal byte pays a flag through the dividing coder and
+/// [`crate::literal::bit_mix::BitMix::walk`]'s eight chained binary
+/// decisions through the division-free one, the most expensive of the three
+/// token kinds per output byte (a match or rep byte, by contrast, is a
+/// single unmodeled array copy in this module's `copy_checked`: 61 ns per
+/// byte for 4-byte matches at a 4 MiB distance, `research/JOURNAL.md`
+/// S2-A177).
 /// The bench crate's `hostile_decode` times it (issue #1915); its read at
-/// version 22, release build, AMD EPYC 7763: a declared length of 256 MiB
-/// decoded in 843 s, 3.1 µs per byte. A literal's work is a bounded
+/// version 23, release build, AMD EPYC 9V45: a declared length of 256 MiB
+/// decoded in 45.5 s, 169 ns per byte (at version 22, on an EPYC 7763:
+/// 843 s, 3.1 µs per byte). A literal's work is a bounded
 /// constant with no loop or allocation of its own, so the bound is linear
 /// in `declared_len` (S2-A27 found no blowup from 1 MiB to 256 MiB). The
 /// length and distance model selection costs a cheap `CopyKind` branch or
@@ -168,12 +161,9 @@ const FLAG_ALPHABET: usize = 3;
 /// The adaptive tables `Method::Lz` drives, bundled so encode and decode
 /// construct and thread them identically.
 struct Models {
-    literal: Literal,
-    /// [`crate::literal::Literal::encode_logit_sse`]/`decode_logit_sse`
-    /// code every non-`Candidate::Transpose` literal through this mixer:
-    /// its own weights, error EMAs and `LogitSse` table, one per
-    /// frame/trial, the same lifetime as `literal`'s six real banks.
-    logit_sse: SurpriseLogisticMix,
+    /// Class (b)'s literal walk (ADR-0085): one per frame/trial, coded
+    /// through the frame's literal stream, never the token stream.
+    bit_mix: BitMix,
     /// One flag table per "was the previous token a copy" state: a literal
     /// run and a post-copy position have different flag distributions worth
     /// modeling separately. Indexed by [`Context::after_copy`].
@@ -216,8 +206,7 @@ impl Models {
     fn try_new(reach: Reach) -> Result<Self, std::collections::TryReserveError> {
         let offset_buckets = reach.offset_buckets();
         Ok(Self {
-            literal: Literal::try_new()?,
-            logit_sse: SurpriseLogisticMix::try_new()?,
+            bit_mix: BitMix::try_new()?,
             flag: [
                 Model::try_new(FLAG_ALPHABET)?,
                 Model::try_new(FLAG_ALPHABET)?,
@@ -355,53 +344,14 @@ fn walk_tokens(tokens: &[Token], data: &[u8], models: &mut Models, sink: &mut En
     }
 }
 
-/// The column-coding state of a [`Candidate::Transpose`] frame, in
-/// [`EncodeSink`] and [`VecSink`] alike: `columns` is the candidate's own
-/// param, `data_len` is the filtered data's length (`crate::column::column_of`'s
-/// `len`, always the pre-filter length too since a `Transpose` frame's filter
-/// preserves length), and `state` is the seventh expert's own fresh
-/// bank/weight/SSE state for this one trial encode or frame decode.
-struct ColumnCoding {
-    columns: NonZeroUsize,
-    data_len: usize,
-    state: ColumnExpertState,
-}
-
-impl ColumnCoding {
-    /// The state for a frame of `data_len` filtered bytes whose candidate
-    /// has `columns`: `None` for a candidate with none. Fallible for the
-    /// decoder (hard rule 2); the encoder aborts on `Err`.
-    fn try_new(
-        columns: Option<NonZeroUsize>,
-        data_len: usize,
-    ) -> Result<Option<Self>, std::collections::TryReserveError> {
-        columns
-            .map(|columns| {
-                Ok(Self {
-                    columns,
-                    data_len,
-                    state: ColumnExpertState::try_new(MAX_COLUMN_BANKS)?,
-                })
-            })
-            .transpose()
-    }
-
-    /// The [`ColumnExpertState`] bank the literal at `position` of the
-    /// filtered stream codes under.
-    fn bank(&self, position: usize) -> usize {
-        column::bank_of(position, self.columns, self.data_len, MAX_COLUMN_BANKS)
-    }
-}
-
-/// Codes a token's flag/length/offset/slot symbols and literal bytes through
-/// a real [`Encoder`], for [`walk_tokens`]. `column` is `Some` exactly when
-/// the candidate under trial is [`Candidate::Transpose`] (`encode`'s caller),
-/// selecting [`crate::literal::Literal::encode_column`] over
-/// [`crate::literal::Literal::encode_logit_sse`] for every literal in this
-/// trial (`research/JOURNAL.md` S1-P5).
+/// Codes a token's flag/length/offset/slot symbols through the token
+/// [`Encoder`] and its literal bytes through the literal [`BinaryEncoder`],
+/// for [`walk_tokens`]: two streams, because the literal walk's
+/// probabilities are fixed-point integers the division-free coder takes
+/// (ADR-0085).
 struct EncodeSink<'a> {
     ac: &'a mut Encoder,
-    column: Option<ColumnCoding>,
+    literals: &'a mut BinaryEncoder,
 }
 
 impl EncodeSink<'_> {
@@ -410,19 +360,15 @@ impl EncodeSink<'_> {
     }
 
     fn literal(&mut self, models: &mut Models, context: Context, byte: u8) {
-        match &mut self.column {
-            Some(col) => {
-                let bank = col.bank(context.position);
-                models
-                    .literal
-                    .encode_column(self.ac, context, byte, bank, &mut col.state);
-            }
-            None => {
-                models
-                    .literal
-                    .encode_logit_sse(self.ac, context, byte, &mut models.logit_sse);
-            }
-        }
+        let landed = models.bit_mix.walk(context, |mid, probability_of_one| {
+            let bit = usize::from(byte) >= mid;
+            self.literals.encode(bit, probability_of_one);
+            bit
+        });
+        debug_assert_eq!(
+            landed, byte,
+            "the walk lands on the byte its closure steered"
+        );
     }
 
     fn length(&mut self, models: &mut Models, kind: CopyKind, value: u32) {
@@ -449,21 +395,13 @@ impl EncodeSink<'_> {
 }
 
 /// Encodes already-filtered `data` through the LZ + context-mixing
-/// pipeline: [`encode`]'s per-candidate trial body. `columns` is `Some`
-/// exactly when this trial's candidate is [`Candidate::Transpose`] with that
-/// column count, selecting the column-expert literal path for the whole
-/// trial (see [`EncodeSink`]).
+/// pipeline: [`encode`]'s per-candidate trial body.
 /// `reach` bounds the parse's match distances and is the one the payload's
 /// selector must declare ([`selector`]).
 /// Panics under the same condition as [`encode_tokens_with`], which this
 /// delegates to.
-fn encode_tokens(data: &[u8], columns: Option<NonZeroUsize>, reach: Reach) -> Vec<u8> {
-    encode_tokens_with(
-        data,
-        columns,
-        reach,
-        &lz::parse_rounds(data, reach, lz::DP_ROUNDS),
-    )
+fn encode_tokens(data: &[u8], reach: Reach) -> Vec<u8> {
+    encode_tokens_with(data, reach, &lz::parse_rounds(data, reach, lz::DP_ROUNDS))
 }
 
 /// Shared body of [`encode_tokens`] and the codec tests: encodes already-parsed
@@ -476,12 +414,7 @@ fn encode_tokens(data: &[u8], columns: Option<NonZeroUsize>, reach: Reach) -> Ve
 /// header field is a `u32`, the same bound [`lz::parse_greedy`] already
 /// enforces. [`crate::compress`] checks this before calling in, so
 /// nothing reachable from the public API hits it today.
-fn encode_tokens_with(
-    data: &[u8],
-    columns: Option<NonZeroUsize>,
-    reach: Reach,
-    tokens: &[Token],
-) -> Vec<u8> {
+fn encode_tokens_with(data: &[u8], reach: Reach, tokens: &[Token]) -> Vec<u8> {
     let declared_len = u32::try_from(data.len())
         .expect("codec::encode: input longer than u32::MAX is not supported yet");
     let token_count = u32::try_from(tokens.len())
@@ -489,24 +422,37 @@ fn encode_tokens_with(
 
     let mut models = Models::new(reach);
     let mut ac = Encoder::new();
-    let column = crate::abort_on_oom(ColumnCoding::try_new(columns, data.len()));
+    let mut literals = BinaryEncoder::new();
     walk_tokens(
         tokens,
         data,
         &mut models,
         &mut EncodeSink {
             ac: &mut ac,
-            column,
+            literals: &mut literals,
         },
     );
 
-    let stream = ac.finish();
-    let coded_len = stream.len() as u64;
-    let mut out = Vec::with_capacity(TOKEN_HEADER_LEN + stream.len());
+    let token_stream = ac.finish();
+    // A frame that codes no literal writes no literal stream: the
+    // coder's flush alone is four bytes.
+    let literal_stream = if tokens
+        .iter()
+        .any(|token| matches!(token, Token::Literal(_)))
+    {
+        literals.finish()
+    } else {
+        Vec::new()
+    };
+    let literal_len = literal_stream.len() as u64;
+    let coded_len = token_stream.len() as u64 + literal_len;
+    let mut out = Vec::with_capacity(TOKEN_HEADER_LEN + token_stream.len() + literal_stream.len());
     out.extend_from_slice(&declared_len.to_le_bytes());
     out.extend_from_slice(&token_count.to_le_bytes());
+    out.extend_from_slice(&literal_len.to_le_bytes());
     out.extend_from_slice(&coded_len.to_le_bytes());
-    out.extend(stream);
+    out.extend(token_stream);
+    out.extend(literal_stream);
     out
 }
 
@@ -692,7 +638,7 @@ type Trial = (Candidate, Reach, Vec<u8>);
 /// `reach`. The one statement of what a trial is, for [`search`]'s narrow
 /// trials and the wide trial [`encode`] documents alike.
 fn trial_body(data: &[u8], candidate: Candidate, reach: Reach) -> Vec<u8> {
-    encode_tokens(&apply_filter(candidate, data), candidate.columns(), reach)
+    encode_tokens(&apply_filter(candidate, data), reach)
 }
 
 /// The one trial [`Level::Fast`] and [`Level::Fastest`] run: no search over
@@ -705,7 +651,7 @@ fn trial_body(data: &[u8], candidate: Candidate, reach: Reach) -> Vec<u8> {
 fn quick_trial(data: &[u8], candidate: Candidate, reach: Reach, rounds: usize) -> Trial {
     let filtered = apply_filter(candidate, data);
     let tokens = lz::parse_rounds(&filtered, reach, rounds);
-    let body = encode_tokens_with(&filtered, candidate.columns(), reach, &tokens);
+    let body = encode_tokens_with(&filtered, reach, &tokens);
     (candidate, reach, body)
 }
 
@@ -868,15 +814,18 @@ fn leader(sizes: &[AtomicUsize]) -> Option<usize> {
 }
 
 /// Byte length of [`encode_tokens_with`]'s header: declared output length
-/// and token count, each a little-endian `u32`, then the range-coded
-/// stream's byte length as a little-endian `u64` (this module's own
-/// "Payload layout" doc names the fields), right before the stream.
-/// [`read_header`] inverts it exactly, so a caller sizing a buffer around
-/// that header (encode's own capacity hint, a test computing
+/// and token count, each a little-endian `u32`, then the literal stream's
+/// byte length and the coded length, each a little-endian `u64` (this
+/// module's own "Payload layout" doc names the fields), right before the
+/// streams. [`read_header`] inverts it exactly, so a caller sizing a buffer
+/// around that header (encode's own capacity hint, a test computing
 /// coded-bits-past-header) reads this constant instead of re-deriving it.
-/// The stream length is a `u64` for the reason a `Stored` payload's is
-/// (ADR-0065): no bound short of `u64` is proved for what the coder emits.
-const TOKEN_HEADER_LEN: usize = 2 * size_of::<u32>() + size_of::<u64>();
+/// The coded length is the header's last field and the byte count of
+/// everything after the header, so a frame's extent reads the same as for
+/// every other method; both lengths are `u64` for the reason a `Stored`
+/// payload's is (ADR-0065): no bound short of `u64` is proved for what the
+/// coders emit.
+const TOKEN_HEADER_LEN: usize = 2 * size_of::<u32>() + 2 * size_of::<u64>();
 
 /// Byte length of the selector that opens a `Method::Lz` or `Method::Cm`
 /// payload.
@@ -917,10 +866,13 @@ pub(crate) fn split_selector(payload: &[u8]) -> Result<(Candidate, Reach, &[u8])
     Ok((candidate, reach, rest))
 }
 
-/// The three fields of an `Lz` payload's header, before the stream.
+/// The four fields of an `Lz` payload's header, before the streams.
 struct TokenHeader {
     declared_len: u32,
     token_count: u32,
+    /// Bytes of the literal stream, the tail of the coded bytes.
+    literal_len: u64,
+    /// Bytes after the header: the token stream, then the literal stream.
     coded_len: u64,
 }
 
@@ -929,10 +881,12 @@ struct TokenHeader {
 fn split_token_header(rest: &[u8]) -> Result<(TokenHeader, &[u8]), Error> {
     let (&declared_len, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
     let (&token_count, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
+    let (&literal_len, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
     let (&coded_len, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
     let header = TokenHeader {
         declared_len: u32::from_le_bytes(declared_len),
         token_count: u32::from_le_bytes(token_count),
+        literal_len: u64::from_le_bytes(literal_len),
         coded_len: u64::from_le_bytes(coded_len),
     };
     Ok((header, rest))
@@ -976,30 +930,48 @@ pub(crate) fn declared_extent(bytes: &[u8]) -> Result<Extent, Error> {
     })
 }
 
-/// Splits `payload` into its declared length, token count, and the
-/// range-coded bytes, rejecting a frame whose output ([`Candidate::output_len`]
-/// of the declared length) is past `max_len` (clamped to
-/// [`MAX_DECODED_LEN`]) before any allocation or decode work. The
-/// stream is exactly the bytes its declared length names: `payload` is one
-/// frame's, so a payload with bytes past the stream is corrupt.
+/// A `Method::Lz` payload past its selector, split by [`read_header`].
+struct Coded<'a> {
+    declared_len: usize,
+    token_count: u32,
+    /// The token stream, read by [`Decoder`].
+    tokens: &'a [u8],
+    /// The literal stream, read by [`BinaryDecoder`]; empty in a frame
+    /// that codes no literal.
+    literals: &'a [u8],
+}
+
+/// Splits `payload` into its declared length, token count, token stream
+/// and literal stream, rejecting a frame whose output
+/// ([`Candidate::output_len`] of the declared length) is past `max_len`
+/// (clamped to [`MAX_DECODED_LEN`]) before any allocation or decode work.
+/// The streams are exactly the bytes the coded length names: `payload` is
+/// one frame's, so a payload with bytes past them is corrupt.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Truncated`] if `payload` is shorter than the
-/// [`TOKEN_HEADER_LEN`]-byte header or than the stream it declares,
+/// [`TOKEN_HEADER_LEN`]-byte header or than the streams it declares,
 /// [`Error::TooLarge`] if the output exceeds the clamped `max_len`,
-/// [`Error::Corrupt`] if bytes follow the stream.
-fn read_header(
-    payload: &[u8],
-    max_len: u32,
-    candidate: Candidate,
-) -> Result<(usize, u32, &[u8]), Error> {
+/// [`Error::Corrupt`] if bytes follow the streams or the literal stream is
+/// declared longer than the coded bytes it is the tail of.
+fn read_header(payload: &[u8], max_len: u32, candidate: Candidate) -> Result<Coded<'_>, Error> {
     let max_len = max_len.min(MAX_DECODED_LEN);
-    let (header, stream) = split_token_header(payload)?;
+    let (header, coded) = split_token_header(payload)?;
     let output_len = candidate.output_len(header.declared_len);
     Error::ensure_within(output_len, max_len)?;
-    ensure_coded_len(stream, header.coded_len)?;
-    Ok((header.declared_len as usize, header.token_count, stream))
+    ensure_coded_len(coded, header.coded_len)?;
+    // `coded.len()` equals `coded_len` here, so the literal length is
+    // compared with bytes present, never used as a size.
+    let literal_len = usize::try_from(header.literal_len).map_err(|_| Error::Corrupt)?;
+    let token_len = coded.len().checked_sub(literal_len).ok_or(Error::Corrupt)?;
+    let (tokens, literals) = coded.split_at(token_len);
+    Ok(Coded {
+        declared_len: header.declared_len as usize,
+        token_count: header.token_count,
+        tokens,
+        literals,
+    })
 }
 
 /// Checks that `stream`, the bytes of one frame's payload past its header,
@@ -1097,7 +1069,7 @@ trait DecodeSink {
     fn literal(
         &mut self,
         models: &mut Models,
-        ac: &mut Decoder,
+        literals: &mut BinaryDecoder<'_>,
         context: Context,
     ) -> Result<u8, Self::Err>;
 
@@ -1135,19 +1107,24 @@ fn decode_offset(models: &mut Models, ac: &mut Decoder, len: u32) -> u32 {
 }
 
 /// The shared skeleton behind [`decode`] and [`decode_to_writer`]:
-/// decodes `token_count` tokens off `ac_bytes` in coding order with fresh
+/// decodes `coded`'s tokens in coding order with fresh
 /// models and rep cache, routing every literal byte and copy through `sink`,
 /// and advancing the literal-model context and the rep cache exactly as
 /// [`decode`] and [`decode_to_writer`] both require. See [`DecodeSink`]'s
 /// docs for why this exists.
 fn decode_tokens<S: DecodeSink>(
-    token_count: u32,
-    declared_len: usize,
+    coded: &Coded<'_>,
     reach: Reach,
-    ac_bytes: &[u8],
     sink: &mut S,
 ) -> Result<(), S::Err> {
-    let mut ac = Decoder::new(ac_bytes);
+    let Coded {
+        declared_len,
+        token_count,
+        tokens,
+        literals,
+    } = *coded;
+    let mut ac = Decoder::new(tokens);
+    let mut literals = BinaryDecoder::new(literals);
     let mut models = Models::try_new(reach).map_err(Error::from)?;
     let mut reps = RepCache::initial();
     let mut context = Context::default();
@@ -1156,7 +1133,7 @@ fn decode_tokens<S: DecodeSink>(
         match FlagKind::from_index(models.flag[flag_table].decode(&mut ac)) {
             FlagKind::Literal => {
                 ensure_room(sink.len(), 1, declared_len)?;
-                let byte = sink.literal(&mut models, &mut ac, context)?;
+                let byte = sink.literal(&mut models, &mut literals, context)?;
                 context = context.after_literal(byte);
             }
             FlagKind::Match => {
@@ -1186,12 +1163,9 @@ fn decode_tokens<S: DecodeSink>(
 
 /// [`DecodeSink`] for [`decode`]'s whole-buffer path: a literal byte is
 /// pushed onto `output`, and a copy replays [`copy_checked`] over what
-/// `output` already holds. `column` is `Some` exactly when this frame's
-/// candidate is [`Candidate::Transpose`], selecting the column-keyed literal
-/// expert over [`crate::literal::Literal::decode_logit_sse`].
+/// `output` already holds.
 struct VecSink<'a> {
     output: &'a mut Vec<u8>,
-    column: Option<ColumnCoding>,
 }
 
 impl DecodeSink for VecSink<'_> {
@@ -1204,20 +1178,12 @@ impl DecodeSink for VecSink<'_> {
     fn literal(
         &mut self,
         models: &mut Models,
-        ac: &mut Decoder,
+        literals: &mut BinaryDecoder<'_>,
         context: Context,
     ) -> Result<u8, Error> {
-        let byte = match &mut self.column {
-            Some(col) => {
-                let bank = col.bank(context.position);
-                models
-                    .literal
-                    .decode_column(ac, context, bank, &mut col.state)
-            }
-            None => models
-                .literal
-                .decode_logit_sse(ac, context, &mut models.logit_sse),
-        };
+        let byte = models.bit_mix.walk(context, |_, probability_of_one| {
+            literals.decode(probability_of_one)
+        });
         self.output.push(byte);
         Ok(byte)
     }
@@ -1244,10 +1210,9 @@ impl DecodeSink for VecSink<'_> {
 /// docs for why a fixed ceiling, not a ratio against the payload's own size,
 /// is the sound bound.
 ///
-/// A [`Candidate::Transpose`] frame decodes its literals through
-/// [`crate::literal::Literal::decode_column`], every other candidate through
-/// [`crate::literal::Literal::decode_logit_sse`] (see the module docs'
-/// "Payload layout"). `payload` is a `Method::Lz` payload of the current
+/// Every literal decodes through [`BitMix`] off the frame's literal stream,
+/// whatever its filter (see the module docs' "Payload layout").
+/// `payload` is a `Method::Lz` payload of the current
 /// `FORMAT_VERSION`: [`crate::decompress`] rejects any other version before
 /// calling this.
 ///
@@ -1277,9 +1242,9 @@ impl DecodeSink for VecSink<'_> {
 /// Never, on any `payload`.
 pub fn decode(payload: &[u8], max_len: u32) -> Result<Vec<u8>, Error> {
     let (candidate, reach, payload) = split_selector(payload)?;
-    let (declared_len, token_count, ac_bytes) = read_header(payload, max_len, candidate)?;
+    let coded = read_header(payload, max_len, candidate)?;
+    let declared_len = coded.declared_len;
 
-    let column = ColumnCoding::try_new(candidate.columns(), declared_len)?;
     // Reserved fallibly and exactly up front, not left to grow through
     // `push`/`extend`'s doubling: `declared_len` is already bounded above,
     // so nothing past this point ever asks `output` to grow past what it
@@ -1291,9 +1256,8 @@ pub fn decode(payload: &[u8], max_len: u32) -> Result<Vec<u8>, Error> {
 
     let mut sink = VecSink {
         output: &mut output,
-        column,
     };
-    decode_tokens(token_count, declared_len, reach, ac_bytes, &mut sink)?;
+    decode_tokens(&coded, reach, &mut sink)?;
 
     if output.len() != declared_len {
         return Err(Error::Corrupt);
@@ -1357,17 +1321,16 @@ pub fn byte_classes(input: &[u8]) -> Result<ByteClasses, Error> {
 /// [`crate::Method::Lz`] payload's tokens to `classes`.
 fn count_tokens(payload: &[u8], classes: &mut ByteClasses) -> Result<(), Error> {
     let (candidate, reach, payload) = split_selector(payload)?;
-    let (declared_len, token_count, ac_bytes) = read_header(payload, MAX_DECODED_LEN, candidate)?;
-    let column = ColumnCoding::try_new(candidate.columns(), declared_len)?;
+    let coded = read_header(payload, MAX_DECODED_LEN, candidate)?;
+    let declared_len = coded.declared_len;
     let mut output: Vec<u8> = try_with_capacity(declared_len)?;
     let mut sink = Counted {
         inner: VecSink {
             output: &mut output,
-            column,
         },
         classes,
     };
-    decode_tokens(token_count, declared_len, reach, ac_bytes, &mut sink)?;
+    decode_tokens(&coded, reach, &mut sink)?;
     if output.len() != declared_len {
         return Err(Error::Corrupt);
     }
@@ -1392,10 +1355,10 @@ impl<S: DecodeSink> DecodeSink for Counted<'_, S> {
     fn literal(
         &mut self,
         models: &mut Models,
-        ac: &mut Decoder,
+        literals: &mut BinaryDecoder<'_>,
         context: Context,
     ) -> Result<u8, S::Err> {
-        let byte = self.inner.literal(models, ac, context)?;
+        let byte = self.inner.literal(models, literals, context)?;
         self.classes.literals += 1;
         Ok(byte)
     }
@@ -1450,20 +1413,20 @@ pub(crate) fn decode_to_writer<W: std::io::Write>(
         }
         Streaming::Bcj => StreamUndo::Bcj(filters::bcj::Undo::try_new().map_err(Error::from)?),
     };
-    let (declared_len, token_count, ac_bytes) = read_header(filtered_payload, max_len, candidate)?;
+    let coded = read_header(filtered_payload, max_len, candidate)?;
 
-    let mut window = lz::Window::try_new(reach, declared_len).map_err(Error::from)?;
+    let mut window = lz::Window::try_new(reach, coded.declared_len).map_err(Error::from)?;
 
     let mut sink = StreamingSink {
         window: &mut window,
         undo: &mut undo,
         writer: &mut *writer,
     };
-    decode_tokens(token_count, declared_len, reach, ac_bytes, &mut sink)?;
+    decode_tokens(&coded, reach, &mut sink)?;
 
     undo.finish(writer)?;
 
-    if window.written_len() != declared_len {
+    if window.written_len() != coded.declared_len {
         return Err(Error::Corrupt.into());
     }
     Ok(())
@@ -1529,9 +1492,7 @@ impl StreamUndo {
 /// stream throughout: matches and reps reference positions in what the
 /// encoder's LZ pass actually saw, which is filtered data (`apply_filter`
 /// runs before `encode_tokens`), so only the byte handed to `writer` differs
-/// per candidate, never what goes into `window` or `context`. Never carries
-/// column-expert state: [`decode_to_writer`] builds this sink only for candidates
-/// [`StreamUndo`] covers, and [`Candidate::Transpose`] is not one.
+/// per candidate, never what goes into `window` or `context`.
 struct StreamingSink<'a, W: std::io::Write> {
     window: &'a mut lz::Window,
     undo: &'a mut StreamUndo,
@@ -1548,12 +1509,12 @@ impl<W: std::io::Write> DecodeSink for StreamingSink<'_, W> {
     fn literal(
         &mut self,
         models: &mut Models,
-        ac: &mut Decoder,
+        literals: &mut BinaryDecoder<'_>,
         context: Context,
     ) -> Result<u8, crate::WriteError> {
-        let byte = models
-            .literal
-            .decode_logit_sse(ac, context, &mut models.logit_sse);
+        let byte = models.bit_mix.walk(context, |_, probability_of_one| {
+            literals.decode(probability_of_one)
+        });
         self.window.push(byte);
         self.undo.apply(std::slice::from_ref(&byte), self.writer)?;
         Ok(byte)

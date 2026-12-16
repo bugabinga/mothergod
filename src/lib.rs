@@ -35,7 +35,6 @@ pub mod cm_path;
 pub mod codec;
 #[doc(hidden)]
 pub mod coder;
-pub(crate) mod column;
 #[doc(hidden)]
 pub mod crc32;
 pub mod filters;
@@ -66,7 +65,7 @@ pub const MAGIC: [u8; 4] = *b"MGDC";
 /// naming any other version is rejected as `UnsupportedVersion` before its
 /// payload is read (`tests/golden/` pins the current version's
 /// frames).
-pub const FORMAT_VERSION: u8 = 22;
+pub const FORMAT_VERSION: u8 = 23;
 
 /// Payload encoding methods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

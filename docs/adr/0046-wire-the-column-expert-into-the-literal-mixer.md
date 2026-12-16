@@ -1,6 +1,6 @@
 # ADR-0046: Wire the column expert into the literal mixer
 
-Status: accepted · Date: 2026-09-17 · Resolves `JOURNAL` S1-P5 (in full) · `FORMAT_VERSION` 3 → 4
+Status: superseded by ADR-0085 · Date: 2026-09-17 · Resolves `JOURNAL` S1-P5 (in full) · `FORMAT_VERSION` 3 → 4
 
 ## Context
 
