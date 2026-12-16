@@ -72,3 +72,15 @@ test("neither half of a two- or three-dot range is bare, a hash at a sentence en
 test("a single dot before a hash does not exempt it: only a range does", () => {
   assert.deepEqual(bare("Read it.df405fc carried the fix."), ["df405fc"]);
 });
+
+test("a hash inside a cited commit's quoted subject is not bare, one after it is", () => {
+  assert.deepEqual(
+    bare("52e6798 (\"bench: publish the reports regenerated at 0d6925326339 (#1799)\") moved it; then 9abbf2b."),
+    ["9abbf2b"],
+  );
+  assert.deepEqual(bare("3e32118 (“bench: regenerated at 1eaf152”) moved it."), []);
+});
+
+test("a quoted parenthetical after a non-hash word does not exempt a hash in it", () => {
+  assert.deepEqual(bare("the run (\"at df405fc\") failed"), ["df405fc"]);
+});
