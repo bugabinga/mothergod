@@ -634,9 +634,10 @@ impl ResidualTree {
 /// where a trial costs the whole input (`research/JOURNAL.md` S2-A182).
 ///
 /// Input longer than [`lz::WINDOW`] gets one more trial, the winning
-/// candidate at its [`reach_trial`], kept only when strictly smaller: the
-/// repeats more than 1 MiB back that real files have shrink them, and
-/// where the longer reach loses (`research/JOURNAL.md` S2-R35's
+/// candidate at one longer reach, [`Reach::Far`] on input longer than
+/// [`lz::WIDE_WINDOW`] and [`Reach::Wide`] below, kept only when strictly
+/// smaller: the repeats more than 1 MiB back that real files have shrink
+/// them, and where the longer reach loses (`research/JOURNAL.md` S2-R35's
 /// `interleaved_audio16`, `access_log`, `gradient_image`) the payload is the
 /// one a narrow encode writes (S2-A137, S2-A184). A shorter input has
 /// nothing to reach, so it pays no trial.
@@ -886,12 +887,11 @@ fn search(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Optio
             .into_iter()
             .flatten()
             .min_by_key(|(index, _, body)| (body.len(), *index))?;
-        Some(match reach {
-            Some(reach) => widen(data, winner, trial, reach),
-            None => {
-                let (_, candidate, body) = winner;
-                (candidate, Reach::Standard, body)
-            }
+        Some(if let Some(reach) = reach {
+            widen(data, winner, trial, reach)
+        } else {
+            let (_, candidate, body) = winner;
+            (candidate, Reach::Standard, body)
         })
     })
 }

@@ -12069,3 +12069,48 @@ record.
   the last, which takes this path), Canterbury (no file reaches 4 MiB;
   a one-candidate shortlist over 1 MiB takes it), any CPU but this one,
   spread beyond the two passes. `research/progress.jsonl` it398.
+- S2-A184 | ACCEPTED | Charter #2147 step 2, fourth try, S2-A182's ranked
+  try (2), a cheaper test of whether a wide or far parse can win: on input
+  past `lz::WIDE_WINDOW` the search runs one reach trial, far, and drops
+  the wide one. Hypothesis: far's window holds wide's, so on far-sized
+  input the far body is nearly always the smaller and the wide trial is
+  work whose body is never kept; dropping it cuts `-3`'s encode by about
+  the wide trial's share, 16.5% of trial thread time in S2-A180, more in
+  wall time where it sat on the critical path, at a train cost confined to
+  inputs where wide beat both narrow and far. | Mechanism:
+  `codec::reach_trial` names the one reach a length tries (far past 2 MiB,
+  wide past 1 MiB, none below); `search`'s early guess, `widen`, `lone`
+  and `settle` carry that one reach, and `settle` keeps its body only when
+  strictly smaller than the narrow one. A screened block on two workers now
+  costs the larger of the narrow and far trials, where S2-A183 left the
+  larger of far and narrow plus wide; a block encoded on one worker, every
+  block of a multi-block stream but the last (`write.rs`), drops one of
+  three trials. Input from 1 to 2 MiB is unchanged. Encoder only, and
+  `Level::Extreme`'s `Method::Lz` search takes the same rule. | Measured,
+  main `a64e7e6` (version 25) against this build, release, rustc 1.100.1,
+  Intel Xeon 6975P-C 4 cores. **Train**, `baseline_gate measure` then
+  `delta` at `--len 4194304`, so every case is past the wide window: mean
+  **+0.000031** b/B over 11 cases, all of it `x86_dense_code` +0.000343
+  (the one case where wide was kept), the other ten 0. **Sealed**, read
+  once, `--len 4194304 --sealed`: `access_log` and `gradient_image`
+  **0.000000**. `baseline_gate check`: 13 cases, no regression, output
+  unchanged. **Silesia**, all twelve files at the `bench/corpus.toml`
+  pins (SHA-256 checked), `mothergod -3 -c`, every output `cmp`-equal to
+  the champion's and the try's decoded to its input. Pass 1, champion
+  first per file: wall summed 535.03 s to **382.10 s** (-28.6%), user
+  852.77 to 603.82 s (-29.2%); pass 2, try first: wall 533.22 to **373.59
+  s** (-29.9%), user 842.56 to 591.75 s (-29.8%). Per file wall, pass 1
+  then pass 2: `xml` -41.5%, -41.4%; `ooffice` -33.2%, -31.7%; `reymont`
+  -27.6%, -29.2%; `sao` -22.4%, -24.0%; `x-ray` -16.6%, -27.3%; `mr`
+  -21.3%, -29.1%; `osdb` -26.9%, -28.4%; `dickens` -26.9%, -24.1%; `samba`
+  -32.5%, -31.9%; `nci` -30.5%, -30.4%; `webster` -27.0%, -31.2%;
+  `mozilla` -31.0%, -30.0%. Peak RSS within 160 KiB of the champion's on
+  every file. | Verdict: **accepted** as a trade on the charter's rule, as
+  S2-A182 was: train rises by 0.000031 and sealed does not move, and on
+  Silesia the wide trial's body was never the kept one, so its whole cost
+  goes with no byte moved. `Level::Best`'s doc and the changelog state it.
+  S2-A182's ranked tries (1), `osdb`'s mispick, and (3), the tree walk's
+  loop, stand unrun. | **Not measured:** Canterbury (no file reaches 1
+  MiB, so byte-identical by construction), `-4`'s encode time and bytes,
+  any CPU but this one, spread beyond the two passes.
+  `research/progress.jsonl` it399.

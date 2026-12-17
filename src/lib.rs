@@ -113,7 +113,8 @@ pub enum Level {
     /// reaching [`lz::Reach::Wide`] on input longer than [`lz::WINDOW`].
     Fast,
     /// Every filter the shortlist offers trial-encoded under the full
-    /// parse, then the wide and far trials; on a block of 4 MiB or more,
+    /// parse, then one reach trial, far past 2 MiB and wide past 1 MiB
+    /// (`research/JOURNAL.md` S2-A184); on a block of 4 MiB or more,
     /// the filter whose sample of four 256 KiB slices codes smallest gets
     /// the trials alone (`research/JOURNAL.md` S2-A182). What [`compress`]
     /// and [`copy_encode`] write.
