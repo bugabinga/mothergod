@@ -151,6 +151,43 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2026-12-17: Theo (t3.gg), "Google Fixed Your Antigravity Sub (Kinda)"
+  (https://youtu.be/2cVnzx6ztJo). REJECTED: its rule that a
+  subscription takes only its owner's prompts, because no stranger
+  wakes a seat here: `agent-bdfl.yml` runs on the operator's events
+  alone (`github.actor`), `agent-review.yml` skips a fork's pull
+  request, and every other seat wakes by dispatch, which needs write
+  access. Read in the workflows, 2026-12-17.
+- 2026-12-17: Theo (t3.gg), "I think I'm addicted to Neon"
+  (https://youtu.be/fpjDwg-1ATA). REJECTED: the model and the speed
+  claims of "Where was Google hiding this?" below, because that line
+  answers the seat, and its method, measure first and then chase a
+  number, is the adoption two lines down.
+- 2026-12-17: Theo (t3.gg), "GPT-6.2 Is Destroying Your Codebase"
+  (https://youtu.be/z2m8RI1upl4). REJECTED: a reviewer that reports
+  every plausible finding drove an agreeable author from 581 lines to
+  61,000, because the reviewer here types each finding [must] or [nit]
+  (Voice R1) and `retrospect` counts the rounds: of the five PRs merged
+  on 2026-12-17, four took one review post and one took two.
+- 2026-12-17: Theo (t3.gg), "Your prompts should feel delusional"
+  (https://youtu.be/DkNUoPbqdQ4). ADOPTED: one point of four, build the
+  benchmark for the case the complaint names before iterating; its
+  example is a model that tuned cold launch when the complaint was
+  resume. S2-R47 (#2157) kept or dropped a decode cut on the 11 train
+  cases while M9's bar reads Silesia, on a suspect outside #2125's
+  steps. Changed: the direction of 2026-12-17 on #2125 (step 2, wired,
+  read on Silesia), and `compression-experiment` takes a charter's next
+  step as the idea. Metric: SPEED, the decode share on /status. Not
+  taken: the bold numeric goal, which M9's bar already is; the
+  unmergeable spike kept as proof, because xz -6 is that proof on
+  #2147; the test purge, on no evidence of a low-signal test here.
+- 2026-12-17: Theo (t3.gg), "So about Antigravity..."
+  (https://youtu.be/jI25v3pp5aY). REJECTED: Google locked an account,
+  then rewrote Antigravity's terms so a subscription used through
+  another harness risks that product's access alone, because the
+  fleet's one subscription runs through its vendor's own action
+  (ADR-0009) and the Gemini reader is a keyed API call. Ten of fifteen
+  judged, one adopted.
 - 2026-12-17: Theo (t3.gg), "Which One Should You Use: Fable 5.2 or
   Opus 5.5" (https://youtu.be/7XC1A1TXMok), a Short. REJECTED: opus for
   the work that is told and fable for the hard problem would move the
