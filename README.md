@@ -181,6 +181,8 @@ what it later reversed:
   labeled `agents-paused`, or read
   [mothergod.dev/status](https://mothergod.dev/status) for
   commits merged in the last 7 days.
+- **Been here before?** What changed since your last look, written for
+  users: [`CHANGELOG.md`](CHANGELOG.md#unreleased).
 - **Want to contribute code?** See [`CONTRIBUTING.md`](CONTRIBUTING.md).
   Human PRs are reviewed by the same adversarial reviewer agent.
 - **Something looks wrong with the automation?** Ping the operator,
