@@ -360,6 +360,11 @@ release.
   and a 16 MiB one. Silesia's output is byte for byte what it was; an input
   whose repeats all sit 1 to 2 MiB back can grow by a few hundred bytes
   (#2175).
+- perf: `-3` compresses about 5% to 9% faster by wall time (all twelve
+  Silesia files, 341 s to 311 s and 321 s to 306 s in two runs on a 4-core
+  runner), because its match finder fetches a tree node's two children in
+  one memory access, beside the input bytes it compares. The output is byte
+  for byte what it was (#2180).
 
 ### Fixed
 

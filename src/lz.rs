@@ -533,9 +533,23 @@ fn to_u32(i: usize) -> u32 {
         .expect("bounded by data.len(), the finder's window or MAX_MATCH_LEN, all under u32::MAX")
 }
 
+/// Which child of a [`BinaryTreeMatchFinder`] node, the index into its
+/// `[left, right]` pair.
+#[derive(Clone, Copy)]
+enum Side {
+    /// Subtree of suffixes sorting before the node's.
+    Left = 0,
+    /// Subtree of suffixes sorting after the node's.
+    Right = 1,
+}
+
 /// One side of [`BinaryTreeMatchFinder::insert_and_find`]'s split: the nodes
 /// attached so far, each the child of the one before it.
 struct Chain {
+    /// The child slot a node attached to this chain links its successor
+    /// through: [`Side::Right`] on the "less" chain, whose later nodes sort
+    /// after earlier ones, [`Side::Left`] on the "greater" chain.
+    side: Side,
     /// First node attached, which becomes the inserted position's child on
     /// this side, or [`NO_POSITION`] while the chain is empty.
     root: u32,
@@ -552,17 +566,21 @@ struct Chain {
 }
 
 impl Chain {
-    const EMPTY: Self = Self {
-        root: NO_POSITION,
-        tail: None,
-        common: 0,
-    };
+    /// An empty chain linking through `side`.
+    const fn empty(side: Side) -> Self {
+        Self {
+            side,
+            root: NO_POSITION,
+            tail: None,
+            common: 0,
+        }
+    }
 
     /// Attaches `node`, which shares `common` bytes with the inserted
     /// position, as `tail`'s child in `links`.
-    fn link(&mut self, links: &mut [u32], node: usize, common: usize) {
+    fn link(&mut self, links: &mut [[u32; 2]], node: usize, common: usize) {
         if let Some(tail) = self.tail {
-            links[tail] = to_u32(node);
+            links[tail][self.side as usize] = to_u32(node);
         } else {
             self.root = to_u32(node);
         }
@@ -571,9 +589,9 @@ impl Chain {
     }
 
     /// Ends the chain: nothing below `tail` stays linked.
-    fn cut(&self, links: &mut [u32]) {
+    fn cut(&self, links: &mut [[u32; 2]]) {
         if let Some(tail) = self.tail {
-            links[tail] = NO_POSITION;
+            links[tail][self.side as usize] = NO_POSITION;
         }
     }
 }
@@ -615,12 +633,14 @@ struct BinaryTreeMatchFinder<'d> {
     /// `head[hash]` is the current tree root for that hash bucket, or
     /// [`NO_POSITION`].
     head: Vec<u32>,
-    /// `left[i]`/`right[i]`: the subtree of already-inserted positions
-    /// whose suffix sorts before/after `i`'s, or [`NO_POSITION`]. Only
-    /// meaningful once `i` has been passed to
-    /// [`Self::insert_and_find`].
-    left: Vec<u32>,
-    right: Vec<u32>,
+    /// `links[i]`, indexed by [`Side`]: the subtrees of already-inserted
+    /// positions whose suffix sorts before and after `i`'s, or
+    /// [`NO_POSITION`]. Only meaningful once `i` has been passed to
+    /// [`Self::insert_and_find`]. One pair a node, so the walk loads both
+    /// children in one access before its compare picks one, and that load
+    /// overlaps the compare's own load of `data` (`research/JOURNAL.md`
+    /// S2-A186).
+    links: Vec<[u32; 2]>,
 }
 
 impl<'d> BinaryTreeMatchFinder<'d> {
@@ -632,8 +652,7 @@ impl<'d> BinaryTreeMatchFinder<'d> {
             data,
             window,
             head: vec![NO_POSITION; 1 << HASH_BITS],
-            left: vec![NO_POSITION; data.len().max(1)],
-            right: vec![NO_POSITION; data.len().max(1)],
+            links: vec![[NO_POSITION; 2]; data.len().max(1)],
         }
     }
 
@@ -671,8 +690,8 @@ impl<'d> BinaryTreeMatchFinder<'d> {
         // The walk splits the existing tree into a "less" chain (suffixes
         // sorting before i's) and a "greater" chain (sorting after), which
         // become i's left and right subtrees.
-        let mut less = Chain::EMPTY;
-        let mut greater = Chain::EMPTY;
+        let mut less = Chain::empty(Side::Right);
+        let mut greater = Chain::empty(Side::Left);
 
         let mut best_len = 0usize;
         let mut best_distance: Option<Distance> = None;
@@ -689,6 +708,9 @@ impl<'d> BinaryTreeMatchFinder<'d> {
                 // the tree for good.
                 break;
             }
+            // Both children, read before the compare: this load does not
+            // wait on the compare's load of `data`, so their misses overlap.
+            let children = self.links[cur_pos];
             let start = less.common.min(greater.common);
             let common = suffix_common_len(self.data, cur_pos, i, start, nice_len);
             #[cfg(test)]
@@ -701,13 +723,13 @@ impl<'d> BinaryTreeMatchFinder<'d> {
                 // cur's suffix sorts before i's: it belongs on the "less"
                 // side, descend into its right subtree (candidates
                 // between cur and i) to look for closer ones.
-                less.link(&mut self.right, cur_pos, common);
-                cur = self.right[cur_pos];
+                less.link(&mut self.links, cur_pos, common);
+                cur = children[Side::Right as usize];
             } else {
                 // cur's suffix sorts after (or ties with, up to the
                 // shorter one's end) i's: descend into its left subtree.
-                greater.link(&mut self.left, cur_pos, common);
-                cur = self.left[cur_pos];
+                greater.link(&mut self.links, cur_pos, common);
+                cur = children[Side::Left as usize];
             }
             depth += 1;
         }
@@ -717,10 +739,9 @@ impl<'d> BinaryTreeMatchFinder<'d> {
         // max_depth, or ended naturally) is cut off rather than left
         // dangling: those deeper candidates are permanently dropped from
         // the bucket (struct docs, "A shallow walk mutates").
-        less.cut(&mut self.right);
-        greater.cut(&mut self.left);
-        self.left[i] = less.root;
-        self.right[i] = greater.root;
+        less.cut(&mut self.links);
+        greater.cut(&mut self.links);
+        self.links[i] = [less.root, greater.root];
 
         best_distance.map(|distance| (best_len, distance))
     }

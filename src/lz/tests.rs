@@ -681,8 +681,7 @@ fn binary_tree_evicts_stale_positions_from_the_tree_structure() {
         }
         let p = cur as usize;
         reachable.push(p);
-        stack.push(finder.left[p]);
-        stack.push(finder.right[p]);
+        stack.extend(finder.links[p]);
     }
     assert_eq!(
         reachable,
