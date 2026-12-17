@@ -12,13 +12,13 @@ fn encode(data: &[u8]) -> Vec<u8> {
     super::encode(data, NonZeroUsize::MIN)
 }
 
-/// The bucket symbol's modeled `-log2(p)` cost plus the residual low bits'
-/// cost, which is their count: [`BitWriter::write`] emits them raw and
-/// unmodeled, so there is no `Model` lookup to price. The probe for what
-/// [`EncodeSink::offset`] codes.
-fn ideal_cost_bucketed(model: &mut Model, value: u32) -> f64 {
+/// The bucket symbol's modeled `-log2(p)` cost down the tree at `base`
+/// plus the residual low bits' cost, which is their count:
+/// [`BitWriter::write`] emits them raw and unmodeled, so there is no slot
+/// to price. The probe for what [`EncodeSink::offset`] codes.
+fn ideal_cost_bucketed(table: &mut Decisions, base: usize, value: u32) -> f64 {
     let b = lz::bucket(value);
-    model.ideal_cost_bits(b) + f64::from(bucket_bits(b))
+    table.ideal_cost_tree(base, b) + f64::from(bucket_bits(b))
 }
 
 impl ResidualTree {
@@ -26,7 +26,8 @@ impl ResidualTree {
     /// exactly as [`Self::encode`] codes them.
     fn ideal_cost_bits(&mut self, value: u32) -> f64 {
         let mut cost = f64::from(Self::raw_bits(value));
-        self.walk(value, |model, bit| cost += model.ideal_cost_bits(bit));
+        let nodes = &mut self.nodes;
+        Self::walk(value, |slot, bit| cost += nodes.ideal_cost_bit(slot, bit));
         cost
     }
 }
@@ -251,7 +252,7 @@ fn length_streams_through_both_split_models_roundtrip() {
     let data = vec![0u8; 4 + 30 * 50 + 30 * 5];
 
     let mut frame = Candidate::Identity.to_header_bytes().to_vec();
-    frame.extend(encode_tokens_with(&data, Reach::Standard, &tokens));
+    frame.extend(encode_tokens_with(&data, &tokens));
 
     assert_decode_matches(&frame, &data, "match and rep lengths, split models");
 }
@@ -266,18 +267,18 @@ fn length_match_and_rep_models_adapt_independently() {
     // the real EncodeSink path, then checks that a fresh models.length_rep
     // (never trained) still prices 10 at its untrained, higher cost —
     // proving the two fields are genuinely independent state, not aliases.
-    let mut models = Models::new(Reach::Standard);
-    let mut ac = Encoder::new();
+    let mut models = Models::new();
+    let mut ac = BinaryEncoder::new();
     for _ in 0..50 {
         EncodeSink {
-            ac: &mut ac,
+            tokens: &mut ac,
             raw: &mut BitWriter::new(),
             literals: &mut BinaryEncoder::new(),
         }
         .length(&mut models, CopyKind::Match, 10);
     }
-    let trained_match_cost = ideal_cost_bucketed(&mut models.length_match, 10);
-    let untrained_rep_cost = ideal_cost_bucketed(&mut models.length_rep, 10);
+    let trained_match_cost = ideal_cost_bucketed(&mut models.length_match, 0, 10);
+    let untrained_rep_cost = ideal_cost_bucketed(&mut models.length_rep, 0, 10);
     assert!(
         trained_match_cost < untrained_rep_cost,
         "trained length_match cost ({trained_match_cost}) should be cheaper than \
@@ -325,7 +326,7 @@ fn offsets_through_length_keyed_models_roundtrip() {
     let data = vec![0u8; 4 + 30 * short_len as usize + 30 * long_len as usize];
 
     let mut frame = Candidate::Identity.to_header_bytes().to_vec();
-    frame.extend(encode_tokens_with(&data, Reach::Standard, &tokens));
+    frame.extend(encode_tokens_with(&data, &tokens));
 
     assert_decode_matches(&frame, &data, "offsets keyed on match length");
 }
@@ -342,19 +343,23 @@ fn offset_models_adapt_independently_by_length_state() {
     // trained, a far longer match's own state) still prices 10 at its
     // untrained, higher cost — proving the four entries are genuinely
     // independent state, not aliases.
-    let mut models = Models::new(Reach::Standard);
-    let mut ac = Encoder::new();
+    let mut models = Models::new();
+    let mut ac = BinaryEncoder::new();
     let short_len = u32::try_from(lz::MIN_MATCH_LEN).expect("MIN_MATCH_LEN fits u32");
     for _ in 0..50 {
         EncodeSink {
-            ac: &mut ac,
+            tokens: &mut ac,
             raw: &mut BitWriter::new(),
             literals: &mut BinaryEncoder::new(),
         }
         .offset(&mut models, short_len, 10);
     }
-    let trained_cost = ideal_cost_bucketed(&mut models.offset_len[0], 10);
-    let untrained_cost = ideal_cost_bucketed(&mut models.offset_len[OFFSET_LEN_STATES - 1], 10);
+    let trained_cost = ideal_cost_bucketed(&mut models.offset_len, 0, 10);
+    let untrained_cost = ideal_cost_bucketed(
+        &mut models.offset_len,
+        (OFFSET_LEN_STATES - 1) * TREE_NODES,
+        10,
+    );
     assert!(
         trained_cost < untrained_cost,
         "trained offset_len[0] cost ({trained_cost}) should be cheaper than untrained \
@@ -501,12 +506,14 @@ fn decode_clamps_a_max_len_above_max_decoded_len() {
 /// [`decode`] reads: the decoder meets exactly the distance named, never
 /// garbage from a mismatched model. `declared_len` is 4, one match's worth.
 fn single_match_payload(distance: u32) -> Vec<u8> {
-    let mut models = Models::new(Reach::Standard);
-    let mut ac = Encoder::new();
+    let mut models = Models::new();
+    let mut ac = BinaryEncoder::new();
     let mut raw = BitWriter::new();
-    models.flag[0].encode(&mut ac, FlagKind::Match.index());
+    models
+        .flag
+        .encode_unary(&mut ac, flag_base(0), FlagKind::Match.index(), FLAG_MAX);
     let mut sink = EncodeSink {
-        ac: &mut ac,
+        tokens: &mut ac,
         raw: &mut raw,
         literals: &mut BinaryEncoder::new(),
     };
@@ -562,7 +569,7 @@ const OVERRUN_DECLARED_LEN: u32 = 8;
 fn overrun_payload() -> Vec<u8> {
     let data: Vec<u8> = (0..OVERRUN_TOKENS).collect();
     let tokens: Vec<Token> = data.iter().map(|&byte| Token::Literal(byte)).collect();
-    let coded = encode_tokens_with(&data, Reach::Standard, &tokens);
+    let coded = encode_tokens_with(&data, &tokens);
     let (header, streams) = split_token_header(&coded).expect("the encoder wrote a header");
     assert_eq!(header.raw_len, 0, "literals carry no raw bit");
     let literal_len = usize::try_from(header.literal_len).expect("a few bytes");
@@ -709,7 +716,7 @@ fn far_match_frame(distance: usize, reach: Reach) -> (Vec<u8>, Vec<u8>) {
     });
     let data = lz::replay(&tokens);
     let mut frame = selector(Candidate::Identity, reach).to_vec();
-    frame.extend(encode_tokens_with(&data, reach, &tokens));
+    frame.extend(encode_tokens_with(&data, &tokens));
     (frame, data)
 }
 
@@ -1096,7 +1103,7 @@ fn residual_tree_decode_inverts_encode_in_every_bucket() {
     let (bytes, raw_bytes) = encode_residuals(&mut tree, &values);
 
     let mut tree = ResidualTree::try_new(lz::LENGTH_BUCKETS).expect("small allocation");
-    let mut ac = Decoder::new(&bytes);
+    let mut ac = BinaryDecoder::new(&bytes);
     let mut raw = BitReader::new(&raw_bytes);
     for &value in &values {
         // The caller decodes the bucket symbol first; here it is known.
@@ -1107,7 +1114,7 @@ fn residual_tree_decode_inverts_encode_in_every_bucket() {
 /// `values` through `tree`, returning the token stream and the raw bit
 /// stream.
 fn encode_residuals(tree: &mut ResidualTree, values: &[u32]) -> (Vec<u8>, Vec<u8>) {
-    let mut ac = Encoder::new();
+    let mut ac = BinaryEncoder::new();
     let mut raw = BitWriter::new();
     for &value in values {
         tree.encode(&mut ac, &mut raw, value);
@@ -1127,7 +1134,7 @@ fn residual_tree_decode_leaves_the_encoders_node_state() {
     let (bytes, raw_bytes) = encode_residuals(&mut encoder_tree, &values);
 
     let mut decoder_tree = ResidualTree::try_new(lz::LENGTH_BUCKETS).expect("small allocation");
-    let mut ac = Decoder::new(&bytes);
+    let mut ac = BinaryDecoder::new(&bytes);
     let mut raw = BitReader::new(&raw_bytes);
     for &value in &values {
         assert_eq!(
@@ -1178,7 +1185,7 @@ fn length_residual_trees_roundtrip_through_a_frame() {
     let data = vec![0u8; 4 + 30 * 50];
 
     let mut frame = Candidate::Identity.to_header_bytes().to_vec();
-    frame.extend(encode_tokens_with(&data, Reach::Standard, &tokens));
+    frame.extend(encode_tokens_with(&data, &tokens));
 
     assert_decode_matches(&frame, &data, "residual bits through trees");
 }
@@ -1188,11 +1195,11 @@ fn length_residual_trees_adapt_independently_by_kind() {
     // Trains the match tree through the real EncodeSink path, then checks
     // the rep tree still prices the same value at its fresh, higher cost:
     // two genuinely separate trees, not aliases a round-trip cannot tell.
-    let mut models = Models::new(Reach::Standard);
-    let mut ac = Encoder::new();
+    let mut models = Models::new();
+    let mut ac = BinaryEncoder::new();
     for _ in 0..50 {
         EncodeSink {
-            ac: &mut ac,
+            tokens: &mut ac,
             raw: &mut BitWriter::new(),
             literals: &mut BinaryEncoder::new(),
         }
@@ -1440,7 +1447,7 @@ fn every_raw_bit_and_no_other_is_in_the_raw_stream() {
         raw_bits += bucket_bits(lz::bucket(distance.get())) + ResidualTree::raw_bits(len);
     }
     let data = vec![0u8; data_len as usize];
-    let coded = encode_tokens_with(&data, Reach::Standard, &tokens);
+    let coded = encode_tokens_with(&data, &tokens);
     let (header, _) = split_token_header(&coded).expect("the encoder wrote a header");
     assert!(raw_bits > 8, "{raw_bits}: the case spans bytes");
     assert_eq!(header.raw_len, u64::from(raw_bits.div_ceil(8)));
@@ -1457,7 +1464,7 @@ fn the_literal_stream_is_the_tail_of_the_coded_bytes() {
     // (32 flags) is the rest.
     let data: Vec<u8> = (0..OVERRUN_TOKENS).collect();
     let tokens: Vec<Token> = data.iter().map(|&byte| Token::Literal(byte)).collect();
-    let coded = encode_tokens_with(&data, Reach::Standard, &tokens);
+    let coded = encode_tokens_with(&data, &tokens);
     let (header, streams) = split_token_header(&coded).expect("the encoder wrote a header");
     assert_eq!(header.coded_len, streams.len() as u64);
     let literal_len = usize::try_from(header.literal_len).expect("a few bytes");
@@ -1481,7 +1488,7 @@ fn the_literal_stream_is_the_tail_of_the_coded_bytes() {
 fn a_frame_that_codes_no_literal_writes_no_literal_stream() {
     // The binary coder's flush is four bytes: a frame with nothing to
     // put in it leaves it out.
-    let coded = encode_tokens_with(&[], Reach::Standard, &[]);
+    let coded = encode_tokens_with(&[], &[]);
     let (header, streams) = split_token_header(&coded).expect("the encoder wrote a header");
     assert_eq!(header.literal_len, 0);
     assert_eq!(header.coded_len, streams.len() as u64);

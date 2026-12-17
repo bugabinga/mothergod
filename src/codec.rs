@@ -63,7 +63,6 @@ use std::thread;
 
 use crate::coder::binary::{BinaryDecoder, BinaryEncoder};
 use crate::coder::raw::{BitReader, BitWriter};
-use crate::coder::{Decoder, Encoder};
 use crate::filters::{
     self,
     select::{Candidate, Streaming},
@@ -71,7 +70,7 @@ use crate::filters::{
 use crate::literal::Context;
 use crate::literal::bit_mix::BitMix;
 use crate::lz::{self, Reach, RepCache, RepSlot, Token};
-use crate::model::Model;
+use crate::model::{Decisions, TREE_NODES};
 use crate::{Error, Level, fan_out, rejoin, try_with_capacity};
 
 /// Largest output length [`decode`] accepts, checked before any
@@ -128,7 +127,7 @@ use crate::{Error, Level, fan_out, rejoin, try_with_capacity};
 pub const MAX_DECODED_LEN: u32 = 256 * 1024 * 1024;
 
 /// Which of the three kinds a token codes as: the flag symbol coded
-/// before every token.
+/// before every token, as a unary run ([`FLAG_MAX`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum FlagKind {
     Literal = 0,
@@ -137,14 +136,13 @@ enum FlagKind {
 }
 
 impl FlagKind {
-    /// The [`Model`] symbol this kind codes as.
+    /// The unary symbol this kind codes as.
     const fn index(self) -> usize {
         self as usize
     }
 
-    /// Inverse of [`Self::index`]. `models.flag`'s alphabet is
-    /// [`FLAG_ALPHABET`] (3), so [`Model::decode`] never returns anything
-    /// past `Rep`.
+    /// Inverse of [`Self::index`]. [`Decisions::decode_unary`] at
+    /// [`FLAG_MAX`] never returns anything past `Rep`.
     const fn from_index(index: usize) -> Self {
         match index {
             0 => Self::Literal,
@@ -162,8 +160,18 @@ enum CopyKind {
     Rep,
 }
 
-/// Alphabet size of the flag [`Model`]s: exactly [`FlagKind`]'s three symbols.
-const FLAG_ALPHABET: usize = 3;
+/// The largest [`FlagKind::index`]: a flag codes as a unary run of this
+/// many decisions at most ([`Decisions::encode_unary`]), the first telling
+/// a literal from a copy and the second a match from a rep.
+const FLAG_MAX: usize = 2;
+
+/// The largest [`RepSlot::index`], a unary run like the flag's.
+const SLOT_MAX: usize = lz::REP_SLOTS - 1;
+
+const _: () = assert!(
+    lz::LENGTH_BUCKETS <= TREE_NODES && lz::Reach::Far.offset_buckets() <= TREE_NODES,
+    "a bucket symbol fits the tree that codes it"
+);
 
 /// The adaptive tables `Method::Lz` drives, bundled so encode and decode
 /// construct and thread them identically.
@@ -171,35 +179,49 @@ struct Models {
     /// Class (b)'s literal walk (ADR-0085): one per frame/trial, coded
     /// through the frame's literal stream, never the token stream.
     bit_mix: BitMix,
-    /// One flag table per "was the previous token a copy" state: a literal
+    /// One flag run per "was the previous token a copy" state: a literal
     /// run and a post-copy position have different flag distributions worth
-    /// modeling separately. Indexed by [`Context::after_copy`].
-    flag: [Model; 2],
-    /// [`Token::Match`]'s own copy-length [`Model`], independent of
+    /// modeling separately. Indexed by [`flag_base`] of
+    /// [`Context::after_copy`].
+    flag: Decisions,
+    /// [`Token::Match`]'s own copy-length bucket tree, independent of
     /// `length_rep` (`research/JOURNAL.md` S2-A109/S2-A110,
     /// `docs/adr/0057-wire-the-match-rep-length-model-split.md`).
-    length_match: Model,
-    /// [`Token::Rep`]'s own copy-length [`Model`], independent of
+    length_match: Decisions,
+    /// [`Token::Rep`]'s own copy-length bucket tree, independent of
     /// `length_match`, same lifetime.
-    length_rep: Model,
+    length_rep: Decisions,
     /// [`ResidualTree`] beside `length_match`: codes the bits below a
     /// match length's bucket.
     length_match_residual: ResidualTree,
     /// [`ResidualTree`] beside `length_rep`, same lifetime.
     length_rep_residual: ResidualTree,
-    /// [`OFFSET_LEN_STATES`] independent match-distance [`Model`]s, indexed
-    /// by [`offset_len_state`] of the triggering [`Token::Match`]'s own
-    /// length (`research/JOURNAL.md` S2-A111/S2-A112,
-    /// `docs/adr/0058-wire-the-offset-length-state-split.md`), each over
-    /// the frame's [`Reach::offset_buckets`]. Never consulted for a
-    /// [`Token::Rep`], which has no `offset` symbol at all.
-    offset_len: [Model; OFFSET_LEN_STATES],
-    slot: Model,
+    /// [`OFFSET_LEN_STATES`] independent match-distance bucket trees, one
+    /// per [`TREE_NODES`] slots, selected by [`offset_len_state`] of the
+    /// triggering [`Token::Match`]'s own length (`research/JOURNAL.md`
+    /// S2-A111/S2-A112,
+    /// `docs/adr/0058-wire-the-offset-length-state-split.md`). Never
+    /// consulted for a [`Token::Rep`], which has no `offset` symbol at all.
+    offset_len: Decisions,
+    /// The rep slot's unary run, [`SLOT_MAX`] decisions.
+    slot: Decisions,
+}
+
+/// The first slot of the flag run [`Models::flag`] holds for `flag_table`
+/// (`0` or `1`, [`Context::after_copy`]): [`FLAG_MAX`] slots a run.
+const fn flag_base(flag_table: usize) -> usize {
+    flag_table * FLAG_MAX
+}
+
+/// The first slot of the bucket tree [`Models::offset_len`] holds for
+/// `len`'s [`offset_len_state`].
+fn offset_base(len: u32) -> usize {
+    offset_len_state(len) * TREE_NODES
 }
 
 impl Models {
-    fn new(reach: Reach) -> Self {
-        crate::abort_on_oom(Self::try_new(reach))
+    fn new() -> Self {
+        crate::abort_on_oom(Self::try_new())
     }
 
     /// The one statement of the fresh tables, returning `Err` if the
@@ -208,33 +230,16 @@ impl Models {
     /// allocation-discipline, `tests/torture.rs`, #453); every encode path
     /// keeps [`Self::new`], this with an abort, where an allocator failure
     /// this small is already a fatal condition for the whole process.
-    /// `reach` sizes the offset alphabet, the one table a frame's reach
-    /// changes.
-    fn try_new(reach: Reach) -> Result<Self, std::collections::TryReserveError> {
-        let offset_buckets = reach.offset_buckets();
+    fn try_new() -> Result<Self, std::collections::TryReserveError> {
         Ok(Self {
             bit_mix: BitMix::try_new()?,
-            flag: [
-                Model::try_new(FLAG_ALPHABET)?,
-                Model::try_new(FLAG_ALPHABET)?,
-            ],
-            length_match: Model::try_new(lz::LENGTH_BUCKETS)?,
-            length_rep: Model::try_new(lz::LENGTH_BUCKETS)?,
+            flag: Decisions::try_new(2 * FLAG_MAX)?,
+            length_match: Decisions::try_new(TREE_NODES)?,
+            length_rep: Decisions::try_new(TREE_NODES)?,
             length_match_residual: ResidualTree::try_new(lz::LENGTH_BUCKETS)?,
             length_rep_residual: ResidualTree::try_new(lz::LENGTH_BUCKETS)?,
-            // One `Model::try_new` call per `OFFSET_LEN_STATES` entry
-            // (`std::array::try_from_fn` is not yet stable): the array
-            // literal's length is checked against `[Model;
-            // OFFSET_LEN_STATES]` by the compiler, so a future change to
-            // that constant without updating this list fails to build
-            // rather than silently constructing the wrong count.
-            offset_len: [
-                Model::try_new(offset_buckets)?,
-                Model::try_new(offset_buckets)?,
-                Model::try_new(offset_buckets)?,
-                Model::try_new(offset_buckets)?,
-            ],
-            slot: Model::try_new(lz::REP_SLOTS)?,
+            offset_len: Decisions::try_new(OFFSET_LEN_STATES * TREE_NODES)?,
+            slot: Decisions::try_new(SLOT_MAX)?,
         })
     }
 }
@@ -248,11 +253,11 @@ fn bucket_bits(b: usize) -> u32 {
     u32::try_from(b).expect("bucket index is small, always fits u32")
 }
 
-/// A copy token's length models, bucket [`Model`] and the [`ResidualTree`]
+/// A copy token's length models, the bucket tree and the [`ResidualTree`]
 /// beside it: [`Models::length_match`] and its residual for
 /// [`CopyKind::Match`], `length_rep` and its residual for [`CopyKind::Rep`].
 /// [`EncodeSink`] and every [`DecodeSink`] select through here.
-fn length_models(models: &mut Models, kind: CopyKind) -> (&mut Model, &mut ResidualTree) {
+fn length_models(models: &mut Models, kind: CopyKind) -> (&mut Decisions, &mut ResidualTree) {
     match kind {
         CopyKind::Match => (&mut models.length_match, &mut models.length_match_residual),
         CopyKind::Rep => (&mut models.length_rep, &mut models.length_rep_residual),
@@ -353,20 +358,24 @@ fn walk_tokens(tokens: &[Token], data: &[u8], models: &mut Models, sink: &mut En
 }
 
 /// Codes a token's flag/length/offset/slot symbols through the token
-/// [`Encoder`], the raw bits below a length's or a distance's bucket into
-/// the raw [`BitWriter`], and its literal bytes through the literal
+/// [`BinaryEncoder`], the raw bits below a length's or a distance's bucket
+/// into the raw [`BitWriter`], and its literal bytes through the literal
 /// [`BinaryEncoder`], for [`walk_tokens`]: three streams, because the
-/// literal walk's probabilities are fixed-point integers the division-free
-/// coder takes (ADR-0085) and a raw bit needs no coder at all (ADR-0087).
+/// token symbols are binary decisions the division-free coder takes
+/// (ADR-0088), the literal walk's probabilities are fixed-point integers
+/// it takes too (ADR-0085), and a raw bit needs no coder at all
+/// (ADR-0087).
 struct EncodeSink<'a> {
-    ac: &'a mut Encoder,
+    tokens: &'a mut BinaryEncoder,
     raw: &'a mut BitWriter,
     literals: &'a mut BinaryEncoder,
 }
 
 impl EncodeSink<'_> {
     fn flag(&mut self, models: &mut Models, flag_table: usize, kind: FlagKind) {
-        models.flag[flag_table].encode(self.ac, kind.index());
+        models
+            .flag
+            .encode_unary(self.tokens, flag_base(flag_table), kind.index(), FLAG_MAX);
     }
 
     fn literal(&mut self, models: &mut Models, context: Context, byte: u8) {
@@ -383,11 +392,11 @@ impl EncodeSink<'_> {
 
     fn length(&mut self, models: &mut Models, kind: CopyKind, value: u32) {
         let (bucket, residual) = length_models(models, kind);
-        bucket.encode(self.ac, lz::bucket(value));
-        residual.encode(self.ac, self.raw, value);
+        bucket.encode_tree(self.tokens, 0, lz::bucket(value));
+        residual.encode(self.tokens, self.raw, value);
     }
 
-    /// The [`lz::bucket`] symbol through the model [`offset_len_state`]
+    /// The [`lz::bucket`] symbol through the tree [`offset_len_state`]
     /// selects, then `value`'s residual low bits within that bucket as raw,
     /// unmodeled bits in the raw stream. `len` is the triggering [`Token::Match`]'s own
     /// already-emitted length: [`walk_tokens`] never calls this for a
@@ -395,12 +404,14 @@ impl EncodeSink<'_> {
     /// [`Token::Literal`].
     fn offset(&mut self, models: &mut Models, len: u32, value: u32) {
         let b = lz::bucket(value);
-        models.offset_len[offset_len_state(len)].encode(self.ac, b);
+        models
+            .offset_len
+            .encode_tree(self.tokens, offset_base(len), b);
         self.raw.write(value, bucket_bits(b));
     }
 
     fn slot(&mut self, models: &mut Models, symbol: usize) {
-        models.slot.encode(self.ac, symbol);
+        models.slot.encode_unary(self.tokens, 0, symbol, SLOT_MAX);
     }
 }
 
@@ -411,12 +422,13 @@ impl EncodeSink<'_> {
 /// Panics under the same condition as [`encode_tokens_with`], which this
 /// delegates to.
 fn encode_tokens(data: &[u8], reach: Reach) -> Vec<u8> {
-    encode_tokens_with(data, reach, &lz::parse_rounds(data, reach, lz::DP_ROUNDS))
+    encode_tokens_with(data, &lz::parse_rounds(data, reach, lz::DP_ROUNDS))
 }
 
 /// Shared body of [`encode_tokens`] and the codec tests: encodes already-parsed
-/// `tokens`, every distance of which is within `reach`, through the
-/// context-mixing pipeline and returns the real payload bytes.
+/// `tokens` through the token, raw bit and literal coders and returns the
+/// real payload bytes. The payload's selector declares the reach every
+/// token distance is within; the coders do not read it.
 ///
 /// # Panics
 ///
@@ -424,14 +436,14 @@ fn encode_tokens(data: &[u8], reach: Reach) -> Vec<u8> {
 /// header field is a `u32`, the same bound [`lz::parse_greedy`] already
 /// enforces. [`crate::compress`] checks this before calling in, so
 /// nothing reachable from the public API hits it today.
-fn encode_tokens_with(data: &[u8], reach: Reach, tokens: &[Token]) -> Vec<u8> {
+fn encode_tokens_with(data: &[u8], tokens: &[Token]) -> Vec<u8> {
     let declared_len = u32::try_from(data.len())
         .expect("codec::encode: input longer than u32::MAX is not supported yet");
     let token_count = u32::try_from(tokens.len())
         .expect("token count bounded by input length, already checked to fit u32 above");
 
-    let mut models = Models::new(reach);
-    let mut ac = Encoder::new();
+    let mut models = Models::new();
+    let mut token_coder = BinaryEncoder::new();
     let mut raw = BitWriter::new();
     let mut literals = BinaryEncoder::new();
     walk_tokens(
@@ -439,13 +451,13 @@ fn encode_tokens_with(data: &[u8], reach: Reach, tokens: &[Token]) -> Vec<u8> {
         data,
         &mut models,
         &mut EncodeSink {
-            ac: &mut ac,
+            tokens: &mut token_coder,
             raw: &mut raw,
             literals: &mut literals,
         },
     );
 
-    let token_stream = ac.finish();
+    let token_stream = token_coder.finish();
     // Empty when no token had a raw bit: the writer pads only a started
     // byte.
     let raw_stream = raw.finish();
@@ -509,18 +521,15 @@ const RESIDUAL_MODELED_BITS: u32 = 4;
 /// its own bucket's slice, and a `b` below the `buckets` the tree was
 /// built for stays inside `nodes`.
 struct ResidualTree {
-    nodes: Vec<Model>,
+    nodes: Decisions,
 }
 
 impl ResidualTree {
     /// A fresh tree, or `Err` if the allocator refuses (hard rule 2).
     fn try_new(buckets: usize) -> Result<Self, std::collections::TryReserveError> {
-        let count = buckets << RESIDUAL_MODELED_BITS;
-        let mut nodes = try_with_capacity(count)?;
-        for _ in 0..count {
-            nodes.push(Model::try_new(2)?);
-        }
-        Ok(Self { nodes })
+        Ok(Self {
+            nodes: Decisions::try_new(buckets << RESIDUAL_MODELED_BITS)?,
+        })
     }
 
     /// Residual bit count of bucket `b`, split into `(modeled, raw)`: the
@@ -537,40 +546,41 @@ impl ResidualTree {
         Self::split(lz::bucket(value)).1
     }
 
-    /// Hands `code` each node on the path of `value`'s modeled residual
-    /// bits, most significant first, with the bit taken there: the one walk
-    /// that [`Self::encode`] codes.
-    fn walk(&mut self, value: u32, mut code: impl FnMut(&mut Model, usize)) {
+    /// Hands `code` each node's slot on the path of `value`'s modeled
+    /// residual bits, most significant first, with the bit taken there: the
+    /// one walk that [`Self::encode`] codes.
+    fn walk(value: u32, mut code: impl FnMut(usize, bool)) {
         let b = lz::bucket(value);
         let (modeled, raw) = Self::split(b);
         let base = b << RESIDUAL_MODELED_BITS;
         let mut node = 1usize;
         for shift in (raw..raw + modeled).rev() {
-            let bit = ((value >> shift) & 1) as usize;
-            code(&mut self.nodes[base + node], bit);
-            node = node * 2 + bit;
+            let bit = (value >> shift) % 2 == 1;
+            code(base + node, bit);
+            node = node * 2 + usize::from(bit);
         }
     }
 
     /// Codes `value`'s residual bits below its [`lz::bucket`]: the top
-    /// `min(b, RESIDUAL_MODELED_BITS)` through this tree into `ac`, most
+    /// `min(b, RESIDUAL_MODELED_BITS)` through this tree into `tokens`, most
     /// significant first, then the rest into `raw`.
-    fn encode(&mut self, ac: &mut Encoder, raw: &mut BitWriter, value: u32) {
-        self.walk(value, |model, bit| model.encode(ac, bit));
+    fn encode(&mut self, tokens: &mut BinaryEncoder, raw: &mut BitWriter, value: u32) {
+        let nodes = &mut self.nodes;
+        Self::walk(value, |slot, bit| nodes.encode(tokens, slot, bit));
         raw.write(value, Self::raw_bits(value));
     }
 
     /// Inverse of [`Self::encode`] for the decoded bucket `b`: returns the
     /// whole value, `(1 << b) | residual`. Never panics on adversarial
-    /// input: `b` is a decoded bucket symbol, always below the `buckets`
-    /// this tree was built for, and [`Model::decode`] and
+    /// input: `b` is a decoded bucket symbol the caller has checked below
+    /// the `buckets` this tree was built for, and [`Decisions::decode`] and
     /// [`BitReader::read`] are panic-free on any input.
-    fn decode(&mut self, ac: &mut Decoder, raw: &mut BitReader, b: usize) -> u32 {
+    fn decode(&mut self, tokens: &mut BinaryDecoder<'_>, raw: &mut BitReader, b: usize) -> u32 {
         let (modeled, raw_bits) = Self::split(b);
         let base = b << RESIDUAL_MODELED_BITS;
         let mut node = 1usize;
         for _ in 0..modeled {
-            node = node * 2 + self.nodes[base + node].decode(ac);
+            node = node * 2 + usize::from(self.nodes.decode(tokens, base + node));
         }
         // `node` is a leading 1 over the `modeled` decoded bits, so
         // shifting it left by `raw_bits` already places the bucket's own bit.
@@ -671,7 +681,7 @@ fn trial_body(data: &[u8], candidate: Candidate, reach: Reach) -> Vec<u8> {
 fn quick_trial(data: &[u8], candidate: Candidate, reach: Reach, rounds: usize) -> Trial {
     let filtered = apply_filter(candidate, data);
     let tokens = lz::parse_rounds(&filtered, reach, rounds);
-    let body = encode_tokens_with(&filtered, reach, &tokens);
+    let body = encode_tokens_with(&filtered, &tokens);
     (candidate, reach, body)
 }
 
@@ -1120,32 +1130,58 @@ trait DecodeSink {
     ) -> Result<Context, Self::Err>;
 }
 
+/// Rejects a decoded bucket symbol past its alphabet: a tree has more
+/// leaves than the alphabet it codes ([`TREE_NODES`]), so a corrupt stream
+/// can name a bucket the encoder never writes.
+fn ensure_bucket(b: usize, alphabet: usize) -> Result<usize, Error> {
+    if b < alphabet {
+        Ok(b)
+    } else {
+        Err(Error::Corrupt)
+    }
+}
+
 /// Decodes a copy token's length: the bucket symbol through
-/// the model [`length_models`] selects by `kind`, the residual bits below it
-/// through the [`ResidualTree`] beside that model and `raw`. Mirrors
+/// the tree [`length_models`] selects by `kind`, the residual bits below it
+/// through the [`ResidualTree`] beside that tree and `raw`. Mirrors
 /// [`EncodeSink::length`].
+///
+/// # Errors
+///
+/// [`Error::Corrupt`] if the bucket is past [`lz::LENGTH_BUCKETS`].
 fn decode_length(
     models: &mut Models,
-    ac: &mut Decoder,
+    tokens: &mut BinaryDecoder<'_>,
     raw: &mut BitReader,
     kind: CopyKind,
-) -> u32 {
+) -> Result<u32, Error> {
     let (bucket, residual) = length_models(models, kind);
-    let b = bucket.decode(ac);
-    residual.decode(ac, raw, b)
+    let b = ensure_bucket(bucket.decode_tree(tokens, 0), lz::LENGTH_BUCKETS)?;
+    Ok(residual.decode(tokens, raw, b))
 }
 
 /// Decodes a match's distance: the bucket symbol through whichever of
-/// [`Models::offset_len`]'s [`OFFSET_LEN_STATES`] models [`offset_len_state`]
+/// [`Models::offset_len`]'s [`OFFSET_LEN_STATES`] trees [`offset_len_state`]
 /// of the already-decoded `len` selects, then the residual bits off `raw`,
 /// as `(1 << bucket) | residual_bits`, so never zero. Mirrors
 /// [`EncodeSink::offset`]. Never panics on adversarial input:
-/// `Model::decode` and [`BitReader::read`] are both panic-free on any
-/// input (see their own docs), and the shift is bounded by the same
-/// small-alphabet argument as [`bucket_bits`].
-fn decode_offset(models: &mut Models, ac: &mut Decoder, raw: &mut BitReader, len: u32) -> u32 {
-    let bits = bucket_bits(models.offset_len[offset_len_state(len)].decode(ac));
-    (1u32 << bits) | raw.read(bits)
+/// [`Decisions::decode_tree`] and [`BitReader::read`] are both panic-free on
+/// any input (see their own docs), and the shift is bounded by the checked
+/// bucket, below `reach`'s [`Reach::offset_buckets`].
+///
+/// # Errors
+///
+/// [`Error::Corrupt`] if the bucket is past `reach`'s alphabet.
+fn decode_offset(
+    models: &mut Models,
+    tokens: &mut BinaryDecoder<'_>,
+    raw: &mut BitReader,
+    len: u32,
+    reach: Reach,
+) -> Result<u32, Error> {
+    let b = models.offset_len.decode_tree(tokens, offset_base(len));
+    let bits = bucket_bits(ensure_bucket(b, reach.offset_buckets())?);
+    Ok((1u32 << bits) | raw.read(bits))
 }
 
 /// The shared skeleton behind [`decode`] and [`decode_to_writer`]:
@@ -1166,23 +1202,26 @@ fn decode_tokens<S: DecodeSink>(
         raw,
         literals,
     } = *coded;
-    let mut ac = Decoder::new(tokens);
+    let mut tokens = BinaryDecoder::new(tokens);
     let mut raw = BitReader::new(raw);
     let mut literals = BinaryDecoder::new(literals);
-    let mut models = Models::try_new(reach).map_err(Error::from)?;
+    let mut models = Models::try_new().map_err(Error::from)?;
     let mut reps = RepCache::initial();
     let mut context = Context::default();
     for _ in 0..token_count {
         let flag_table = usize::from(context.after_copy);
-        match FlagKind::from_index(models.flag[flag_table].decode(&mut ac)) {
+        let flag = models
+            .flag
+            .decode_unary(&mut tokens, flag_base(flag_table), FLAG_MAX);
+        match FlagKind::from_index(flag) {
             FlagKind::Literal => {
                 ensure_room(sink.len(), 1, declared_len)?;
                 let byte = sink.literal(&mut models, &mut literals, context)?;
                 context = context.after_literal(byte);
             }
             FlagKind::Match => {
-                let len = decode_length(&mut models, &mut ac, &mut raw, CopyKind::Match);
-                let distance = decode_offset(&mut models, &mut ac, &mut raw, len);
+                let len = decode_length(&mut models, &mut tokens, &mut raw, CopyKind::Match)?;
+                let distance = decode_offset(&mut models, &mut tokens, &mut raw, len, reach)?;
                 let distance =
                     NonZeroU32::new(distance).expect("decode_offset's result is always >= 1");
                 ensure_within_window(distance, reach)?;
@@ -1193,8 +1232,8 @@ fn decode_tokens<S: DecodeSink>(
             FlagKind::Rep => {
                 // RepSlot::from_index documents why models.slot's decode
                 // is safe to feed it directly.
-                let slot = RepSlot::from_index(models.slot.decode(&mut ac));
-                let len = decode_length(&mut models, &mut ac, &mut raw, CopyKind::Rep);
+                let slot = RepSlot::from_index(models.slot.decode_unary(&mut tokens, 0, SLOT_MAX));
+                let len = decode_length(&mut models, &mut tokens, &mut raw, CopyKind::Rep)?;
                 let distance = reps.get(slot);
                 ensure_room(sink.len(), len as usize, declared_len)?;
                 context = sink.copy(len, distance, context)?;

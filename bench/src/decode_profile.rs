@@ -10,7 +10,10 @@
 //!
 //! A sample is attributed by its leaf's inline chain, the frames `perf`
 //! expands at the sampled instruction, innermost first: the first frame a
-//! [`RULES`] entry matches decides the stage. Inlining is why the chain and
+//! [`RULES`] entry matches decides the stage, but for the binary coder's
+//! `decode`, which both the literal walk and the token decisions call
+//! (ADR-0088): a [`TOKEN_DECISION`] frame later in the same chain moves
+//! its sample to [`Stage::TokenModel`]. Inlining is why the chain and
 //! not the symbol: `upper_half_masses` and the walk both compile into
 //! `decode_logit_sse`, and `ln` runs inside both `logistic_mix_node` and
 //! `Logit::position`, so the symbol alone cannot tell them apart. Callers
@@ -49,7 +52,8 @@ pub enum Stage {
     LiteralRest,
     /// The float functions of `compiler_builtins`, inline or called.
     Libm,
-    /// Token flags, lengths, slots and buckets, and the token loop.
+    /// Token flags, lengths, slots and buckets, the binary decisions they
+    /// code through, and the token loop.
     TokenModel,
     /// `decode_offset`, and every raw bit: a distance's below its bucket
     /// and a length's below its tree (ADR-0087).
@@ -159,7 +163,7 @@ pub enum TokenClass {
 /// Function paths and the stage each one decides, matched against a
 /// frame's path suffix (see [`segments`]). Every path but a
 /// [`Stage::Libm`] one names a function in `src/`, one segment where the
-/// name is defined once, two where it is not (`Model::decode`); a test
+/// name is defined once, two where it is not (`Decisions::decode`); a test
 /// holds that, so a renamed function fails CI instead of moving its time
 /// to [`Stage::Rest`].
 ///
@@ -190,7 +194,10 @@ pub const RULES: &[(&[&str], Stage)] = &[
     (&["floor"], Stage::Libm),
     (&["round"], Stage::Libm),
     (&["fma"], Stage::Libm),
-    (&["Model", "decode"], Stage::TokenModel),
+    (&["Decisions", "decode"], Stage::TokenModel),
+    (&["decode_unary"], Stage::TokenModel),
+    (&["decode_tree"], Stage::TokenModel),
+    (&["decode_length"], Stage::TokenModel),
     (&["decode_tokens"], Stage::TokenModel),
     (&["BitReader", "read"], Stage::OffsetBits),
     (&["decode_offset"], Stage::OffsetBits),
@@ -198,6 +205,12 @@ pub const RULES: &[(&[&str], Stage)] = &[
     (&["copy_back"], Stage::Copy),
     (&["after_copy"], Stage::Copy),
 ];
+
+/// The frame that marks a [`Stage::BitDecode`] sample as a token decision's:
+/// `Decisions::decode` is the only caller of the binary coder's `decode`
+/// outside the literal walk, so a chain that reaches it is a token bit, and
+/// every other [`Stage::BitDecode`] chain is a literal's.
+const TOKEN_DECISION: &[&str] = &["Decisions", "decode"];
 
 /// Lowest address of the x86-64 kernel half: a leaf at or above it is
 /// kernel code, which `perf` cannot name under `kptr_restrict`.
@@ -260,15 +273,18 @@ pub fn rule_stage(name: &str) -> Option<Stage> {
     let path = segments(name);
     RULES
         .iter()
-        .find(|(rule, _)| {
-            path.len() >= rule.len()
-                && path
-                    .iter()
-                    .rev()
-                    .zip(rule.iter().rev())
-                    .all(|(a, b)| a == b)
-        })
+        .find(|(rule, _)| ends_with_rule(&path, rule))
         .map(|(_, stage)| *stage)
+}
+
+/// Whether `path` ends in every segment of `rule`.
+fn ends_with_rule(path: &[String], rule: &[&str]) -> bool {
+    path.len() >= rule.len()
+        && path
+            .iter()
+            .rev()
+            .zip(rule.iter().rev())
+            .all(|(a, b)| a == b)
 }
 
 /// One frame line of `perf script` output.
@@ -317,7 +333,9 @@ struct Block {
     /// The sampled address, the first frame's; every frame of the leaf's
     /// inline chain carries it.
     leaf: Option<u64>,
-    /// The stage the first matching frame decided.
+    /// The stage the first matching frame decided, or [`Stage::TokenModel`]
+    /// where that was the binary coder's `decode` under a
+    /// [`TOKEN_DECISION`] frame.
     stage: Option<Stage>,
     /// Whether a frame of another address, a caller, has been read.
     past_leaf: bool,
@@ -367,10 +385,16 @@ impl Tally {
             if *open.leaf.get_or_insert(frame.ip) != frame.ip {
                 open.past_leaf = true;
             }
-            if open.past_leaf || open.stage.is_some() {
+            if open.past_leaf {
                 continue;
             }
-            open.stage = rule_stage(frame.name).or_else(|| object_stage(&frame));
+            match open.stage {
+                None => open.stage = rule_stage(frame.name).or_else(|| object_stage(&frame)),
+                Some(Stage::BitDecode) if ends_with_rule(&segments(frame.name), TOKEN_DECISION) => {
+                    open.stage = Some(Stage::TokenModel);
+                }
+                Some(_) => {}
+            }
         }
         self.close(block);
         Ok(())
@@ -883,10 +907,10 @@ mod tests {
     #[test]
     fn a_rule_matches_a_path_suffix_and_never_a_part_of_a_segment() {
         assert_eq!(
-            rule_stage("<mothergod::model::Model>::decode"),
+            rule_stage("<mothergod::model::Decisions>::decode"),
             Some(Stage::TokenModel)
         );
-        // The coder's inlined `decode` is not `Model::decode`.
+        // The coder's inlined `decode` is not `Decisions::decode`.
         assert_eq!(rule_stage("decode"), None);
         // An SSE `update` is not `Literal::update`.
         assert_eq!(rule_stage("update<mothergod::sse::Logit>"), None);
@@ -980,6 +1004,32 @@ mod tests {
         );
         // The dividing coder's `decode` is not the binary coder's.
         assert_eq!(rule_stage("<mothergod::coder::Decoder>::decode"), None);
+    }
+
+    /// Two samples of the binary coder's `decode`, built and not recorded:
+    /// a token decision's, whose chain runs through `Decisions::decode`,
+    /// and a literal bit's, whose chain runs through the walk.
+    const BINARY_DECODE_SCRIPT: &str = "   1001001 \n\
+\t    5a2aff2aa5e9 <mothergod::coder::binary::BinaryDecoder>::decode (inlined)\n\
+\t    5a2aff2aa5e9 <mothergod::model::Decisions>::decode (inlined)\n\
+\t    5a2aff2aa5e9 <mothergod::model::Decisions>::decode_tree (inlined)\n\
+\t    5a2aff2aa5e9 mothergod::codec::decode_tokens::<mothergod::codec::VecSink> (mothergod)\n\
+\n\
+   2002002 \n\
+\t    5a2aff2aa6a0 <mothergod::coder::binary::BinaryDecoder>::decode (inlined)\n\
+\t    5a2aff2aa6a0 <mothergod::literal::bit_mix::BitMix>::walk::<mothergod::codec::VecSink::literal::{closure#0}> (inlined)\n\
+\t    5a2aff2aa6a0 mothergod::codec::decode_tokens::<mothergod::codec::VecSink> (mothergod)\n";
+
+    #[test]
+    fn the_binary_coders_decode_is_a_token_decision_only_under_decisions() {
+        // Without the chain's second look both samples are `BitDecode`, and
+        // the literal row would hold every token bit's time.
+        let mut tally = Tally::default();
+        tally.add(BINARY_DECODE_SCRIPT).expect("well-formed");
+        assert_eq!(tally.samples, 2);
+        assert_eq!(period(&tally, Stage::TokenModel), 1_001_001);
+        assert_eq!(period(&tally, Stage::BitDecode), 2_002_002);
+        assert_eq!(tally.total(), 3_003_003);
     }
 
     #[test]

@@ -292,6 +292,11 @@ const _: () = assert!(
     "a count at the limit fits its field"
 );
 
+const _: () = assert!(
+    PROBABILITY_BITS <= UNIT_BITS,
+    "a slot's probability widens to the coder's fixed point by a left shift"
+);
+
 /// Fraction bits of a [`RECIPROCALS`] entry.
 const RECIPROCAL_BITS: u32 = 24;
 
@@ -313,15 +318,17 @@ const RECIPROCALS: [i64; 1 << COUNT_BITS] = {
 /// An expert's adaptive bit probabilities, one `u32` a slot: the
 /// probability in the high [`PROBABILITY_BITS`], the count in the low
 /// [`COUNT_BITS`], lpaq1's `StateMap` entry. No float touches a slot: the
-/// stretch table is indexed by a shift of it.
+/// stretch table is indexed by a shift of it. The token stream's decisions
+/// are slots too ([`crate::model::Decisions`]), so a rate change here moves
+/// both.
 #[derive(Debug, Clone)]
-struct Slots(Vec<u32>);
+pub(crate) struct Slots(Vec<u32>);
 
 impl Slots {
     /// Probability one half, count zero.
     const FRESH: u32 = 1 << 31;
 
-    fn try_new(slots: usize) -> Result<Self, std::collections::TryReserveError> {
+    pub(crate) fn try_new(slots: usize) -> Result<Self, std::collections::TryReserveError> {
         crate::try_filled_vec(slots, Self::FRESH).map(Self)
     }
 
@@ -333,11 +340,18 @@ impl Slots {
         (((self.0[slot] >> COUNT_BITS) + (1 << (shift - 1))) >> shift) as usize
     }
 
+    /// The probability that the slot's next bit is `1`, in
+    /// [`crate::coder::binary::PROBABILITY_BITS`] fixed point.
+    #[inline]
+    pub(crate) fn probability_of_one(&self, slot: usize) -> u32 {
+        (self.0[slot] >> COUNT_BITS) << (UNIT_BITS - PROBABILITY_BITS)
+    }
+
     /// Moves the slot `1 / (count + 1.5)` of the way to `bit`, rounding
     /// the step toward minus infinity, and counts the update up to
     /// [`COUNTER_LIMIT`].
     #[inline]
-    fn update(&mut self, slot: usize, bit: bool) {
+    pub(crate) fn update(&mut self, slot: usize, bit: bool) {
         let value = self.0[slot];
         let count = value % (1 << COUNT_BITS);
         let p = i64::from(value >> COUNT_BITS);

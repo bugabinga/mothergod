@@ -1,24 +1,27 @@
 use proptest::prelude::*;
 
-use super::tests::roundtrip_symbols;
+use super::tests::{roundtrip_tree, roundtrip_unary};
 
-/// Alphabet size 2..64 (every hand-written example above falls in this
-/// range), symbol stream length 0..300 (`Model::decode`'s scan is
-/// `O(alphabet)` per symbol, so this stays cheap at proptest's default
-/// case count without needing a `PROPTEST_CASES`-scaled profile the way
-/// `lib.rs`'s heavier `compress`-driven property does).
-fn symbols_and_alphabet() -> impl Strategy<Value = (usize, Vec<usize>)> {
-    (2usize..64).prop_flat_map(|alphabet| {
-        proptest::collection::vec(0..alphabet, 0..300).prop_map(move |symbols| (alphabet, symbols))
+/// A unary max of 1 to 5 and a stream of symbols up to it, 0 to 300 long.
+fn unary_stream() -> impl Strategy<Value = (usize, Vec<usize>)> {
+    (1usize..6).prop_flat_map(|max| {
+        proptest::collection::vec(0..=max, 0..300).prop_map(move |symbols| (max, symbols))
     })
 }
 
 proptest! {
-    /// Every symbol decoded back matches what was encoded, swept over
-    /// arbitrary alphabets and streams instead of one example per shape
-    /// (mirrors `mod tests`' `roundtrip_symbols`-based examples).
+    /// Every unary symbol decodes back, swept over maxima and streams
+    /// instead of one example per shape.
     #[test]
-    fn roundtrip_holds_for_arbitrary_symbol_streams((alphabet, symbols) in symbols_and_alphabet()) {
-        roundtrip_symbols(&symbols, alphabet);
+    fn unary_roundtrip_holds_for_arbitrary_streams((max, symbols) in unary_stream()) {
+        roundtrip_unary(&symbols, max);
+    }
+
+    /// Every tree symbol decodes back, over every leaf.
+    #[test]
+    fn tree_roundtrip_holds_for_arbitrary_streams(
+        symbols in proptest::collection::vec(0..super::TREE_NODES, 0..300)
+    ) {
+        roundtrip_tree(&symbols);
     }
 }

@@ -1,209 +1,282 @@
 use super::*;
+use crate::coder::binary::PROBABILITY_BITS;
+use crate::test_support::Xorshift32;
 
-impl Model {
-    pub(crate) fn new(alphabet_len: usize) -> Self {
-        Self::try_new(alphabet_len).expect("test alphabets fit in memory")
+impl Decisions {
+    pub(crate) fn new(slots: usize) -> Self {
+        Self::try_new(slots).expect("test tables fit in memory")
     }
 
-    /// Bits it would cost to code `symbol` under this table's current
-    /// distribution, `-log2(freq[symbol] / total)`, then updates the table
-    /// the same way [`Self::encode`] does. The probe for what a trained
-    /// table prices, no [`Encoder`] involved.
-    pub(crate) fn ideal_cost_bits(&mut self, symbol: usize) -> f64 {
-        let probability = f64::from(self.freq[symbol]) / f64::from(self.total);
-        self.update(symbol);
-        crate::surprisal(probability)
+    /// Bits it would cost to code `bit` at `slot` under its current
+    /// probability, `-log2(p)`, then teaches the slot as [`Self::encode`]
+    /// does. The probe for what a trained slot prices, no coder involved.
+    pub(crate) fn ideal_cost_bit(&mut self, slot: usize, bit: bool) -> f64 {
+        let p_one =
+            f64::from(self.0.probability_of_one(slot)) / f64::from(1u32 << PROBABILITY_BITS);
+        self.0.update(slot, bit);
+        crate::surprisal(if bit { p_one } else { 1.0 - p_one })
+    }
+
+    /// [`Self::ideal_cost_bit`] summed down the unary run of `symbol`, the
+    /// decisions [`Self::encode_unary`] codes.
+    pub(crate) fn ideal_cost_unary(&mut self, base: usize, symbol: usize, max: usize) -> f64 {
+        let mut cost = 0.0;
+        for step in 0..max {
+            let more = symbol > step;
+            cost += self.ideal_cost_bit(base + step, more);
+            if !more {
+                break;
+            }
+        }
+        cost
+    }
+
+    /// [`Self::ideal_cost_bit`] summed down the tree path of `symbol`, the
+    /// decisions [`Self::encode_tree`] codes.
+    pub(crate) fn ideal_cost_tree(&mut self, base: usize, symbol: usize) -> f64 {
+        let mut node = 1usize;
+        let mut cost = 0.0;
+        for shift in (0..TREE_BITS).rev() {
+            let bit = (symbol >> shift) % 2 == 1;
+            cost += self.ideal_cost_bit(base + node, bit);
+            node = 2 * node + usize::from(bit);
+        }
+        cost
     }
 }
 
-pub(super) fn roundtrip_symbols(symbols: &[usize], alphabet_len: usize) {
-    let mut model = Model::new(alphabet_len);
-    let mut enc = Encoder::new();
-    for &s in symbols {
-        model.encode(&mut enc, s);
-    }
-    let bytes = enc.finish();
+/// Pseudo-random symbols below `alphabet`, the fixture every round trip
+/// below shares.
+fn symbols(seed: u32, count: usize, alphabet: usize) -> Vec<usize> {
+    Xorshift32::new(seed)
+        .take(count)
+        .map(|state| state as usize % alphabet)
+        .collect()
+}
 
-    let mut model = Model::new(alphabet_len);
-    let mut dec = Decoder::new(&bytes);
-    let got: Vec<usize> = symbols.iter().map(|_| model.decode(&mut dec)).collect();
+pub(super) fn roundtrip_unary(symbols: &[usize], max: usize) {
+    let mut table = Decisions::new(max.max(1));
+    let mut encoder = BinaryEncoder::new();
+    for &symbol in symbols {
+        table.encode_unary(&mut encoder, 0, symbol, max);
+    }
+    let bytes = encoder.finish();
+
+    let mut table = Decisions::new(max.max(1));
+    let mut decoder = BinaryDecoder::new(&bytes);
+    let got: Vec<usize> = symbols
+        .iter()
+        .map(|_| table.decode_unary(&mut decoder, 0, max))
+        .collect();
+    assert_eq!(got, symbols);
+}
+
+pub(super) fn roundtrip_tree(symbols: &[usize]) {
+    let mut table = Decisions::new(TREE_NODES);
+    let mut encoder = BinaryEncoder::new();
+    for &symbol in symbols {
+        table.encode_tree(&mut encoder, 0, symbol);
+    }
+    let bytes = encoder.finish();
+
+    let mut table = Decisions::new(TREE_NODES);
+    let mut decoder = BinaryDecoder::new(&bytes);
+    let got: Vec<usize> = symbols
+        .iter()
+        .map(|_| table.decode_tree(&mut decoder, 0))
+        .collect();
     assert_eq!(got, symbols);
 }
 
 #[test]
-fn empty_stream_round_trips() {
-    roundtrip_symbols(&[], 4);
+fn an_empty_stream_round_trips() {
+    roundtrip_unary(&[], 2);
+    roundtrip_tree(&[]);
 }
 
 #[test]
-fn single_symbol_round_trips() {
-    roundtrip_symbols(&[0], 2);
-}
-
-#[test]
-fn skewed_frequencies_round_trip() {
-    // Symbol 0 dominates: exercises the near-degenerate coder
-    // intervals hardest, same shape as coder.rs's own coverage but
-    // now driven by the real adaptive table, not a test stand-in.
-    let symbols: Vec<usize> = (0..500).map(|i| usize::from(i % 17 == 0)).collect();
-    roundtrip_symbols(&symbols, 2);
-}
-
-#[test]
-fn full_alphabet_cycles_round_trip() {
-    let symbols: Vec<usize> = (0..2000).map(|i| i % 256).collect();
-    roundtrip_symbols(&symbols, 256);
-}
-
-#[test]
-fn pseudo_random_symbols_round_trip() {
-    let symbols: Vec<usize> = crate::test_support::Xorshift32::new(0x1234_5678)
-        .take(5000)
-        .map(|state| (state % 32) as usize)
-        .collect();
-    roundtrip_symbols(&symbols, 32);
-}
-
-#[test]
-fn rescale_triggers_and_round_trip_still_holds() {
-    // Rate::DEFAULT's limit is 65536 and every update adds its
-    // increment, 12, so a two-symbol alphabet coded
-    // 10,000 times crosses the halving threshold several times over;
-    // round-trip must still hold on the far side of every halving.
-    let symbols: Vec<usize> = (0..10_000).map(|i| usize::from(i % 3 == 0)).collect();
-    roundtrip_symbols(&symbols, 2);
-}
-
-#[test]
-fn independent_models_interleave_on_one_coder() {
-    // The real use this type exists for (JOURNAL S2-D2): a flag model
-    // and a length model, each with their own alphabet and state,
-    // alternating on the same coder stream. Each model instance must
-    // only ever see its own symbols, never the other's.
-    let flags = [1usize, 0, 0, 1, 1, 0, 1];
-    let lengths = [3usize, 15, 0, 7, 2, 9, 1];
-
-    let mut flag_model = Model::new(2);
-    let mut length_model = Model::new(16);
-    let mut enc = Encoder::new();
-    for (&flag, &len) in flags.iter().zip(lengths.iter()) {
-        flag_model.encode(&mut enc, flag);
-        length_model.encode(&mut enc, len);
-    }
-    let bytes = enc.finish();
-
-    let mut flag_model = Model::new(2);
-    let mut length_model = Model::new(16);
-    let mut dec = Decoder::new(&bytes);
-    for (&flag, &len) in flags.iter().zip(lengths.iter()) {
-        assert_eq!(flag_model.decode(&mut dec), flag);
-        assert_eq!(length_model.decode(&mut dec), len);
+fn unary_symbols_round_trip_at_every_max() {
+    for max in 1..=4 {
+        roundtrip_unary(&symbols(0x1234_5678, 500, max + 1), max);
     }
 }
 
 #[test]
-fn ideal_cost_matches_fresh_table_uniform_distribution() {
-    // A fresh 4-symbol table starts uniform (every freq is 1, total 4),
-    // so every symbol's ideal cost is exactly -log2(1/4) = 2 bits.
-    let mut model = Model::new(4);
-    assert!((model.ideal_cost_bits(0) - 2.0).abs() < 1e-9);
+fn a_unary_max_of_zero_codes_nothing() {
+    let mut table = Decisions::new(1);
+    let mut encoder = BinaryEncoder::new();
+    table.encode_unary(&mut encoder, 0, 0, 0);
+    let mut decoder = BinaryDecoder::new(&[]);
+    assert_eq!(table.decode_unary(&mut decoder, 0, 0), 0);
 }
 
 #[test]
-fn ideal_cost_drops_as_a_symbol_gets_more_likely() {
-    // Coding the same symbol repeatedly raises its own frequency
-    // (Rate::DEFAULT's increment), so its ideal cost must strictly
-    // decrease call over call as the table adapts toward it.
-    let mut model = Model::new(4);
-    let first = model.ideal_cost_bits(0);
-    let second = model.ideal_cost_bits(0);
-    let third = model.ideal_cost_bits(0);
+fn tree_symbols_round_trip_over_every_leaf() {
+    let every: Vec<usize> = (0..TREE_NODES).chain((0..TREE_NODES).rev()).collect();
+    roundtrip_tree(&every);
+    roundtrip_tree(&symbols(0x9E37_79B9, 3000, TREE_NODES));
+}
+
+#[test]
+fn a_skewed_stream_round_trips() {
+    // Symbol 0 dominates: the slots saturate toward the coder's clamp, the
+    // near-degenerate intervals the binary coder meets hardest.
+    let skewed: Vec<usize> = (0..5000).map(|i| usize::from(i % 97 == 0) * 17).collect();
+    roundtrip_tree(&skewed);
+    let run: Vec<usize> = (0..5000).map(|i| usize::from(i % 97 == 0)).collect();
+    roundtrip_unary(&run, 2);
+}
+
+#[test]
+fn trees_and_runs_interleave_on_one_coder() {
+    // The real use: a flag run and a bucket tree, each in a table of its
+    // own, alternating on one stream. A table must see only its own
+    // decisions.
+    let flags = symbols(7, 200, 3);
+    let buckets = symbols(11, 200, 24);
+
+    let mut flag = Decisions::new(2);
+    let mut bucket = Decisions::new(TREE_NODES);
+    let mut encoder = BinaryEncoder::new();
+    for (&f, &b) in flags.iter().zip(&buckets) {
+        flag.encode_unary(&mut encoder, 0, f, 2);
+        bucket.encode_tree(&mut encoder, 0, b);
+    }
+    let bytes = encoder.finish();
+
+    let mut flag = Decisions::new(2);
+    let mut bucket = Decisions::new(TREE_NODES);
+    let mut decoder = BinaryDecoder::new(&bytes);
+    for (&f, &b) in flags.iter().zip(&buckets) {
+        assert_eq!(flag.decode_unary(&mut decoder, 0, 2), f);
+        assert_eq!(bucket.decode_tree(&mut decoder, 0), b);
+    }
+}
+
+#[test]
+fn a_fresh_decision_prices_either_bit_at_one_bit() {
+    let mut table = Decisions::new(2);
+    assert!((table.ideal_cost_bit(0, true) - 1.0).abs() < 1e-9);
+    assert!((table.ideal_cost_bit(1, false) - 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_decision_gets_cheaper_as_its_bit_repeats() {
+    let mut table = Decisions::new(1);
+    let first = table.ideal_cost_bit(0, true);
+    let second = table.ideal_cost_bit(0, true);
+    let third = table.ideal_cost_bit(0, true);
     assert!(second < first);
     assert!(third < second);
 }
 
 #[test]
-fn ideal_cost_updates_state_same_as_encode() {
-    // ideal_cost_bits must leave the table in the same state encode
-    // would have: fork two identical tables, drive one through each
-    // path over the same symbols, then confirm they agree from here by
-    // coding one more symbol on top of each and comparing cost.
-    let symbols = [0usize, 1, 0, 2, 0, 1, 3, 0];
-    let mut via_encode = Model::new(4);
-    let mut enc = Encoder::new();
-    for &s in &symbols {
-        via_encode.encode(&mut enc, s);
+fn trees_at_different_bases_do_not_share_slots() {
+    // Training the tree at 0 must leave the tree at TREE_NODES at its fresh
+    // price: TREE_BITS decisions of one bit each.
+    let mut table = Decisions::new(2 * TREE_NODES);
+    for _ in 0..50 {
+        let _ = table.ideal_cost_tree(0, 9);
     }
-    let mut via_ideal_cost = Model::new(4);
-    for &s in &symbols {
-        let _ = via_ideal_cost.ideal_cost_bits(s);
-    }
-    assert!((via_encode.ideal_cost_bits(2) - via_ideal_cost.ideal_cost_bits(2)).abs() < 1e-9);
-}
-
-#[test]
-fn ideal_cost_sum_tracks_real_encoded_length() {
-    // Named corpus (CLAUDE.md hard rule 4): 5000 pseudo-random symbols
-    // over a 32-wide alphabet, the same fixture
-    // pseudo_random_symbols_round_trip above uses. Summed ideal cost is
-    // an estimate, not the real coder's bit-exact output (integer
-    // cumulative-frequency division rounds; the coder also pays a
-    // handful of flush bits at the very end), so this checks closeness,
-    // not equality — the same tolerance shape as literal.rs's vendored
-    // `exp` accuracy check (ADR-0024).
-    let symbols: Vec<usize> = crate::test_support::Xorshift32::new(0x1234_5678)
-        .take(5000)
-        .map(|state| (state % 32) as usize)
-        .collect();
-
-    let mut ideal_cost_model = Model::new(32);
-    let ideal_bits: f64 = symbols
-        .iter()
-        .map(|&s| ideal_cost_model.ideal_cost_bits(s))
-        .sum();
-
-    let mut real_model = Model::new(32);
-    let mut enc = Encoder::new();
-    for &s in &symbols {
-        real_model.encode(&mut enc, s);
-    }
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "encoded length is far below f64's exact integer range (2^53)"
-    )]
-    let real_bits = (enc.finish().len() * 8) as f64;
-
-    let relative_diff = (ideal_bits - real_bits).abs() / real_bits;
+    let trained = table.ideal_cost_tree(0, 9);
+    let fresh = table.ideal_cost_tree(TREE_NODES, 9);
+    assert!(trained < 1.0, "trained tree costs {trained}");
     assert!(
-        relative_diff <= 0.01,
-        "ideal cost: {ideal_bits} bits vs real encoded length: {real_bits} bits, \
-         {relative_diff:.4} relative difference exceeds the 1% budget"
+        (fresh - f64::from(TREE_BITS)).abs() < 1e-9,
+        "fresh tree costs {fresh}"
     );
 }
 
 #[test]
-fn decoding_truncated_stream_does_not_panic() {
-    let symbols: Vec<usize> = (0..200).map(|i| i % 5).collect();
-    let mut model = Model::new(5);
-    let mut enc = Encoder::new();
-    for &s in &symbols {
-        model.encode(&mut enc, s);
+fn a_unary_runs_slots_are_its_own() {
+    // Max 2 owns two slots: the run's second decision is only ever reached
+    // after a one, so a run of zeros never trains it.
+    let mut table = Decisions::new(2);
+    for _ in 0..50 {
+        let _ = table.ideal_cost_unary(0, 0, 2);
     }
-    let bytes = enc.finish();
-    let truncated = &bytes[..bytes.len() / 2];
-
-    let mut model = Model::new(5);
-    let mut dec = Decoder::new(truncated);
-    for _ in &symbols {
-        let _ = model.decode(&mut dec);
-    }
-    // No panic is the assertion: decoded symbols past the real data
-    // are whatever implicit-zero bits produce, never treated as
-    // ground truth here.
+    let second = table.ideal_cost_bit(1, true);
+    assert!(
+        (second - 1.0).abs() < 1e-9,
+        "second decision costs {second}"
+    );
 }
 
 #[test]
-#[should_panic(expected = "Model alphabet must be non-empty")]
-fn try_new_over_no_symbols_panics() {
-    let _ = Model::try_new(0);
+fn ideal_cost_updates_state_the_way_encode_does() {
+    // Two tables over the same symbols, one driven by the pricing probe,
+    // one by the real coder, must agree on the next symbol's price.
+    let stream = symbols(5, 300, 24);
+    let mut priced = Decisions::new(TREE_NODES);
+    for &symbol in &stream {
+        let _ = priced.ideal_cost_tree(0, symbol);
+    }
+    let mut coded = Decisions::new(TREE_NODES);
+    let mut encoder = BinaryEncoder::new();
+    for &symbol in &stream {
+        coded.encode_tree(&mut encoder, 0, symbol);
+    }
+    assert!((priced.ideal_cost_tree(0, 3) - coded.ideal_cost_tree(0, 3)).abs() < 1e-9);
+}
+
+#[test]
+fn ideal_cost_sum_tracks_the_real_coded_length() {
+    // 5,000 pseudo-random symbols over the 24-wide alphabet of a far
+    // reach's distance buckets (`Xorshift32` seed 0x1234_5678). The
+    // summed price is an estimate: the coder quantizes probabilities to 16
+    // bits and flushes four bytes, so the check is closeness, not
+    // equality.
+    let stream = symbols(0x1234_5678, 5000, 24);
+    let mut priced = Decisions::new(TREE_NODES);
+    let ideal: f64 = stream.iter().map(|&s| priced.ideal_cost_tree(0, s)).sum();
+
+    let mut coded = Decisions::new(TREE_NODES);
+    let mut encoder = BinaryEncoder::new();
+    for &symbol in &stream {
+        coded.encode_tree(&mut encoder, 0, symbol);
+    }
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a few thousand bytes, far below f64's exact integer range (2^53)"
+    )]
+    let real = (encoder.finish().len() * 8) as f64;
+    let relative = (ideal - real).abs() / real;
+    assert!(
+        relative <= 0.01,
+        "priced {ideal} bits against {real} coded, {relative:.4} apart"
+    );
+}
+
+#[test]
+fn hostile_bytes_decode_inside_the_alphabet_without_panicking() {
+    // Every stream is a valid stream to some decision sequence, so the
+    // bound the callers lean on, a unary run at most `max` and a tree
+    // symbol below its leaves, holds on any bytes.
+    for seed in 1..40u32 {
+        let bytes: Vec<u8> = Xorshift32::new(seed)
+            .take(64)
+            .map(|state| state.to_le_bytes()[0])
+            .collect();
+        let mut run = Decisions::new(2);
+        let mut tree = Decisions::new(TREE_NODES);
+        let mut decoder = BinaryDecoder::new(&bytes);
+        for _ in 0..200 {
+            assert!(run.decode_unary(&mut decoder, 0, 2) <= 2);
+            assert!(tree.decode_tree(&mut decoder, 0) < TREE_NODES);
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "past its max")]
+fn a_unary_symbol_past_its_max_panics() {
+    let mut table = Decisions::new(2);
+    table.encode_unary(&mut BinaryEncoder::new(), 0, 3, 2);
+}
+
+#[test]
+#[should_panic(expected = "past its")]
+fn a_tree_symbol_past_its_leaves_panics() {
+    let mut table = Decisions::new(TREE_NODES);
+    table.encode_tree(&mut BinaryEncoder::new(), 0, TREE_NODES);
 }

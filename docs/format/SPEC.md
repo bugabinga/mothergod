@@ -16,7 +16,7 @@ first version a 1.0 build writes, no version is ever retired.
 ```
 offset  size  field
 0       4     magic: 0x4D 0x47 0x44 0x43 ("MGDC")
-4       1     format version (currently 24)
+4       1     format version (currently 25)
 5       1     method byte
 6       ...   payload (method-defined)
 end-4   4     check value: CRC-32 of every byte before it, u32 LE
@@ -50,7 +50,8 @@ and sparse contexts and a calibration stage (ADR-0082); 22 gave it
 indirect, record-position and order-8 contexts and a seen-order mixer
 selector (ADR-0083); 23 coded every `Lz` literal through the class (b) walk
 into a literal stream of its own and dropped the column expert (ADR-0085);
-24 wrote every raw bit into a raw bit stream of its own (ADR-0087).
+24 wrote every raw bit into a raw bit stream of its own (ADR-0087); 25 coded
+the token symbols as binary decisions over the binary range coder (ADR-0088).
 
 ## Check value (ADR-0068)
 
@@ -121,11 +122,11 @@ base64 unwrap, reverse, or reverse then delta — `filters::select::pick`
 shortlists candidates, `codec::encode` keeps whichever produces the smallest
 payload) applied to
 the frame data, then optimal-parse LZ tokens (`src/lz.rs`), entropy-coded
-by adaptive flag/length/offset/rep-slot tables (`src/model.rs`) over an
-adaptive range coder (`src/coder.rs`); the literals are coded apart, by
-a three-expert bit-level model (`src/literal/bit_mix.rs`) over a binary
-range coder (`src/coder/binary.rs`), and the raw bits below a length's or
-a distance's bucket are written apart, as they are (`src/coder/raw.rs`).
+by adaptive flag/length/offset/rep-slot binary decisions (`src/model.rs`)
+over a binary range coder (`src/coder/binary.rs`); the literals are coded
+apart, by a three-expert bit-level model (`src/literal/bit_mix.rs`) over a
+binary range coder of its own, and the raw bits below a length's or a
+distance's bucket are written apart, as they are (`src/coder/raw.rs`).
 
 ```
 offset  size  field
@@ -135,8 +136,8 @@ offset  size  field
 10      8     raw bit stream length: the raw bit stream's byte count, u64 LE
 18      8     literal stream length: the literal stream's byte count, u64 LE
 26      8     coded length: the byte count of all three streams, u64 LE
-34      ...   token stream (range coder), then raw bit stream, then literal
-              stream (binary range coder), of the FILTERED bytes
+34      ...   token stream (binary range coder), then raw bit stream, then
+              literal stream (binary range coder), of the FILTERED bytes
 ```
 
 A decoder MUST reject a payload holding fewer stream bytes than the coded
@@ -176,18 +177,46 @@ stream shorter than its decode reads as trailing zero bytes, which can only
 decode to wrong bytes the check value has already refused. `flag` and
 `slot` stay in the token stream, coded identically regardless of candidate.
 
+**Token decisions (ADR-0088).** Every token symbol is a short run of
+binary decisions, each coded through the token stream's binary range
+coder at the probability of its own slot in a table. A slot holds a
+probability `p` that the decision is `1`, in 22-bit fixed point, and a
+count `c`; it starts at `p = 2^21` (one half) and `c = 0`. After each
+decision with bit `b` the slot moves to `p + floor((t - p) * R(c) / 2^24)`,
+where `t` is `2^22 - 1` for `b = 1` and `0` for `b = 0`, `R(c)` is
+the integer nearest `2^24 / (c + 1.5)`, and the division floors toward
+minus infinity; then `c` becomes
+`min(c + 1, 1023)`. This is the rule the literal model's slots use. The
+coder reads `p` as `p << 2`, a 24-bit integer, and splits its range as
+`coder::binary` does for literals, with the 16-bit threshold clamped to
+`[1, 65535]`. A symbol over a small alphabet is a *unary run*: symbol `k`
+of at most `m` is `k` decisions of `1` then one of `0`, the `0` left out
+when `k = m`, decision `i` at slot `i` of the run. A bucket symbol is a
+*tree* of five decisions, most significant bit first, decision `d` at slot
+`node` of the tree, where `node` starts at 1 and becomes `2 * node + bit`;
+a tree owns slots `0` to `31`, slot `0` unused. A decoder MUST reject a
+bucket symbol past its alphabet as `Corrupt`: a length bucket of 17 or
+more, and an offset bucket at or past the frame's reach's bucket count.
+
+**The `flag` symbol.** A unary run of at most 2, `Literal` 0, `Match` 1,
+`Rep` 2, from the run of two slots selected by whether the previous token
+was a copy, so a literal decodes as one decision and a copy as two.
+
+**The `slot` symbol.** A unary run of at most 2 over the three rep slots,
+from one run of two slots.
+
 **The `length` symbol (ADR-0057).** A `Token::Match`'s length and a
-`Token::Rep`'s length are coded through two independent adaptive models,
+`Token::Rep`'s length are coded through two independent trees,
 selected by kind: a rep token's length tends to come from a different
 distribution than a freshly found match's (`research/JOURNAL.md`
 S2-A109/S2-A110). This applies to every candidate, `Candidate::Transpose`
 included, since the length symbol sits outside the literal sub-stream.
 
 **A `Token::Match`'s `offset` symbol (ADR-0058, ADR-0078).** A match's
-distance is coded through one of four independent adaptive models, selected
+distance is coded through one of four independent trees, selected
 by a coarse, saturating bucket of the match's own length: a short match's
 distance tends to come from a different distribution than a long match's
-(`research/JOURNAL.md` S2-A111/S2-A112). Each model's alphabet is the
+(`research/JOURNAL.md` S2-A111/S2-A112). Each tree's alphabet is the
 frame's reach's bucket count, `floor(log2(window)) + 1`: 21 symbols at the
 standard and wide reaches, 24 at the far reach (`lz::Reach::offset_buckets`). This applies to every candidate,
 `Candidate::Transpose` included, and `Token::Rep` never reaches `offset`
@@ -197,10 +226,10 @@ distance to reuse, never a fresh one).
 **A copy length's residual bits (ADR-0061).** A length is a bucket symbol
 (`lz::bucket`) plus the residual bits below that bucket. Its top four
 residual bits (all of them in buckets 0 through 4), most significant
-first, are each coded through an adaptive binary model chosen by the bits
+first, are each coded through an adaptive binary decision chosen by the bits
 already coded in that value and by the bucket: one tree per bucket for
 `Token::Match` lengths and an independent one per bucket for `Token::Rep`
-lengths. Any bits below those four are raw bits. A fresh tree prices
+lengths. Any bits below those four are raw bits. A fresh decision prices
 a bit at exactly one bit, so the gain is adaptation alone: record-shaped
 data repeats exact lengths (`research/JOURNAL.md` S2-A114/S2-A115). A
 distance's residual bits are raw.
