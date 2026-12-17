@@ -243,7 +243,7 @@ release.
   distance bucket and repeat slot codes as binary decisions through the
   division-free coder the literals use. A file an earlier build wrote no
   longer decodes and must be re-compressed. `FORMAT_VERSION` 24 to 25,
-  ADR-0088 (#PR).
+  ADR-0088 (#2168).
 - perf: `-3` compresses on average 16% faster by wall time (5% to 31% per
   file) on the eight Silesia files under 10 MB, one AMD EPYC 9V45 run each,
   because the match finder compares eight bytes at a time. The output is
