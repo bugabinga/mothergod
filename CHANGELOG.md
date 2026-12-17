@@ -353,7 +353,7 @@ release.
   11% faster by wall time (eight Silesia files under 10 MB, 197 s to 175 s
   and 204 s to 182 s in two runs on a 4-core runner), because its 16 MiB
   reach trial starts beside the first trial instead of after it. The output
-  is byte for byte what it was, and peak memory does not grow.
+  is byte for byte what it was, and peak memory does not grow (#2174).
 
 ### Fixed
 
