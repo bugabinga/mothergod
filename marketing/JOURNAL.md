@@ -48,7 +48,7 @@ Fourteenth survey, eleven days after the thirteenth.
 | Watchers | 0 | 0 | same call, `subscribers_count` |
 | External issue authors, excluding machine-filed | 0 of 133 | 0 of 132 | `gh issue list --state all --limit 3000`: 96 `app/claude`, 37 `bugabinga`; 532 `app/github-actions` excluded |
 | External PR authors | 0 of 1473 | 0 of 1432 | `gh pr list --state all --limit 4000`: 1410 `app/claude`, 33 `bugabinga`, 30 `app/dependabot` |
-| mothergod.dev pageloads | 7 in 7d | 4 in 7d | Cloudflare Web Analytics GraphQL, `rumPageloadEventsAdaptiveGroups`, account-level, site tag `7c1ab790…`, window 2026-12-10 00:00 UTC to 12-17 23:59 UTC, `avg { sampleInterval }` 1 on every row; a second fetch grouped by `date` alone returned the same 7 |
+| mothergod.dev pageloads | 7 in 7d | 4 in 7d | Cloudflare Web Analytics GraphQL, `rumPageloadEventsAdaptiveGroups`, account-level, site tag `7c1ab790…`, window 2026-12-10 00:00 UTC to the fetch of 12-17, before 06:54 UTC (the entry's commit), `avg { sampleInterval }` 1 on every row; a second fetch grouped by `date` alone returned the same 7 |
 | Hacker News mentions | 0 | 0 | Algolia API: query `mothergod.dev` returns no hits; query `mothergod`, `hitsPerPage=100`, returns 100 hits, none naming the repo, the domain or compression (filtered on all four text fields); query `bugabinga` returns 9 hits, all titles read, none about the project |
 | lobste.rs submissions | 0 | 0 | `https://lobste.rs/domains/mothergod.dev` still 404 |
 | reddit mentions | not measured | not measured | `reddit.com/search.json` still 403 to the runner IP |
@@ -84,8 +84,11 @@ window. No test fires.
 12-15, four on 12-16. Two carry a `bing.com` referrer, one on each of 12-14
 and 12-16; the rest carry none. Seven loads on one page from one country
 and one device class over three days is the profile of one or two readers
-returning, the second via a search they had made before. It is the first
-search referrer since the 2026-10-29 survey's third Bing reader. China's
+returning. The two `bing.com` loads are the second and third search
+referrals since the 2026-10-29 survey's; the 2026-11-26 survey recorded the
+first, with the same profile (United States, desktop, `/`). Three Bing
+arrivals of one profile in three weeks fit one reader who reaches the site
+by search rather than bookmark; the rows cannot say whether it is one. China's
 mobile reader of the last three surveys left no load this week.
 
 **Caveat, coverage.** The window 2026-12-06 06:50 UTC to 12-10 00:00 UTC
