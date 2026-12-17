@@ -1910,3 +1910,97 @@ fn count_tokens_rejects_exactly_what_decode_rejects() {
         mutated[bit / 8] ^= 1 << (bit % 8);
     }
 }
+
+/// One bucket symbol through the tree at `base` of `table`, as a token
+/// stream a decoder reads back: what a hostile frame names when it codes a
+/// bucket the encoder never writes.
+fn bucket_stream(table: &mut Decisions, base: usize, bucket: usize) -> Vec<u8> {
+    let mut coder = BinaryEncoder::new();
+    table.encode_tree(&mut coder, base, bucket);
+    coder.finish()
+}
+
+#[test]
+fn a_length_bucket_past_its_alphabet_is_corrupt_before_any_residual_read() {
+    // The tree has 32 leaves and the length alphabet 17: decoding bucket 17
+    // must fail at the bucket check, not later at the declared length,
+    // which a frame that declares more would pass.
+    for kind in [CopyKind::Match, CopyKind::Rep] {
+        let mut writer = Models::new();
+        let bytes = bucket_stream(length_models(&mut writer, kind).0, 0, lz::LENGTH_BUCKETS);
+        let mut reader = Models::new();
+        let mut tokens = BinaryDecoder::new(&bytes);
+        let mut raw = BitReader::new(&[]);
+        assert_eq!(
+            decode_length(&mut reader, &mut tokens, &mut raw, kind),
+            Err(Error::Corrupt)
+        );
+    }
+}
+
+#[test]
+fn the_widest_length_bucket_decodes() {
+    // The last bucket of the alphabet is legal: the check is `<`, not `<=`.
+    let last = lz::LENGTH_BUCKETS - 1;
+    let mut writer = Models::new();
+    let bytes = bucket_stream(&mut writer.length_match, 0, last);
+    let mut reader = Models::new();
+    let mut tokens = BinaryDecoder::new(&bytes);
+    let mut raw = BitReader::new(&[]);
+    let length = decode_length(&mut reader, &mut tokens, &mut raw, CopyKind::Match)
+        .expect("the last bucket is inside the alphabet");
+    assert_eq!(lz::bucket(length), last);
+}
+
+#[test]
+fn an_offset_bucket_past_the_reachs_alphabet_is_corrupt() {
+    // Each reach's alphabet is its own bucket count: the first symbol past
+    // it is rejected at the bucket, and the last inside it is not.
+    let len = u32::try_from(lz::MIN_MATCH_LEN).expect("MIN_MATCH_LEN fits u32");
+    for reach in [Reach::Standard, Reach::Wide, Reach::Far] {
+        let buckets = reach.offset_buckets();
+        for (bucket, legal) in [(buckets, false), (buckets - 1, true)] {
+            let mut writer = Models::new();
+            let bytes = bucket_stream(&mut writer.offset_len, offset_base(len), bucket);
+            let mut reader = Models::new();
+            let mut tokens = BinaryDecoder::new(&bytes);
+            let mut raw = BitReader::new(&[]);
+            let got = decode_offset(&mut reader, &mut tokens, &mut raw, len, reach);
+            if legal {
+                assert_eq!(got.map(lz::bucket), Ok(bucket), "{reach:?} bucket {bucket}");
+            } else {
+                assert_eq!(got, Err(Error::Corrupt), "{reach:?} bucket {bucket}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_rep_slot_roundtrips_through_the_unary_run() {
+    // The slot is a unary run of at most two decisions: slot 0 is one, 1 and
+    // 2 are two. Three matches fill the rep cache, then each slot is
+    // named in turn, repeatedly, so the run's two slots adapt mid-stream.
+    // All-zero data replays any distance, so only the symbol path is under
+    // test.
+    let distance = |d: u32| NonZeroU32::new(d).expect("test distances are nonzero");
+    let mut tokens = vec![Token::Literal(0); 4];
+    for d in 1..=3 {
+        tokens.push(Token::Match {
+            len: 4,
+            distance: distance(d),
+        });
+    }
+    let slots = [RepSlot::Third, RepSlot::Second, RepSlot::First];
+    for round in 0..40 {
+        tokens.push(Token::Rep {
+            len: 5,
+            slot: slots[round % slots.len()],
+        });
+    }
+    let data = vec![0u8; 4 + 3 * 4 + 40 * 5];
+
+    let mut frame = Candidate::Identity.to_header_bytes().to_vec();
+    frame.extend(encode_tokens_with(&data, &tokens));
+
+    assert_decode_matches(&frame, &data, "every rep slot, unary run");
+}

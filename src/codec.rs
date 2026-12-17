@@ -1,8 +1,9 @@
 //! `Method::Lz` wiring (`research/JOURNAL.md` S2-D2):
 //! [`crate::filters::select::pick`] shortlists candidate filters, each is
 //! trial-encoded through the optimal-parse LZ parser ([`crate::lz`]), the
-//! flag/length/offset/rep-slot adaptive tables (`crate::model`) over the
-//! range coder (`crate::coder`), and the literal walk
+//! flag/length/offset/rep-slot adaptive binary decisions (`crate::model`)
+//! over the division-free binary coder (`crate::coder::binary`), and the
+//! literal walk
 //! ([`crate::literal::bit_mix::BitMix`]) over the division-free binary coder
 //! ([`crate::coder::binary`]), the raw bits below a length's or a distance's
 //! bucket written as they are ([`crate::coder::raw`]), and whichever
@@ -18,7 +19,7 @@
 //! 10      8     raw bit stream length in bytes, u64 LE
 //! 18      8     literal stream length in bytes, u64 LE
 //! 26      8     coded length: the bytes after this header, u64 LE
-//! 34      ...   token stream (crate::coder), raw bit stream (crate::coder::raw), literal stream
+//! 34      ...   token stream (crate::coder::binary), raw bit stream (crate::coder::raw), literal stream
 //!               (crate::coder::binary), of the FILTERED bytes; the literal stream is the last
 //!               `literal stream length` bytes, the raw bit stream the `raw bit stream length`
 //!               bytes before it
@@ -34,9 +35,9 @@
 //! stream, whatever the filter selector names
 //! (`docs/adr/0085-the-lz-literal-walk-is-class-b-on-its-own-stream-version-23.md`).
 //! A [`Token::Match`]'s and a [`Token::Rep`]'s
-//! length code through two independent `Model`s
+//! length bucket code through two independent trees of binary decisions
 //! (`docs/adr/0057-wire-the-match-rep-length-model-split.md`), the bits
-//! below a length's `lz::bucket` through an adaptive tree per model and
+//! below a length's `lz::bucket` through an adaptive tree per kind and
 //! bucket (`docs/adr/0061-wire-the-length-residual-trees.md`), and a
 //! [`Token::Match`]'s `offset` (its distance) through one of four
 //! independent models selected by a coarse bucket of that match's length
@@ -97,9 +98,9 @@ use crate::{Error, Level, fan_out, rejoin, try_with_capacity};
 /// corpus (Silesia's `mozilla`, ~51 MB) with headroom, while keeping a
 /// worst-case adversarial decode bounded rather than unbounded. That
 /// worst case is an all-literal stream (`research/JOURNAL.md` S2-A27):
-/// every literal byte pays a flag through the dividing coder and
+/// every literal byte pays a flag decision and
 /// [`crate::literal::bit_mix::BitMix::walk`]'s eight chained binary
-/// decisions through the division-free one, the most expensive of the three
+/// decisions, each through a division-free coder, the most expensive of the three
 /// token kinds per output byte (a match or rep byte, by contrast, is a
 /// single unmodeled array copy in this module's `copy_checked`: 61 ns per
 /// byte for 4-byte matches at a 4 MiB distance, `research/JOURNAL.md`
@@ -488,7 +489,39 @@ fn encode_tokens_with(data: &[u8], tokens: &[Token]) -> Vec<u8> {
     out
 }
 
-/// How many independent [`Model`]s [`Models::offset_len`] holds, and the
+/// The token stream of `count` literal tokens and nothing else: every flag
+/// decodes as a literal, so [`decode`] reads `count` literals from a frame
+/// that carries this stream, `count` as its token count and empty raw bit
+/// and literal streams.
+///
+/// For `mothergod_bench`'s hostile payload (issue #1915): a zero stream no
+/// longer decodes as flags of symbol 0, since the binary coder reads zero
+/// input as bit `1`, so the worst-case frame needs real flags, and the
+/// flags are written by the one statement of their coding. At 256 MiB of
+/// literals the stream is under a kilobyte, each decision costing the
+/// coder's clamp, about `2^-16` of a bit.
+///
+/// # Panics
+///
+/// Never.
+#[doc(hidden)]
+#[must_use]
+pub fn literal_flag_stream(count: u32) -> Vec<u8> {
+    let mut flag = crate::abort_on_oom(Decisions::try_new(2 * FLAG_MAX));
+    let mut coder = BinaryEncoder::new();
+    for _ in 0..count {
+        // A literal leaves the previous token a non-copy, flag table 0.
+        flag.encode_unary(
+            &mut coder,
+            flag_base(0),
+            FlagKind::Literal.index(),
+            FLAG_MAX,
+        );
+    }
+    coder.finish()
+}
+
+/// How many independent bucket trees [`Models::offset_len`] holds, and the
 /// bucket count [`offset_len_state`] ever returns: LZMA's own
 /// `len_to_pos_state` uses four states (`lzma-specification.txt`,
 /// `research/JOURNAL.md` S2-A111/S2-A112).
@@ -970,7 +1003,7 @@ pub(crate) fn declared_extent(bytes: &[u8]) -> Result<Extent, Error> {
 struct Coded<'a> {
     declared_len: usize,
     token_count: u32,
-    /// The token stream, read by [`Decoder`].
+    /// The token stream, read by [`BinaryDecoder`].
     tokens: &'a [u8],
     /// The raw bit stream, read by [`BitReader`]; empty in a frame whose
     /// tokens carry no raw bit.

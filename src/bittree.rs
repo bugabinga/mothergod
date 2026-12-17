@@ -63,7 +63,8 @@ pub fn sse_context(depth: u32, prefix: usize) -> usize {
 /// Panics unless `cum` is a cumulative-frequency table over `ALPHABET`
 /// symbols: `ALPHABET + 1` entries, strictly increasing so every symbol has
 /// positive mass. A caller-code invariant, never adversarial input:
-/// [`crate::model::Model`] and `crate::literal::Literal::mix` Laplace-floor
+/// the token frequency table (`model::Model`, replaced at version 25) and
+/// `crate::literal::Literal::mix` Laplace-floor
 /// every symbol to mass 1.
 fn check_table_shape(cum: &[u64]) {
     assert!(

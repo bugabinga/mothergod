@@ -11923,3 +11923,59 @@ record.
   but this one, run-to-run spread beyond the two passes above, and the
   suffix scan's share of the far trial alone. `research/progress.jsonl`
   it394.
+- S2-A181 | ACCEPTED | Charter #2125 step 2, second slice (the 2026-12-17
+  direction): flag, length bucket, distance bucket and rep slot code
+  through `coder::binary` (`FORMAT_VERSION` 25, ADR-0088). Hypothesis:
+  the token symbols' order-0 frequency tables cost a division for the
+  target, two to narrow and a linear scan a symbol, so coding each as
+  binary decisions through the division-free coder cuts S2-A178's token
+  stage on Silesia, at a ratio cost the new adaptive rule decides. |
+  Mechanism: a flag and a rep slot are unary runs, a bucket symbol a
+  five-decision tree, a length's modeled residual bits one slot each as
+  before; every slot is `literal::bit_mix::Slots`, the literal walk's
+  counter (moves `1 / (count + 1.5)` of the way, count to 1023), read as a
+  24-bit probability. The decoder rejects a bucket past its alphabet. The
+  frequency table `Model` and its tests are replaced by `Decisions`; the
+  header and the three streams are as at version 24. `decode_profile`
+  gains a rule for `decode_length` and one rule of attribution: the binary
+  coder's `decode` now serves tokens too, so a chain that reaches
+  `Decisions::decode` moves its sample from the literal row to the token
+  row. | Measured, main at `7d77116` (version 24) against this build,
+  release, Intel Xeon 6975P-C 4 cores, rustc 1.100.1. `baseline_gate
+  delta` over `bench/`'s 11 train cases at `CASE_LEN` 50,000: train mean
+  **-0.003040** b/B, from -0.010880 (`x86_dense_code`) to +0.000160
+  (`interleaved_audio16`); sealed, read once, mean **-0.000560**,
+  `access_log` -0.001440, `gradient_image` +0.000320 (2 bytes). `baseline_gate
+  speed`: 12.58 to **11.68** calibration steps a byte. `baseline_gate pair
+  <main's binary>`: `head/base decode time 0.9264, median of 7 pairs, range
+  0.9236 to 0.9304, margin 4.0% (PAIR_NOISE_FLOOR): head decode time
+  -7.4%`. Silesia `xml` and `samba` at the `bench/corpus.toml` pins
+  (SHA-256 checked), `mothergod -3`, 26,951,680 bytes: `xml` 470,462 to
+  **466,533** (-0.84%), `samba` 4,110,685 to **4,090,217** (-0.50%);
+  unprofiled decode, best of 7, `taskset -c 3`, each round-tripped byte for
+  byte: `xml` 0.0727 to **0.0598** s (-17.7%), `samba` 0.6672 to
+  **0.5914** s (-11.4%). `decode_profile` once per build over both files,
+  `decode_length` ruled in both: 757 samples, **0.76 CPU s** to 664
+  samples, **0.66 CPU s**; token row (`Model::decode`, `decode_length`,
+  `decode_tokens` at 0.23; `Decisions::decode`, `decode_unary`,
+  `decode_tree`, `decode_length`, `decode_tokens` at 0.13); raw-bit row
+  0.00 to 0.01; copy class **248.9 to 164.8 ns a token** with every
+  literal's flag in it; literal class 191.7 to 196.3 ns a byte, `BitMix::walk`
+  0.32 to 0.33 s. Golden frames move by 0 to 4 bytes. | Verdict:
+  **accepted**: train and sealed means both fall, so the ratio experiment's
+  rule is met on the means (`gradient_image` rises 2 bytes), and the token
+  stage's time falls by 43% of its row on these two files. The binary
+  coder's `decode` is not always inlined into `Decisions::decode`
+  (`nm` on the profile build shows both out of line), so a token bit
+  sampled inside it with no caller in the chain reads as a literal bit; the
+  literal row's 0.09 s on both builds bounds that leak. The two builds'
+  literal counts differ (2,130,846 and 2,131,031), because a trial's
+  winner follows body size, so the class rows are not over one token
+  sequence. The next lead is the token stage's 0.13 s: the slot rate is the
+  literal walk's, never tuned for tokens, and the two coded streams could
+  share one. | **Not measured:** the other 10 Silesia files and
+  Canterbury, so rung 1 and the finals' decode share wait on the next
+  report pass; `-4`; `hostile_decode`, whose dearest frame is all
+  literals (a flag is now one decision); encode time; any CPU but this
+  one; `cargo mutants` on `src/model.rs` (cut off by the session's
+  time at 1 of 43). `research/progress.jsonl` it395.

@@ -12,7 +12,7 @@
 //! expands at the sampled instruction, innermost first: the first frame a
 //! [`RULES`] entry matches decides the stage, but for the binary coder's
 //! `decode`, which both the literal walk and the token decisions call
-//! (ADR-0088): a [`TOKEN_DECISION`] frame later in the same chain moves
+//! (ADR-0088): a `TOKEN_DECISION` frame later in the same chain moves
 //! its sample to [`Stage::TokenModel`]. Inlining is why the chain and
 //! not the symbol: `upper_half_masses` and the walk both compile into
 //! `decode_logit_sse`, and `ln` runs inside both `logistic_mix_node` and

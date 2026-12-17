@@ -7,7 +7,7 @@
 //! The library speaks a tiny framed container format. Every frame starts
 //! with a magic number, a format version, and a method byte identifying
 //! how the payload is encoded: `Stored` (no compression), `Lz`
-//! (optimal-parse LZ over an adaptive range coder, `research/JOURNAL.md`
+//! (optimal-parse LZ over adaptive binary decisions, `research/JOURNAL.md`
 //! S2-D2) or `Cm` (context mixing over every byte, ADR-0079). [`compress`]
 //! always picks whichever of the methods its level tries produces the
 //! smaller frame.
@@ -75,8 +75,8 @@ pub enum Method {
     /// compression.
     Stored = 0,
     /// Optimal-parse LZ tokens, entropy-coded by adaptive flag/length/
-    /// offset/rep-slot models and a context-mixing literal model, over an
-    /// adaptive range coder, behind whichever filter
+    /// offset/rep-slot binary decisions and a context-mixing literal model,
+    /// over binary range coders, behind whichever filter
     /// ([`filters::select::Candidate`]) trial-selection found smallest.
     /// See [`codec`] for the payload layout.
     Lz = 1,

@@ -222,8 +222,8 @@ impl<S: Spacing> Table<S> {
     ///
     /// Panics if `context` is at or past the `contexts` the table was built
     /// with: contexts come from a caller's own fixed indexing scheme, the
-    /// same bound [`crate::model::Model::encode`] documents for out-of-range
-    /// symbols, not from adversarial input.
+    /// same bound the token frequency table (`model::Model`, replaced at
+    /// version 25) documented for out-of-range symbols, not from adversarial input.
     #[must_use]
     pub fn refine(&self, context: usize, p: f64) -> f64 {
         let (lower, fraction) = self.locate(context, p);
@@ -235,8 +235,8 @@ impl<S: Spacing> Table<S> {
     /// weighted by how close `p` sits to each bin ([`Spacing::position`]'s
     /// `fraction`). Independent of [`Self::refine`]: a caller decides for
     /// itself whether to refine before observing the outcome, same shape
-    /// as [`crate::model::Model::encode`] coding a symbol and updating its
-    /// table in the same call.
+    /// as the token frequency table (`model::Model`, replaced at version 25)
+    /// coded a symbol and updated its table in the same call.
     ///
     /// # Panics
     ///

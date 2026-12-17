@@ -146,13 +146,13 @@ impl RepSlot {
     const ALL: [Self; REP_SLOTS] = [Self::First, Self::Second, Self::Third];
 
     /// This slot's position in [`RepCache`]'s backing array, and the
-    /// [`Model`](crate::model::Model) symbol [`crate::codec`] codes it as.
+    /// unary symbol [`crate::codec`] codes it as.
     pub(crate) const fn index(self) -> usize {
         self as usize
     }
 
-    /// Inverse of [`Self::index`]. [`Model::decode`](crate::model::Model::decode)
-    /// over a [`REP_SLOTS`]-symbol alphabet always returns a value `<
+    /// Inverse of [`Self::index`]. [`crate::model::Decisions::decode_unary`]
+    /// at `REP_SLOTS - 1` always returns a value `<
     /// REP_SLOTS`, never anything adversarial input could push out of
     /// range, so the only three cases below are exhaustive without a
     /// fallback panic.
@@ -881,10 +881,8 @@ fn literal_price_index(data: &[u8], pos: usize) -> usize {
 /// [`bucket`] values a match/rep length ever falls into: `bucket(1)` is 0,
 /// `bucket(MAX_MATCH_LEN)` (65535) is 15, one slot of headroom.
 ///
-/// Also the alphabet size of the length [`Model`] `Method::Lz` drives in
+/// Also the alphabet size of the length bucket trees `Method::Lz` drives in
 /// [`crate::codec`].
-///
-/// [`Model`]: crate::model::Model
 pub(crate) const LENGTH_BUCKETS: usize = 17;
 
 /// Flat price, in bits, of the flag bit selecting a literal over a
