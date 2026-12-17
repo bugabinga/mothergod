@@ -6,19 +6,21 @@
 //! The binary builds the `mothergod` CLI in release with line tables only
 //! (`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`, codegen unchanged) into
 //! `target/profile`, compresses each file with it at the default level,
-//! then decodes each frame under `perf record -g -F 999`, pinned to the
-//! highest-numbered CPU with `taskset`, and fails when a decode differs
-//! from its file. [`mothergod_bench::decode_profile`] attributes each
-//! sample to a stage through its inline chain and prints the table, CPU
-//! seconds by the `task-clock` periods, then the same seconds per token
-//! class over the tokens [`mothergod::codec::byte_classes`] counts in the
-//! frames. Work files are deleted file by file, so the disk holds one
+//! then decodes each frame under `perf record -e task-clock -g -F 999`,
+//! pinned to the highest-numbered CPU with `taskset`, and fails when a
+//! decode differs from its file. [`mothergod_bench::decode_profile`]
+//! attributes each sample to a stage through its inline chain and prints
+//! the table, CPU seconds by the `task-clock` periods, then the same
+//! seconds per token class over the tokens
+//! [`mothergod::codec::byte_classes`] counts in the frames. Work files are deleted file by file, so the disk holds one
 //! file's frame, output and samples at a time.
 //!
 //! Needs `perf` and `taskset` on `PATH` and `perf_event_paranoid` at 1 or
 //! below; a GitHub-hosted runner ships 4, so run `sudo sysctl
-//! kernel.perf_event_paranoid=1` first. No hardware counter is read: the
-//! hosted pool exposes none, and `task-clock` is a software clock.
+//! kernel.perf_event_paranoid=1` first. The event is named, never perf's
+//! default: where the host exposes a PMU the default is `cpu/cycles/P`,
+//! whose periods are cycles, and the table read them as nanoseconds, 3.9x
+//! the decode's CPU time on an Intel Xeon 6975P-C (#2142).
 //!
 //! Usage: `cargo run -p mothergod-bench --release --bin decode_profile --
 //! <file>...`. Encode dominates the wall time: about 27 minutes for all
@@ -79,7 +81,11 @@ impl Mode {
     }
 }
 
-/// Samples per second of `task-clock`, S2-R43's rate.
+/// The sampled event, a software clock on every host: its periods are the
+/// nanoseconds of CPU time [`Tally`] sums.
+const EVENT: &str = "task-clock";
+
+/// Samples per second of [`EVENT`], S2-R43's rate.
 const FREQUENCY: &str = "999";
 
 /// Runs `command` to completion, its stdout into `stdout` when given.
@@ -159,7 +165,9 @@ fn profile(
     classes.untokened += counted.untokened;
     run(
         Command::new("perf")
-            .args(["record", "--quiet", "-g", "-F", FREQUENCY, "-o"])
+            .args([
+                "record", "--quiet", "-e", EVENT, "-g", "-F", FREQUENCY, "-o",
+            ])
             .arg(&samples)
             .args(["--", "taskset", "-c", cpu])
             .arg(mothergod)
@@ -232,7 +240,7 @@ fn report(inputs: &[PathBuf]) -> Result<(), String> {
     let machine = cpu_model().unwrap_or_else(|| "unknown CPU".to_string());
     println!(
         "mothergod -3 decode of {} file(s), {bytes} bytes, on CPU {cpu} of {machine}, \
-         {perf}, {} samples at {FREQUENCY} Hz\n",
+         {perf}, {} {EVENT} samples at {FREQUENCY} Hz\n",
         inputs.len(),
         tally.samples
     );
