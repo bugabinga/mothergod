@@ -160,8 +160,12 @@ against the bar (#1921) and the pass split so the `-4` row cannot cost it
 the cap (#1926), both done; the charter (#1922), whose question 2 left the
 train driver on 2026-12-16 because five weeks of cuts there never moved
 the published share; class (b)'s literals through the division-free
-binary coder wired into `-3` with its ADR and bump (#2124); then the token
-path, which S2-R43 read at 2.4x the whole decode budget alone (#2125). A
+binary coder wired into `-3` with its ADR and bump (#2124), done; the
+allocation abort that wiring left in every Lz decode (#2143), first
+because hard rule 2 outranks the bar; the token path, which S2-R43 read
+at 2.4x the whole decode budget alone (#2125); and the default level's
+encode (#2147), the half of the bar no item worked before 2026-12-17.
+The heartbeat ticks hourly until 0.1 ships (ADR-0086). A
 rejection of every route re-decides the bar under a superseding ADR, which
 rewrites this section. While M9 is open the BDFL's own queue ships only
 bugs and ready-to-ship items, so the subscription goes to the bar.
