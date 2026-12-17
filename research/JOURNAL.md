@@ -11979,3 +11979,54 @@ record.
   literals (a flag is now one decision); encode time; any CPU but this
   one; `cargo mutants` on `src/model.rs` (cut off by the session's
   time at 1 of 43). `research/progress.jsonl` it395.
+- S2-A182 | ACCEPTED | Charter #2147 step 2, second try, the first of
+  S2-A180's ranked cuts: on a block of 4 MiB or more `-3` scores each
+  shortlisted filter on a sample and runs the narrow, wide and far trials
+  on the best one alone. Hypothesis: 79% of narrow trial time went to
+  candidates that lose (S2-A180), a sample parse ranks them well enough
+  that the winner is the full search's on most inputs, so `-3`'s encode CPU
+  falls by about the losers' share while ratio moves by the rare mispick.
+  | Mechanism: `codec::screen` parses four 256 KiB slices of each
+  candidate's filtered stream, evenly spaced from byte 0 to the last byte,
+  as one input at `Reach::Standard`, and scores the body size scaled by the
+  filtered stream's length; the first smallest wins, the serial rule's tie.
+  A candidate then costs a fixed 1 MiB of parse where a trial costs the
+  block. Input under 4 MiB, one candidate, and `-4` (`Level::Extreme`,
+  whose `Method::Cm` trial sets its size) keep the full search. Encoder
+  only: `decode`, `FORMAT_VERSION` 25 and the frame layout are untouched,
+  the default gate's 50,000-byte cases and every golden frame are
+  unchanged because nothing under 4 MiB is screened. | Measured, main
+  `540647b` (version 25) against this build, release, Intel Xeon 6975P-C 4
+  cores. **Train**, `baseline_gate measure` then `delta`, `--len 4194304`
+  so every case is screened (11 cases): mean **+0.000026** b/B, from
+  `interleaved_audio16` +0.000251, `entropy_ladder_h6` +0.000022 and
+  `h4` +0.000013, the other eight cases 0. **Sealed**, read once,
+  `--len 4194304 --sealed`: `access_log` and `gradient_image` 0.000000.
+  **Silesia**, the eight files under 10 MB, `mothergod -3 -c`, champion
+  and try alternating per file, one run each: wall time summed 290.2 s to
+  **178.7 s** (-38.4%), user time 500.8 s to 262.1 s (-47.7%), per file
+  wall from -20.6% (`xml`) to -49.8% (`x-ray`); output bytes summed
+  22,387,538 to 22,404,998 (+0.078%): `osdb` **+17,987 (+0.62%)**, the
+  one mispick, `reymont` -346, `x-ray` -181, five files byte-identical.
+  The parameters (four slices, 256 KiB, the 4 MiB threshold) were fixed
+  before any Silesia read and are not tuned on it. | **First build
+  rejected**, it396: the score was the sample's body alone, and
+  `Candidate::Base64`, whose stream is a quarter shorter, covers more of
+  the input per sample and lost every comparison it should have won:
+  train +0.003208 b/B, `base64_wrapped` +0.034925. Scaling by the filtered
+  length is the fix. | Verdict: **accepted** as a trade on the charter's
+  rule (cheap tries priced in b/B on train against rung 1's 0.7% room on
+  Silesia), not on the corpus policy's ratio rule: train rises by 0.000026
+  and sealed does not move. Rung 1's room on Silesia was 0.7% in the
+  2026-12-16 pass; the aggregate over all twelve files is read by the next
+  report pass, not here.
+  `Level::Best`'s doc and the changelog state it. Ranks the next tries,
+  unrun: (1) `osdb`'s mispick, a screen that keeps two candidates when
+  their scores sit within a margin, the margin set on train cases at
+  `--len` and never on a final; (2) S2-A180's reach trials, now the larger
+  share since the narrow search is one trial, a cheaper test of whether a
+  wide or far parse can win; (3) the tree walk's loop in `lz.rs`.
+  | **Not measured:** `mozilla`, `nci`, `webster`, `samba` and Canterbury
+  under the clock or in bytes, any CPU but this one, run-to-run spread
+  beyond one run each, and whether `osdb`'s loss is the sample's slices or
+  the metric. `research/progress.jsonl` it396, it397.
