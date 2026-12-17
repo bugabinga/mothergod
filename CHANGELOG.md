@@ -359,7 +359,7 @@ release.
   4-core runner), because it tries a 16 MiB reach alone instead of a 2 MiB
   and a 16 MiB one. Silesia's output is byte for byte what it was; an input
   whose repeats all sit 1 to 2 MiB back can grow by a few hundred bytes
-  (#PR).
+  (#2175).
 
 ### Fixed
 
