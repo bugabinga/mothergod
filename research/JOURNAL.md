@@ -10455,6 +10455,7 @@ record.
   multi-worker decode; Canterbury; whether (3)'s cuts compose to the
   sum of their shares. `research/progress.jsonl` it304. The range
   division on the bit paths: S2-A175. The table at version 23: S2-A178.
+  The one-bit refill loop, batched and slower: S2-R47.
 - S2-A154 | ACCEPTED | Charter #1922's measurement, the capability its
   pricing lacked (issue #1930): S2-R43's stage table from one command,
   `cargo run -p mothergod-bench --release --bin decode_profile --
@@ -11756,3 +11757,46 @@ record.
   but this one, so the 9V45 figures of S2-R43 compare in shares, not
   seconds; Canterbury; the per-file split. `research/progress.jsonl`
   it389.
+- S2-R47 | REJECTED | Charter #2125, the one-bit refill loop S2-A175
+  named the larger suspect in the dividing `Decoder`'s per-symbol work.
+  Hypothesis: `Decoder::decode`'s renormalization, one input bit per loop
+  turn, runs as at most two batches, the leading bits `low` and `high`
+  share and then the underflow run where `low` reads `01..` and `high`
+  `10..`, each counted with one leading-zero or leading-one count and
+  filled from one multi-bit input read; every token symbol and raw bit
+  of `-3` decodes faster, every frame bit-identical. | Mechanism of the
+  failure: the loop it batches averages under one turn a symbol, so
+  there are no turns to save and the batch's fixed work lands on every
+  call. A scratch counting build of main, deleted with this verdict, read
+  **3,041,440** turns over **3,343,601** `decode` calls in one
+  `decode-seconds` run of the gate cases, **0.91** a call: the
+  one-bit loop's common case is one compare that exits or one turn. The
+  batched form pays two counts, a min, three masked shifts and an 8-byte
+  big-endian window load with its bounds check on every call. The
+  rewrite was exact: a property held it to the one-bit loop as an oracle,
+  state for state over arbitrary intervals, values and input positions,
+  and two mutants each failed it. Three tries, each against main's
+  binary: it390, two input reads a call, one a run; it391, one read of
+  both runs' bits, which fit 32 because the second run counts at most
+  `31 - shared` ones; it392, it391 with a return before any read when
+  neither run drops a bit. | Measured, main at `ccaaf89`, version 23,
+  rustc 1.100.1, release build, AMD EPYC 7763 runner, `baseline_gate
+  pair <main's binary>`, 7 pairs a reading, the 11 train cases at
+  `CASE_LEN` 50,000; output bytes unchanged by construction, so train
+  delta 0. Control, main against a byte copy of itself: `head/base decode
+  time 0.9985, median of 7 pairs, range 0.9939 to 1.0064, margin 4.0%
+  (PAIR_NOISE_FLOOR): no reading (inside the margin)`. it390: `head/base
+  decode time 1.0614, median of 7 pairs, range 1.0583 to 1.0645, margin
+  4.0% (PAIR_NOISE_FLOOR): head decode time +6.1%`. it391: `1.0503,
+  range 1.0421 to 1.0556 ... +5.0%`. it392: `1.0437, range 1.0381 to
+  1.0513 ... +4.4%`. | Verdict: **rejected**, every try slower past the
+  margin and every pair above 1; all code deleted. The renormalization
+  is not where a token symbol's time goes on these cases: what remains
+  per `Model::decode` symbol is `target`'s division, `narrow`'s two, and
+  the linear frequency scan, which only #2125's move to `coder::binary`
+  removes. S2-A178's open split between `narrow` and the loop on raw
+  bits now leans to `narrow`, inferred and not isolated. | **Not
+  measured:** turns a call on Silesia, whose raw offset bits each take a
+  turn of their own; any CPU but this one; `-4`'s `Cm` frames, which
+  decode through the same loop. `research/progress.jsonl` it390 to
+  it392.
