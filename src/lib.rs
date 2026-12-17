@@ -711,8 +711,7 @@ pub(crate) fn candidate_beats_incumbent(candidate_len: usize, incumbent_len: usi
 /// | bytes | array | why it is that wide |
 /// |---|---|---|
 /// | 12 | `parent` | one `Option<Token>` per position: a tag, a length and a distance, walked backward by `reconstruct`, so it cannot be a ring |
-/// | 4 | match finder `left` | one `u32` tree link per position, the window's candidates |
-/// | 4 | match finder `right` | the other link |
+/// | 8 | match candidates | one `lz::MatchCandidate` per position, found once before the first round by a match finder of two `u32` tree links a position, freed before `parent` is allocated |
 /// | 1 | the input | borrowed, counted because the block holds it |
 ///
 /// `dp` and `cache` are rings of 64 Ki entries, 1.25 MiB whatever the

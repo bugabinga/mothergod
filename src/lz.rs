@@ -622,7 +622,7 @@ impl Chain {
 /// for good and never discards a reportable candidate
 /// (`research/JOURNAL.md` S2-A49).
 ///
-/// Private to this module: `dp_round` is its only caller, once per
+/// Private to this module: [`find_matches`] is its only caller, once per
 /// position.
 struct BinaryTreeMatchFinder<'d> {
     data: &'d [u8],
@@ -1226,10 +1226,34 @@ impl DpState {
     }
 }
 
+/// One position's normal-match candidate as [`find_matches`] records it: the
+/// longest match's length and distance, or `None`. Eight bytes, the width of
+/// one [`BinaryTreeMatchFinder`] node, so [`parse_rounds`] holding one a
+/// position in the finder's place raises no peak.
+type MatchCandidate = Option<(u32, Distance)>;
+
+const _: () = assert!(size_of::<MatchCandidate>() == size_of::<[u32; 2]>());
+
+/// [`BinaryTreeMatchFinder::insert_and_find`]'s result at every position of
+/// `data`, the finder bound by `reach`'s window (`research/JOURNAL.md`
+/// S2-A61). The walk reads `data`, `reach` and the two per-pass constants
+/// alone, never a price, so one pass gives every `dp_round` of a parse the
+/// candidates its own walk would find (`research/JOURNAL.md` S2-A187).
+fn find_matches(data: &[u8], reach: Reach) -> Vec<MatchCandidate> {
+    let mut finder = BinaryTreeMatchFinder::new(data, reach.window());
+    (0..data.len())
+        .map(|i| {
+            finder
+                .insert_and_find(i, MAX_TREE_DEPTH_OPTIMAL, NICE_LEN_OPTIMAL)
+                .map(|(len, distance)| (to_u32(len), distance))
+        })
+        .collect()
+}
+
 /// One DP pass: the cheapest token sequence for `data` under `prices`,
-/// using [`BinaryTreeMatchFinder`] for its once-per-position normal-match
-/// search (`research/JOURNAL.md` S1-P2/S2-A48; [`parse_greedy`]'s
-/// once-per-token search still uses the hash-chain [`MatchFinder`]) and
+/// taking each position's normal match from `matches`, [`find_matches`]'s
+/// record of `data` (`research/JOURNAL.md` S1-P2/S2-A48; [`parse_greedy`]'s
+/// once-per-token search still uses the hash-chain [`MatchFinder`]), and
 /// the same rep-cache transition rules [`replay`] uses ([`RepCache::push_front`]
 /// on a fresh [`Token::Match`], [`RepCache::promote`] on a
 /// [`Token::Rep`]) so the chosen tokens replay exactly as this DP
@@ -1241,33 +1265,33 @@ impl DpState {
 /// reaches, corrupting round-trip whenever a fresh match's distance
 /// coincides with a cached one (hard rule 1).
 ///
-/// `reach` bounds [`BinaryTreeMatchFinder`]'s reach, the frame being encoded's
-/// (`research/JOURNAL.md` S2-A61). `prices` must be priced at the same
-/// `reach`: `bucket(reach.window())` is `reach.offset_buckets() - 1`, so
-/// every distance the finder returns indexes `prices.offset`.
+/// `prices` must be priced at the `reach` `matches` was found at:
+/// `bucket(reach.window())` is `reach.offset_buckets() - 1`, so every
+/// distance the finder returned indexes `prices.offset`.
 ///
 /// `ring_cap` is [`DpState`]'s ring cap, a parameter so a test can compare
 /// the wrapped ring against one that never wraps; [`RING_LEN`] otherwise.
-fn dp_round(data: &[u8], prices: &PriceTable, reach: Reach, ring_cap: usize) -> Vec<Token> {
+fn dp_round(
+    data: &[u8],
+    matches: &[MatchCandidate],
+    prices: &PriceTable,
+    ring_cap: usize,
+) -> Vec<Token> {
     debug_assert!(
         ring_cap.is_power_of_two() && ring_cap > MAX_MATCH_LEN,
         "a ring of MAX_MATCH_LEN or fewer lets a move's target land on its own start's slot"
     );
-    let n = data.len();
-    let mut state = DpState::new(n, ring_cap);
-    let mut finder = BinaryTreeMatchFinder::new(data, reach.window());
+    debug_assert_eq!(matches.len(), data.len(), "one candidate a position");
+    let mut state = DpState::new(data.len(), ring_cap);
     // Per-slot carry for `relax_rep_candidates`' match_len scan (issue
     // #179): unlike parse_greedy, which jumps ahead by a chosen token's
     // length, this loop visits every position, so a long run's rep-length
     // scan needs its own reuse or it costs O(MAX_MATCH_LEN) per position.
-    // The normal-match search below has no equivalent cache: `insert_and_find`
-    // fuses insertion with search, so every position pays for a fresh walk
-    // regardless (`research/JOURNAL.md` S2-R2), bounded instead by
-    // `NICE_LEN_OPTIMAL` (S2-A46).
+    // The normal match needs none here: `find_matches` paid its walk once
+    // for every round, bounded by `NICE_LEN_OPTIMAL` (S2-A46).
     let mut rep_carry: RepCarries = [None; REP_SLOTS];
 
-    for i in 0..n {
-        let match_candidate = finder.insert_and_find(i, MAX_TREE_DEPTH_OPTIMAL, NICE_LEN_OPTIMAL);
+    for (i, &match_candidate) in matches.iter().enumerate() {
         // Every `dp[i]` is finite: `dp[0]` is 0, the literal transition
         // below reaches `i + 1` from a finite `dp[i]`, and `prices` are
         // finite (every count starts at 1).
@@ -1280,7 +1304,14 @@ fn dp_round(data: &[u8], prices: &PriceTable, reach: Reach, ring_cap: usize) -> 
         state.relax_rep_candidates(prices, data, i, base, reps, &mut rep_carry);
 
         if let Some((match_len_here, distance_here)) = match_candidate {
-            state.relax_match_candidate(prices, i, base, reps, match_len_here, distance_here);
+            state.relax_match_candidate(
+                prices,
+                i,
+                base,
+                reps,
+                match_len_here as usize,
+                distance_here,
+            );
         }
         state.retire(i);
     }
@@ -1403,14 +1434,21 @@ pub fn parse_rounds(data: &[u8], reach: Reach, rounds: usize) -> Vec<Token> {
         return parse_greedy(data);
     }
     let mut round = parse_greedy(data);
+    let mut matches = None;
     for _ in 0..rounds {
         let prices = PriceCounts::tally(&round, data, reach).prices(round.len());
         // The prices are all the next round takes from these tokens, and a
         // token list the parse grew by doubling holds up to 192 MiB of
         // capacity for a 16 MiB block: kept, it is live beside `parent` and
-        // the match finder, the peak (`research/JOURNAL.md` S2-A124).
+        // the match candidates, the peak (`research/JOURNAL.md` S2-A124).
         drop(round);
-        round = dp_round(data, &prices, reach, RING_LEN);
+        // Found after the seed's list is freed and before `parent` exists,
+        // with the finder dropped on return: the finder and the candidates
+        // are 8 bytes a position each and never live beside `parent` both,
+        // so the peak is the one a round walking its own finder had. Zero
+        // rounds never pay the walk.
+        let matches = matches.get_or_insert_with(|| find_matches(data, reach));
+        round = dp_round(data, matches, &prices, RING_LEN);
     }
     round
 }
