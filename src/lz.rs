@@ -474,8 +474,29 @@ impl<'d> MatchFinder<'d> {
 /// must never exceed `limit` for the same reason a truncated scan cannot
 /// retroactively prove more than it looked at.
 fn suffix_common_len(data: &[u8], a: usize, b: usize, start: usize, limit: usize) -> usize {
+    /// Bytes compared per step of the word loop.
+    const WORD: usize = size_of::<u64>();
+
     let max_len = (data.len() - b).min(MAX_MATCH_LEN).min(limit);
     let mut len = start;
+    // Eight bytes a step: the first differing byte is the lowest set byte
+    // of the XOR, because both words load little-endian. `len + WORD <=
+    // max_len` keeps both loads inside `data` (`a < b`, `b + max_len <=
+    // data.len()`), so a `None` ends the word loop and the byte loop below
+    // finishes what is left, the same result as comparing byte by byte.
+    while len + WORD <= max_len {
+        let (Some(earlier), Some(later)) = (
+            data[a + len..].first_chunk::<WORD>(),
+            data[b + len..].first_chunk::<WORD>(),
+        ) else {
+            break;
+        };
+        let diff = u64::from_le_bytes(*earlier) ^ u64::from_le_bytes(*later);
+        if diff != 0 {
+            return len + (diff.trailing_zeros() / 8) as usize;
+        }
+        len += WORD;
+    }
     while len < max_len && data[a + len] == data[b + len] {
         len += 1;
     }
