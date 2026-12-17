@@ -12030,3 +12030,42 @@ record.
   under the clock or in bytes, any CPU but this one, run-to-run spread
   beyond one run each, and whether `osdb`'s loss is the sample's slices or
   the metric. `research/progress.jsonl` it396, it397.
+- S2-A183 | ACCEPTED | Charter #2147 step 2, third try, a schedule cut S2-A182
+  opened: with a shortlist of one, which every screened block of 4 MiB or
+  more now is, the reach trials' candidate is known before the narrow
+  trial ends, so the far trial starts beside the narrow one. Hypothesis:
+  after S2-A182 a screened block runs its narrow trial alone while the
+  second worker idles, then wide beside far, so starting far at once
+  cuts `-3`'s wall time on single-block files with every output byte as
+  it was. | Mechanism: `codec::lone` spawns the longest trial (far, or
+  wide on input with no far trial) on the second worker and runs narrow
+  then wide on the calling thread; `codec::settle`, now shared with
+  `widen`, keeps the serial rule. A block's wall time goes from narrow
+  plus the larger reach trial to the larger of far and narrow plus wide,
+  so the saving is far's excess over wide, at most the narrow trial: on
+  `xml`, whose three trials cost about the same (S2-A180), it is near
+  zero. Live trials stay at `workers`, so the 1 GiB bound is untouched;
+  one worker runs the three in `widen`'s order. | Measured, main
+  `a58828c` (version 25) against this build, release, rustc 1.100.1,
+  AMD EPYC 7763 4 logical cores runner, Silesia's eight files under 10 MB
+  at the `bench/corpus.toml` pins (SHA-256 checked), `mothergod -3 -c`,
+  every output `cmp`-equal. Pass 1, champion first per file: wall summed
+  196.63 s to **174.61 s** (-11.2%), user 291.49 to 286.56 s; pass 2, try
+  first per file: wall 203.88 to **182.16 s** (-10.7%), user 302.51 to
+  299.15 s. Per file wall, pass 1 then pass 2: `xml` -1.3%, -2.8%;
+  `ooffice` -8.3%, -5.3%; `reymont` -8.0%, -8.0%; `sao` -9.4%, -16.0%;
+  `x-ray` -17.4%, -13.2%; `mr` -12.1%, -10.2%; `osdb` -11.4%, -14.2%;
+  `dickens` -13.4%, -9.0%. Peak RSS within 13 MB of the champion's on
+  every file, never above it by more than 0.1 MB. `baseline_gate measure`
+  then `delta` at `--len 4194304`, so every case is screened and takes
+  the new path: train mean **0.000000** over 11 cases, sealed, read once,
+  **0.000000** over 2. `baseline_gate check`: 13 cases, no regression,
+  output unchanged. | Verdict: **accepted** as work moved off the
+  critical path by construction, bytes identical on 8 Silesia files and
+  13 gate cases at 4 MiB. Encoder only: `decode`, `FORMAT_VERSION` and
+  the golden frames are untouched. S2-A182's ranked tries (1) to (3)
+  stand unrun. | **Not measured:** `mozilla`, `nci`, `webster`, `samba`
+  (their blocks encode one trial at a time beside the other block, except
+  the last, which takes this path), Canterbury (no file reaches 4 MiB;
+  a one-candidate shortlist over 1 MiB takes it), any CPU but this one,
+  spread beyond the two passes. `research/progress.jsonl` it398.

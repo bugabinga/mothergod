@@ -349,6 +349,11 @@ release.
   the best one alone. Output is up to 0.6% larger where the sample picks the
   wrong filter (`osdb`; 0.08% over those eight files) and identical on five of
   them. Decode, `-1`, `-2` and `-4` are unchanged (#2170).
+- perf: `-3` compresses a file of 4 MiB to 16 MiB on two or more cores about
+  11% faster by wall time (eight Silesia files under 10 MB, 197 s to 175 s
+  and 204 s to 182 s in two runs on a 4-core runner), because its 16 MiB
+  reach trial starts beside the first trial instead of after it. The output
+  is byte for byte what it was, and peak memory does not grow.
 
 ### Fixed
 
