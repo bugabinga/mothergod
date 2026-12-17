@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 use super::*;
 use crate::test_support::{
-    as_codec_error, bcj_call_dense_data, columnar_drift_data, lz_payload, lz_payload_with_literals,
+    as_codec_error, bcj_call_dense_data, columnar_drift_data, lz_payload, lz_payload_with_streams,
     tabular_columns_data,
 };
 
@@ -13,7 +13,7 @@ fn encode(data: &[u8]) -> Vec<u8> {
 }
 
 /// The bucket symbol's modeled `-log2(p)` cost plus the residual low bits'
-/// cost, which is their count: [`Encoder::encode_bits`] emits them raw and
+/// cost, which is their count: [`BitWriter::write`] emits them raw and
 /// unmodeled, so there is no `Model` lookup to price. The probe for what
 /// [`EncodeSink::offset`] codes.
 fn ideal_cost_bucketed(model: &mut Model, value: u32) -> f64 {
@@ -271,6 +271,7 @@ fn length_match_and_rep_models_adapt_independently() {
     for _ in 0..50 {
         EncodeSink {
             ac: &mut ac,
+            raw: &mut BitWriter::new(),
             literals: &mut BinaryEncoder::new(),
         }
         .length(&mut models, CopyKind::Match, 10);
@@ -347,6 +348,7 @@ fn offset_models_adapt_independently_by_length_state() {
     for _ in 0..50 {
         EncodeSink {
             ac: &mut ac,
+            raw: &mut BitWriter::new(),
             literals: &mut BinaryEncoder::new(),
         }
         .offset(&mut models, short_len, 10);
@@ -501,16 +503,23 @@ fn decode_clamps_a_max_len_above_max_decoded_len() {
 fn single_match_payload(distance: u32) -> Vec<u8> {
     let mut models = Models::new(Reach::Standard);
     let mut ac = Encoder::new();
+    let mut raw = BitWriter::new();
     models.flag[0].encode(&mut ac, FlagKind::Match.index());
     let mut sink = EncodeSink {
         ac: &mut ac,
+        raw: &mut raw,
         literals: &mut BinaryEncoder::new(),
     };
     sink.length(&mut models, CopyKind::Match, 4);
     sink.offset(&mut models, 4, distance);
 
     // declared_len 4, token_count 1
-    lz_payload(Candidate::Identity.to_header_bytes(), 4, 1, &ac.finish())
+    lz_payload_with_streams(
+        Candidate::Identity.to_header_bytes(),
+        4,
+        1,
+        [&ac.finish(), &raw.finish(), &[]],
+    )
 }
 
 #[test]
@@ -555,14 +564,14 @@ fn overrun_payload() -> Vec<u8> {
     let tokens: Vec<Token> = data.iter().map(|&byte| Token::Literal(byte)).collect();
     let coded = encode_tokens_with(&data, Reach::Standard, &tokens);
     let (header, streams) = split_token_header(&coded).expect("the encoder wrote a header");
+    assert_eq!(header.raw_len, 0, "literals carry no raw bit");
     let literal_len = usize::try_from(header.literal_len).expect("a few bytes");
     let (tokens, literals) = streams.split_at(streams.len() - literal_len);
-    lz_payload_with_literals(
+    lz_payload_with_streams(
         Candidate::Identity.to_header_bytes(),
         OVERRUN_DECLARED_LEN,
         header.token_count,
-        tokens,
-        literals,
+        [tokens, &[], literals],
     )
 }
 
@@ -1084,18 +1093,26 @@ fn residual_tree_values() -> Vec<u32> {
 fn residual_tree_decode_inverts_encode_in_every_bucket() {
     let values = residual_tree_values();
     let mut tree = ResidualTree::try_new(lz::LENGTH_BUCKETS).expect("small allocation");
-    let mut ac = Encoder::new();
-    for &value in &values {
-        tree.encode(&mut ac, value);
-    }
-    let bytes = ac.finish();
+    let (bytes, raw_bytes) = encode_residuals(&mut tree, &values);
 
     let mut tree = ResidualTree::try_new(lz::LENGTH_BUCKETS).expect("small allocation");
     let mut ac = Decoder::new(&bytes);
+    let mut raw = BitReader::new(&raw_bytes);
     for &value in &values {
         // The caller decodes the bucket symbol first; here it is known.
-        assert_eq!(tree.decode(&mut ac, lz::bucket(value)), value);
+        assert_eq!(tree.decode(&mut ac, &mut raw, lz::bucket(value)), value);
     }
+}
+
+/// `values` through `tree`, returning the token stream and the raw bit
+/// stream.
+fn encode_residuals(tree: &mut ResidualTree, values: &[u32]) -> (Vec<u8>, Vec<u8>) {
+    let mut ac = Encoder::new();
+    let mut raw = BitWriter::new();
+    for &value in values {
+        tree.encode(&mut ac, &mut raw, value);
+    }
+    (ac.finish(), raw.finish())
 }
 
 #[test]
@@ -1107,16 +1124,16 @@ fn residual_tree_decode_leaves_the_encoders_node_state() {
     // walk priced through either tree costs the same.
     let values = residual_tree_values();
     let mut encoder_tree = ResidualTree::try_new(lz::LENGTH_BUCKETS).expect("small allocation");
-    let mut ac = Encoder::new();
-    for &value in &values {
-        encoder_tree.encode(&mut ac, value);
-    }
-    let bytes = ac.finish();
+    let (bytes, raw_bytes) = encode_residuals(&mut encoder_tree, &values);
 
     let mut decoder_tree = ResidualTree::try_new(lz::LENGTH_BUCKETS).expect("small allocation");
     let mut ac = Decoder::new(&bytes);
+    let mut raw = BitReader::new(&raw_bytes);
     for &value in &values {
-        assert_eq!(decoder_tree.decode(&mut ac, lz::bucket(value)), value);
+        assert_eq!(
+            decoder_tree.decode(&mut ac, &mut raw, lz::bucket(value)),
+            value
+        );
     }
     for &value in &values {
         let encoded = encoder_tree.ideal_cost_bits(value);
@@ -1137,15 +1154,12 @@ fn residual_tree_price_matches_what_it_codes() {
     let mut priced = ResidualTree::try_new(lz::LENGTH_BUCKETS).expect("small allocation");
     let ideal: f64 = values.iter().map(|&v| priced.ideal_cost_bits(v)).sum();
     let mut coded = ResidualTree::try_new(lz::LENGTH_BUCKETS).expect("small allocation");
-    let mut ac = Encoder::new();
-    for &value in &values {
-        coded.encode(&mut ac, value);
-    }
+    let (bytes, raw_bytes) = encode_residuals(&mut coded, &values);
     #[allow(
         clippy::cast_precision_loss,
         reason = "a few hundred bytes of test output, far below f64's 2^53"
     )]
-    let real = (ac.finish().len() * 8) as f64;
+    let real = ((bytes.len() + raw_bytes.len()) * 8) as f64;
     assert!(
         (real - ideal).abs() < 64.0,
         "coded {real} bits vs priced {ideal} bits"
@@ -1179,6 +1193,7 @@ fn length_residual_trees_adapt_independently_by_kind() {
     for _ in 0..50 {
         EncodeSink {
             ac: &mut ac,
+            raw: &mut BitWriter::new(),
             literals: &mut BinaryEncoder::new(),
         }
         .length(&mut models, CopyKind::Match, 50);
@@ -1367,6 +1382,72 @@ fn a_literal_length_past_the_coded_bytes_is_corrupt_not_a_size() {
         forged[field..field + size_of::<u64>()].copy_from_slice(&literal_len.to_le_bytes());
         assert_eq!(decode(&forged, MAX_DECODED_LEN), Err(Error::Corrupt));
     }
+}
+
+#[test]
+fn a_raw_length_past_the_bytes_before_the_literal_stream_is_corrupt() {
+    // The raw bit stream is the tail of what the literal stream leaves, so
+    // a length past that names bytes no frame holds, however large, and
+    // is compared, never allocated or sliced from (hard rule 2).
+    let payload = encode(
+        b"the quick brown fox jumps over the lazy dog. "
+            .repeat(40)
+            .as_slice(),
+    );
+    let (header, _) = split_token_header(&payload[SELECTOR_LEN..]).expect("a header");
+    let field = SELECTOR_LEN + TOKEN_HEADER_LEN - 3 * size_of::<u64>();
+    let room = header.coded_len - header.literal_len;
+    let forge = |raw_len: u64| {
+        let mut forged = payload.clone();
+        forged[field..field + size_of::<u64>()].copy_from_slice(&raw_len.to_le_bytes());
+        forged
+    };
+    for raw_len in [room + 1, u64::MAX] {
+        assert_eq!(
+            decode(&forge(raw_len), MAX_DECODED_LEN),
+            Err(Error::Corrupt),
+            "raw_len {raw_len}"
+        );
+    }
+    // At the boundary every byte before the literals is raw: a split, not
+    // a rejection, leaving the token stream empty.
+    let forged = forge(room);
+    let coded = read_header(
+        &forged[SELECTOR_LEN..],
+        MAX_DECODED_LEN,
+        Candidate::Identity,
+    )
+    .expect("room is a raw length the bytes hold");
+    assert_eq!(coded.tokens, []);
+    assert_eq!(coded.raw.len() as u64, room);
+}
+
+#[test]
+fn every_raw_bit_and_no_other_is_in_the_raw_stream() {
+    // Matches at distances whose residual bits are known, and lengths
+    // past the tree's four modeled bits: the raw stream holds exactly the
+    // distances' residual bits and the lengths' unmodeled ones, packed,
+    // between the token stream and the literal stream.
+    let lengths = [4u32, 50, 300, 4];
+    let distances = [1u32, 3, 1000, 70_000];
+    let mut tokens = vec![Token::Literal(0)];
+    let mut data_len = 1;
+    let mut raw_bits = 0;
+    for (len, distance) in lengths.into_iter().zip(distances) {
+        let distance = NonZeroU32::new(distance.min(data_len)).expect("at least 1");
+        tokens.push(Token::Match { len, distance });
+        data_len += len;
+        raw_bits += bucket_bits(lz::bucket(distance.get())) + ResidualTree::raw_bits(len);
+    }
+    let data = vec![0u8; data_len as usize];
+    let coded = encode_tokens_with(&data, Reach::Standard, &tokens);
+    let (header, _) = split_token_header(&coded).expect("the encoder wrote a header");
+    assert!(raw_bits > 8, "{raw_bits}: the case spans bytes");
+    assert_eq!(header.raw_len, u64::from(raw_bits.div_ceil(8)));
+
+    let mut frame = Candidate::Identity.to_header_bytes().to_vec();
+    frame.extend_from_slice(&coded);
+    assert_decode_matches(&frame, &data, "raw bits in their own stream");
 }
 
 #[test]

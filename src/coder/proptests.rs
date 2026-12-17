@@ -25,7 +25,7 @@ fn interval_and_value() -> impl Strategy<Value = (u64, u64, u64)> {
 proptest! {
     /// `target_below` is `target(BIT_SCALE) < cum` without the division,
     /// over any interval and value and every threshold the coder splits
-    /// at, `BIT_SCALE / 2` included.
+    /// at.
     #[test]
     fn target_below_agrees_with_target(
         (low, high, value) in interval_and_value(),

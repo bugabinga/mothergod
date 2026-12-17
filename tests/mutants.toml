@@ -48,13 +48,14 @@ exclude_re = [
   "replace -= with \\+= in Decoder<'a>::decode$",
 
   # Equivalent: `(x << 1) | b` ORs into a bit position the shift just
-  # cleared, so `|` and `^` agree. Same shape at every `|` in these four
-  # functions.
+  # cleared, so `|` and `^` agree. Same shape at every `|` in these
+  # four functions; `BitWriter::write` shifts by the field's width and
+  # ORs in the field masked to it.
   # mutants: 5
   "replace \\| with \\^ in Encoder::emit$",
   "replace \\| with \\^ in Encoder::encode$",
   "replace \\| with \\^ in Decoder<'a>::decode$",
-  "replace \\| with \\^ in Decoder<'a>::decode_bits$",
+  "replace \\| with \\^ in BitWriter::write$",
 
   # Equivalent: base64 assembles disjoint 6-bit fields, so `|` on
   # non-overlapping bits equals `^`.
@@ -74,14 +75,15 @@ exclude_re = [
   # mutants: 4
   "replace \\| with \\^ in (banks|align_key|weight_index)$",
 
-  # Equivalent: ResidualTree::decode ORs `top << raw`, whose low `raw`
-  # bits are zero, with `decode_bits(raw)`, which sets only those bits, so
+  # Equivalent: ResidualTree::decode ORs `top << raw_bits`, whose low
+  # `raw_bits` bits are zero, with `raw.read(raw_bits)`, which sets only
+  # those bits, so
   # `|` and `^` agree. Function scope: this is the function's only `|`, and
   # a later one must repeat this proof or narrow to a pin (#932).
   # mutants: 1
   "replace \\| with \\^ in ResidualTree::decode$",
 
-  # Equivalent: decode_offset ORs `1 << bits` with `decode_bits(bits)`,
+  # Equivalent: decode_offset ORs `1 << bits` with `raw.read(bits)`,
   # which sets only the low `bits` bits, below the one the shift sets, so
   # `|` and `^` agree. Function scope: this is the function's only `|`,
   # and a later one must repeat this proof or narrow to a pin (#1334).

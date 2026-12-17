@@ -93,32 +93,34 @@ pub(crate) fn forge_floor_extent(frame: &mut [u8], declared_len: u32) {
 
 /// A `Method::Lz` payload from its parts: the filter `selector`, the
 /// declared output length and token count, then `stream` as the token
-/// stream and no literal stream, with the coded length computed from it.
-/// Tests that hand-build a payload each needed this layout and had each
-/// re-spelled its fields.
+/// stream and no raw bit or literal stream, with the coded length computed
+/// from it. Tests that hand-build a payload each needed this layout and
+/// had each re-spelled its fields.
 pub(crate) fn lz_payload(
     selector: [u8; 2],
     declared_len: u32,
     token_count: u32,
     stream: &[u8],
 ) -> Vec<u8> {
-    lz_payload_with_literals(selector, declared_len, token_count, stream, &[])
+    lz_payload_with_streams(selector, declared_len, token_count, [stream, &[], &[]])
 }
 
-/// [`lz_payload`] with a `literals` stream after the token `stream`.
-pub(crate) fn lz_payload_with_literals(
+/// [`lz_payload`] with all three streams: the token stream, the raw bit
+/// stream, then the literal stream, each length field computed from them.
+pub(crate) fn lz_payload_with_streams(
     selector: [u8; 2],
     declared_len: u32,
     token_count: u32,
-    stream: &[u8],
-    literals: &[u8],
+    [tokens, raw, literals]: [&[u8]; 3],
 ) -> Vec<u8> {
     let mut payload = selector.to_vec();
     payload.extend_from_slice(&declared_len.to_le_bytes());
     payload.extend_from_slice(&token_count.to_le_bytes());
+    payload.extend_from_slice(&(raw.len() as u64).to_le_bytes());
     payload.extend_from_slice(&(literals.len() as u64).to_le_bytes());
-    payload.extend_from_slice(&((stream.len() + literals.len()) as u64).to_le_bytes());
-    payload.extend_from_slice(stream);
+    payload.extend_from_slice(&((tokens.len() + raw.len() + literals.len()) as u64).to_le_bytes());
+    payload.extend_from_slice(tokens);
+    payload.extend_from_slice(raw);
     payload.extend_from_slice(literals);
     payload
 }

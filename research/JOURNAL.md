@@ -11801,3 +11801,54 @@ record.
   turn of their own; any CPU but this one; `-4`'s `Cm` frames, which
   decode through the same loop. `research/progress.jsonl` it390 to
   it392.
+- S2-A179 | ACCEPTED | Charter #2125 step 2, first slice (the
+  2026-12-17 direction): raw bits leave the range coder
+  (`FORMAT_VERSION` 24, ADR-0087). Hypothesis: every raw bit, a
+  distance's residual bits and a length's below its tree's four, costs
+  one bit in any coder, so writing them into a plain bit stream read
+  with shifts removes S2-A178's `decode_bits` work from `-3`'s token
+  decode on Silesia and moves ratio by the new header field and its
+  padding alone. | Mechanism: the payload header gains `raw_len`, a
+  `u64`; the coded bytes are the token stream, the raw bit stream, then
+  the literal stream. `coder::raw::BitWriter` packs each field most
+  significant bit first; `BitReader::read` takes a field of up to 32
+  bits as one 8-byte big-endian load and two shifts, zero past the end.
+  The range coder's `encode_bits` and `decode_bits` lost their last
+  callers and are deleted. | Measured, main at `a4df815` (version 23)
+  against this build (version 24), release, AMD EPYC 7763 runner.
+  `baseline_gate delta` over `bench/`'s 11 train cases at `CASE_LEN`
+  50,000: train mean **+0.001251** b/B, every case +0.001280 or
+  +0.001440 (8 or 9 bytes) but `entropy_ladder_h8`, a `Stored` frame,
+  0; sealed, read once, mean **+0.001360**, `access_log` +0.001280,
+  `gradient_image` +0.001440. `baseline_gate speed`, same runner: 12.63
+  to **10.61** calibration steps a byte. `baseline_gate pair <main's
+  binary>`: `bench speed pair: head/base decode time 0.9230, median of 7
+  pairs, range 0.9113 to 0.9358, margin 4.0% (PAIR_NOISE_FLOOR): head
+  decode time -7.7% on AMD EPYC 7763 64-Core Processor`. Silesia `xml`
+  and `samba` at the `bench/corpus.toml` pins, 26,951,680 bytes,
+  `decode_profile` once per build, CPU 3, perf 7.0.14: main 1,136
+  samples, 1.14 CPU s, this build 978 samples, **0.98 CPU s**; the raw
+  stage (`decode_bits` then `BitReader::read`, with `decode_offset`)
+  0.13 to **0.01** s, `Model::decode` with `decode_tokens` 0.25 to 0.22
+  s, the copy class 0.46 to 0.29 s, **405.0 to 257.7 ns a token** with
+  every literal's flag in it; the literal class 0.57 s on both, 266.8
+  and 267.8 ns a byte. Unprofiled decode, best of five, `taskset -c 3`:
+  `samba` 0.97 to **0.85** s, `xml` 0.10 to 0.08 s; each round-tripped
+  byte for byte. Sizes: `xml` 470,454 to 470,462 bytes, `samba`
+  4,110,667 to 4,110,685, two frames. Golden frames grow 8 or 9 bytes
+  each, every selector the same. | Verdict: **accepted**, on ADR-0084's
+  trade and not on the corpus policy's ratio rule: train and sealed
+  both rise, by the field and the padding and by nothing else, so the
+  ratio experiment's rule ("train improvement and no validation
+  regression") is not met; ADR-0084 admits spending rung 1's room for
+  the bar, and the slice spends 8 or 9 bytes a frame for the pair's line
+  above and two Silesia files' decode at 0.98 CPU s where main's took
+  1.14. The token path is still over budget: `Model::decode`'s
+  division and linear scan, 0.22 s here, are the direction's next
+  slice, flag, length, slot and bucket through `coder::binary`. | **Not
+  measured:** the other 10 Silesia files and Canterbury, so the finals
+  share and rung 1 wait on the next report pass; whether `xml` and
+  `samba` are the token-heaviest files, which no per-file split ranks;
+  `hostile_decode`, whose dearest frame is all literals and carries no
+  raw bit; encode time; any CPU but this one. `research/progress.jsonl`
+  it393.

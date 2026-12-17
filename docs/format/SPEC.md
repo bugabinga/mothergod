@@ -16,7 +16,7 @@ first version a 1.0 build writes, no version is ever retired.
 ```
 offset  size  field
 0       4     magic: 0x4D 0x47 0x44 0x43 ("MGDC")
-4       1     format version (currently 23)
+4       1     format version (currently 24)
 5       1     method byte
 6       ...   payload (method-defined)
 end-4   4     check value: CRC-32 of every byte before it, u32 LE
@@ -49,7 +49,8 @@ gave its model order 2 and two word contexts (ADR-0081); 21 gave it record
 and sparse contexts and a calibration stage (ADR-0082); 22 gave it
 indirect, record-position and order-8 contexts and a seen-order mixer
 selector (ADR-0083); 23 coded every `Lz` literal through the class (b) walk
-into a literal stream of its own and dropped the column expert (ADR-0085).
+into a literal stream of its own and dropped the column expert (ADR-0085);
+24 wrote every raw bit into a raw bit stream of its own (ADR-0087).
 
 ## Check value (ADR-0068)
 
@@ -120,33 +121,36 @@ base64 unwrap, reverse, or reverse then delta — `filters::select::pick`
 shortlists candidates, `codec::encode` keeps whichever produces the smallest
 payload) applied to
 the frame data, then optimal-parse LZ tokens (`src/lz.rs`), entropy-coded
-by adaptive flag/length/offset/rep-slot tables (`src/model.rs`) and a
-six-expert context-mixing literal model (`src/literal.rs`), over an
+by adaptive flag/length/offset/rep-slot tables (`src/model.rs`) over an
 adaptive range coder (`src/coder.rs`); the literals are coded apart, by
 a three-expert bit-level model (`src/literal/bit_mix.rs`) over a binary
-range coder (`src/coder/binary.rs`).
+range coder (`src/coder/binary.rs`), and the raw bits below a length's or
+a distance's bucket are written apart, as they are (`src/coder/raw.rs`).
 
 ```
 offset  size  field
 0       2     selector: [kind | reach << 6, param]
 2       4     declared length of the filtered bytes, u32 LE
 6       4     token count, u32 LE
-10      8     literal stream length: the literal stream's byte count, u64 LE
-18      8     coded length: the byte count of both streams, u64 LE
-26      ...   token stream (range coder), then literal stream (binary
-              range coder), of the FILTERED bytes
+10      8     raw bit stream length: the raw bit stream's byte count, u64 LE
+18      8     literal stream length: the literal stream's byte count, u64 LE
+26      8     coded length: the byte count of all three streams, u64 LE
+34      ...   token stream (range coder), then raw bit stream, then literal
+              stream (binary range coder), of the FILTERED bytes
 ```
 
 A decoder MUST reject a payload holding fewer stream bytes than the coded
 length declares as `Truncated`; bytes past it are the next frame's. The
 field is never an allocation size: it is compared with the bytes present,
 as `Stored`'s is, and it is a `u64` for the same reason. The literal stream
-is the last `literal stream length` bytes of the coded bytes, and the token
-stream the bytes before it; a decoder MUST reject a literal stream length
-past the coded length as `Corrupt`, compared with the bytes present and
-never used as a size (ADR-0085). A decoder MUST
+is the last `literal stream length` bytes of the coded bytes, the raw bit
+stream the `raw bit stream length` bytes before it, and the token stream
+the bytes before that; a decoder MUST reject a literal stream length past
+the coded length, and a raw bit stream length past the bytes the literal
+stream leaves, as `Corrupt`, each compared with the bytes present and
+never used as a size (ADR-0085, ADR-0087). A decoder MUST
 also reject a payload longer than a `Stored` payload of the same output, an
-`Lz` payload of more than `8 + output length` bytes (coded length plus 26,
+`Lz` payload of more than `8 + output length` bytes (coded length plus 34,
 against the output length plus 8), as `Corrupt`, from the header alone: the Stored floor below makes it one no conforming encoder writes
 (ADR-0069).
 
@@ -196,10 +200,19 @@ residual bits (all of them in buckets 0 through 4), most significant
 first, are each coded through an adaptive binary model chosen by the bits
 already coded in that value and by the bucket: one tree per bucket for
 `Token::Match` lengths and an independent one per bucket for `Token::Rep`
-lengths. Any bits below those four are raw 50/50 bits. A fresh tree prices
+lengths. Any bits below those four are raw bits. A fresh tree prices
 a bit at exactly one bit, so the gain is adaptation alone: record-shaped
 data repeats exact lengths (`research/JOURNAL.md` S2-A114/S2-A115). A
 distance's residual bits are raw.
+
+**Raw bit stream (ADR-0087).** Every raw bit, a distance's residual bits
+and a length's below its tree's four, is written to the raw bit stream in
+token order, each value's bits most significant first, values back to
+back across byte boundaries, each byte filled from its most significant
+bit, the last byte padded with zero bits. A frame whose tokens carry no
+raw bit has a raw bit stream length of 0 and no raw bit stream; a raw bit
+stream shorter than its reads reads as zero bits, which can only decode
+to wrong bytes the check value has already refused.
 
 Selector `kind`: its low 6 bits name the filter, 0 (none), 1 (delta), 2 (BCJ), 3 (transpose),
 4 (base64 unwrap, ADR-0071), 5 (byte reversal, ADR-0072), 6 (byte reversal,

@@ -68,16 +68,6 @@ pub(super) fn roundtrip_symbols(symbols: &[usize], alphabet: usize) {
     assert_eq!(got, symbols);
 }
 
-fn mask_for(bits: u32) -> u32 {
-    if bits == 0 {
-        0
-    } else if bits >= 32 {
-        u32::MAX
-    } else {
-        (1u32 << bits) - 1
-    }
-}
-
 #[test]
 fn empty_stream_round_trips() {
     roundtrip_symbols(&[], 4);
@@ -109,56 +99,6 @@ fn pseudo_random_symbols_round_trip() {
         .map(|state| (state % 32) as usize)
         .collect();
     roundtrip_symbols(&symbols, 32);
-}
-
-#[test]
-fn raw_bits_round_trip() {
-    let values = [
-        (0u32, 0u32),
-        (1, 1),
-        (0, 8),
-        (0xFF, 8),
-        (0xDEAD_BEEF, 32),
-        (5, 3),
-    ];
-    let mut enc = Encoder::new();
-    for &(v, n) in &values {
-        enc.encode_bits(v, n);
-    }
-    let bytes = enc.finish();
-
-    let mut dec = Decoder::new(&bytes);
-    for &(v, n) in &values {
-        assert_eq!(dec.decode_bits(n), v & mask_for(n));
-    }
-}
-
-#[test]
-fn mixed_symbols_and_raw_bits_round_trip() {
-    // A length/offset model interleaves an adaptively-coded bucket
-    // symbol with fixed-probability residual bits; this is that shape.
-    let plan = [(3usize, 7u32, 0b101_1010u32), (0, 0, 0), (16, 16, 0xFFFF)];
-    let mut model = FreqTable::new(17);
-    let mut enc = Encoder::new();
-    for &(sym, bits, val) in &plan {
-        let (lo, hi, tot) = model.range(sym);
-        enc.encode(lo, hi, tot);
-        model.update(sym);
-        enc.encode_bits(val, bits);
-    }
-    let bytes = enc.finish();
-
-    let mut model = FreqTable::new(17);
-    let mut dec = Decoder::new(&bytes);
-    for &(sym, bits, val) in &plan {
-        let target = dec.target(u64::from(model.total));
-        let s = model.find(target);
-        assert_eq!(s, sym);
-        let (lo, hi, tot) = model.range(s);
-        dec.decode(lo, hi, tot);
-        model.update(s);
-        assert_eq!(dec.decode_bits(bits), val & mask_for(bits));
-    }
 }
 
 #[test]
@@ -239,8 +179,8 @@ fn encode_bit_out_of_range_probability_clamps_not_panics() {
 #[test]
 fn encode_bit_at_a_skewed_probability_costs_far_fewer_bits_than_fixed_50_50() {
     // 2000 bits, true 99% of the time: coding them at the matching
-    // skewed probability should compress far below encode_bits' fixed,
-    // unmodeled 50/50 split on the same sequence.
+    // skewed probability should compress far below a fixed, unmodeled
+    // 50/50 split on the same sequence.
     let bits: Vec<bool> = crate::test_support::Xorshift32::new(0x0BAD_F00D)
         .take(2000)
         .map(|state| state % 100 != 0)
@@ -254,7 +194,7 @@ fn encode_bit_at_a_skewed_probability_costs_far_fewer_bits_than_fixed_50_50() {
 
     let mut fixed = Encoder::new();
     for &bit in &bits {
-        fixed.encode_bits(u32::from(bit), 1);
+        fixed.encode_bit(bit, 0.5);
     }
     let fixed_bytes = fixed.finish();
 

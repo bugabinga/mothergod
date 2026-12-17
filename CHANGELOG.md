@@ -194,12 +194,12 @@ release.
   LZ with in-DP repeat offsets and a six-expert context-mixing adaptive
   range coder, blended in the logit domain and SSE-calibrated. Zero
   runtime dependencies.
-- Bitstream format at `FORMAT_VERSION` 23, specified in
+- Bitstream format at `FORMAT_VERSION` 24, specified in
   [`docs/format/SPEC.md`](docs/format/SPEC.md). Until 1.0 a version a
   release has written is retired only after a later release that still
   reads it and writes its successor, named here, so you can re-compress
   first; from 1.0 on, no version is ever retired (ADR-0050).
-- Format versions below 23 no longer decode: no release ever wrote them, and
+- Format versions below 24 no longer decode: no release ever wrote them, and
   before the first release each version bump retires its predecessor
   (ADR-0063). Frames from a source build older than this one must be
   re-compressed.
@@ -237,6 +237,13 @@ release.
 
 ### Changed
 
+- perf: decompressing `-3` output takes less time where matches are
+  frequent, Silesia's `samba` 0.97 to 0.85 s on one AMD EPYC 7763, because
+  the low bits of each match's distance and length are read straight from
+  a stream of their own instead of through the range coder. Each `Lz`
+  frame grows 8 or 9 bytes. A file an earlier build wrote no longer
+  decodes and must be re-compressed. `FORMAT_VERSION` 23 to 24, ADR-0087
+  (#2166).
 - cli, library: decompressing `-3` output takes 3.3x to 5.4x less time on the
   files read (an 890 KB executable 0.381 to 0.071 s, an 808 KB text file 0.171
   to 0.047 s), because every literal now decodes through a three-expert
