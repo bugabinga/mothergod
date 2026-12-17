@@ -1025,6 +1025,47 @@ fn widen_without_a_guess_matches_the_serial_search_at_any_workers() {
 }
 
 #[test]
+fn a_shortlist_of_one_matches_the_serial_search_at_any_workers() {
+    // One worker runs the three trials in turn; two run the longest beside
+    // the other two, the wide trial where the input has no far one.
+    for ReachWinningSearch {
+        reach,
+        data,
+        winner,
+        serial,
+        ..
+    } in &*REACH_WINNING_SEARCHES
+    {
+        let (_, candidate, _) = *winner;
+        for workers in [1, 2] {
+            let found = search(data, &[candidate], crate::test_support::nz(workers));
+            assert_eq!(found.as_ref(), Some(serial), "{reach:?}, {workers} workers");
+        }
+    }
+}
+
+#[test]
+fn a_shortlist_of_one_keeps_the_narrow_reach_when_no_reach_trial_is_smaller() {
+    // A far-sized run with nothing to reach: all three parses give the same
+    // body, and each tie keeps the narrower reach whichever thread ran it.
+    let data = vec![0u8; lz::WIDE_WINDOW + 4096];
+    let narrow = trial_body(&data, Candidate::Identity, Reach::Standard);
+
+    for workers in [1, 2] {
+        let found = search(
+            &data,
+            &[Candidate::Identity],
+            crate::test_support::nz(workers),
+        );
+        assert_eq!(
+            found,
+            Some((Candidate::Identity, Reach::Standard, narrow.clone())),
+            "{workers} workers"
+        );
+    }
+}
+
+#[test]
 fn caller_supplied_max_len_below_max_decoded_len_is_honored() {
     // A frame legal under MAX_DECODED_LEN can still be rejected by a
     // caller's tighter max_len, proving the parameter is a real
