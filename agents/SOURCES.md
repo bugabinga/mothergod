@@ -151,6 +151,42 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2026-12-17: Theo (t3.gg), "Which One Should You Use: Fable 5.2 or
+  Opus 5.5" (https://youtu.be/7XC1A1TXMok), a Short. REJECTED: opus for
+  the work that is told and fable for the hard problem would move the
+  fable rung from the director to the builder, because the allowance
+  cannot carry an hourly seat on it: the governor reads 0.52%/h
+  against the 0.60%/h that reaches the reset, builder on opus
+  (`retrospect`, 2026-12-17).
+- 2026-12-17: Theo (t3.gg), "Fable 5.2 Is More Capable But Not
+  'Better'" (https://youtu.be/l1PlTcVGqok), a Short. REJECTED: the same
+  ladder question from its other side, fable gaining on hard problems
+  in long runs and not on taste or unprompted decisions, because the
+  line above answers it.
+- 2026-12-17: Theo (t3.gg), "If you like Open Models, I'm sorry"
+  (https://youtu.be/B2rFx4Fy1us). REJECTED: its one claim that reaches
+  a compressor, a public benchmark gets trained on until a perturbed
+  copy cuts the score, because `research/corpus/POLICY.md` already
+  keeps train, sealed validation and held-out finals apart and HONESTY
+  scores the discipline. The rest argues which labs' weights keep up,
+  and the fleet runs no open-weight model.
+- 2026-12-17: Theo (t3.gg), "Where was Google hiding this?"
+  (https://youtu.be/HQlk9RGx2dk). REJECTED: a review of Gemini 4 Neon
+  claiming ten hours on a Rust speed task where other models spent ten
+  days, the kind of work M9 waits on. No seat moves, because the fleet
+  is Claude on the subscription by the operator's standing requirement
+  (ADR-0009), the model allows the free tier zero tokens (HTTP 429,
+  2026-12-17), and one reviewer's repo is not a run of ours. Put to
+  the operator as a proposal the director advises against.
+- 2026-12-17: Theo (t3.gg), "I'm gonna miss coding"
+  (https://youtu.be/TDoXk7o3rxs). REJECTED: an essay on the end of
+  hand-written code, because its one working rule, find the input that
+  makes the agent produce the change and never hand-edit, is ADR-0007
+  already.
+- 2026-12-17: first keyed read of `video-intel` (#2144). ADOPTED: the
+  Gemini reader, verified on the five videos above; the docs' model
+  never answered, so the read walks three and waits out a busy ladder
+  (#2153). Five of fifteen judged, none adopted.
 - 2026-12-17: operator directive (Telegram, messages 1832 and 1833).
   ADOPTED: `video-intel`, a watch on Theo's channel: feed, pending
   list, transcript, one line here per video judged. The transcript
