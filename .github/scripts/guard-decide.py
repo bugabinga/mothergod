@@ -49,12 +49,15 @@ from allowance import project as project_reading
 KEEP_FLOOR = 0.25
 
 # The decimation window. Wakes landing in the first KEEP fraction of each
-# window run; the rest do not. One day, so the floor above is a six-hour
-# window every twenty-four, which any cadence faster than six-hourly is
-# guaranteed to land in at least once. The sweep-carrying seats (BDFL,
-# heartbeat) tick far faster than that, and `guard-decide.test.mjs` asserts
-# it against the real crons in wrangler.toml so moving the cadence lever
-# cannot silently starve them. The herald is governed without that
+# window run; the rest do not. One day, so the floor above is the window
+# 00:00 to 06:00 UTC: a seat survives the floor only if one of its daily
+# ticks falls inside it. Cadence guarantees that only below six hours,
+# which the hourly heartbeat meets. The BDFL ticks every twelve hours
+# (ADR-0086), so its survival rests on phase, the 00:11 tick, and moving
+# that tick past 06:00 starves its sweeps on a floor day.
+# `guard-decide.test.mjs` asserts the kept tick for both seats against the
+# real crons, so moving the cadence lever or the phase cannot silently
+# starve them. The herald is governed without that
 # guarantee, by design: its wakes carry no sweeps, and a floor week
 # skipping them costs postponable work only.
 WINDOW = 86400
