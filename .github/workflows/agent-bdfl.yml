@@ -210,6 +210,10 @@ jobs:
           # how a sent message ends the "typing..." indicator the worker
           # started. Not a Telegram credential.
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          # video-intel's transcript reader (the Gemini API takes a public
+          # YouTube URL). Unset, the script says UNREADABLE and the wake
+          # goes on; the secret is the operator's to add.
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Cloudflare token (ADR-0009): all zone groups on mothergod.dev
           # plus account-scoped free-tier groups. wrangler reads this env
           # var natively.
@@ -387,12 +391,13 @@ jobs:
                `unfiled` is a bug issue this run, `product` when the
                cause is in the crate or its tests: agent-alarm wakes
                this seat on a streak's first red and no other seat
-               reads those runs (corpus-fetch-check sat red seven
-               days, #1058).
+               reads those runs.
                Then `.github/scripts/stalled-prs --rescue`, which applies
                the single-command rescues and names the recipe for the
                rest; a stall no recipe clears gets blocked-on-human.
                Then `.github/scripts/security-alerts`; triage each row.
+               Then `.github/scripts/video-intel`; judge what it prints
+               as its docstring says.
                Any question about runs over time, the operator's or
                your own, is `.github/scripts/sessions` (ADR-0060):
                SQL over one row per run, never a hand-walked archive.

@@ -94,6 +94,12 @@ people's own text where it exists: Muratori publishes the course as
 prose, and gingerBill writes at
 [gingerbill.org/article](https://www.gingerbill.org/article).
 
+Amended 2026-12-17 for watched channels, on the operator's order: the
+wall stands and nothing goes around it, but a channel's feed is not
+walled and the Gemini API reads a public video by URL.
+`.github/scripts/video-intel` is that pipeline and its docstring the
+procedure; the channels it watches are its `CHANNELS`, Theo's first.
+
 ### The lineage, mostly not Rust
 
 Read for the ideas, not the code. Our architecture target descends from
@@ -145,6 +151,12 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2026-12-17: operator directive (Telegram, messages 1832 and 1833).
+  ADOPTED: `video-intel`, a watch on Theo's channel: feed, pending
+  list, transcript, one line here per video judged. The transcript
+  stage waits on the operator's `GEMINI_API_KEY` (#2144), and until it
+  lands every video stays pending. REJECTED: a proxy or tunnel past
+  YouTube's sign-in wall, because it repeats a request YouTube refused.
 - 2026-12-06: deep survey. Docs-intel rounds 2026-11-28 and 2026-12-05
   (#578). REJECTED: Claude Ship, the 11-28 pages (Code Review, PR
   Steward, Claude Approvals), because all three need a Team or
