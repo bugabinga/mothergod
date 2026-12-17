@@ -4,8 +4,9 @@
 //! flag/length/offset/rep-slot adaptive tables (`crate::model`) over the
 //! range coder (`crate::coder`), and the literal walk
 //! ([`crate::literal::bit_mix::BitMix`]) over the division-free binary coder
-//! ([`crate::coder::binary`]), and whichever candidate produces the smallest
-//! payload wins.
+//! ([`crate::coder::binary`]), the raw bits below a length's or a distance's
+//! bucket written as they are ([`crate::coder::raw`]), and whichever
+//! candidate produces the smallest payload wins.
 //!
 //! # Payload layout
 //!
@@ -14,10 +15,13 @@
 //! 0       2     selector: [kind | reach << 6, param] (`filters::select::Candidate`, `lz::Reach`)
 //! 2       4     declared length of the filtered bytes, u32 LE
 //! 6       4     token count, u32 LE
-//! 10      8     literal stream length in bytes, u64 LE
-//! 18      8     coded length: the bytes after this header, u64 LE
-//! 26      ...   token stream (crate::coder), then literal stream (crate::coder::binary),
-//!               of the FILTERED bytes; the literal stream is the last `literal stream length` bytes
+//! 10      8     raw bit stream length in bytes, u64 LE
+//! 18      8     literal stream length in bytes, u64 LE
+//! 26      8     coded length: the bytes after this header, u64 LE
+//! 34      ...   token stream (crate::coder), raw bit stream (crate::coder::raw), literal stream
+//!               (crate::coder::binary), of the FILTERED bytes; the literal stream is the last
+//!               `literal stream length` bytes, the raw bit stream the `raw bit stream length`
+//!               bytes before it
 //! ```
 //!
 //! [`decode`] reads exactly one wire version, `FORMAT_VERSION`: every
@@ -36,9 +40,11 @@
 //! bucket (`docs/adr/0061-wire-the-length-residual-trees.md`), and a
 //! [`Token::Match`]'s `offset` (its distance) through one of four
 //! independent models selected by a coarse bucket of that match's length
-//! (`docs/adr/0058-wire-the-offset-length-state-split.md`); a distance's
-//! residual bits stay raw. `slot` codes through one model. All of these
-//! stay in the token stream.
+//! (`docs/adr/0058-wire-the-offset-length-state-split.md`). `slot` codes
+//! through one model. All of these stay in the token stream; a distance's
+//! residual bits, and a length's below the ones its tree models, are raw
+//! and go to the raw bit stream
+//! (`docs/adr/0087-raw-bits-leave-the-range-coder-version-24.md`).
 //!
 //! The declared length is [`decode`]'s allocation bound
 //! (`docs/format/SPEC.md`, `rust-craft` skill's allocation-discipline): a
@@ -56,6 +62,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
 use crate::coder::binary::{BinaryDecoder, BinaryEncoder};
+use crate::coder::raw::{BitReader, BitWriter};
 use crate::coder::{Decoder, Encoder};
 use crate::filters::{
     self,
@@ -233,9 +240,10 @@ impl Models {
 }
 
 /// Converts a [`lz::bucket`] alphabet index to the residual bit count
-/// [`Encoder::encode_bits`]/[`Decoder::decode_bits`] take: `b` is at most
-/// `Reach::Far.offset_buckets() - 1` (23), the largest bucket alphabet in
-/// use, so it always fits `u32`.
+/// below it: `b` is at most `Reach::Far.offset_buckets() - 1` (23), the
+/// largest bucket alphabet in use, so it always fits `u32` and is never
+/// past [`crate::coder::raw::MAX_BITS`], the widest field
+/// [`BitWriter::write`] and [`BitReader::read`] take.
 fn bucket_bits(b: usize) -> u32 {
     u32::try_from(b).expect("bucket index is small, always fits u32")
 }
@@ -345,12 +353,14 @@ fn walk_tokens(tokens: &[Token], data: &[u8], models: &mut Models, sink: &mut En
 }
 
 /// Codes a token's flag/length/offset/slot symbols through the token
-/// [`Encoder`] and its literal bytes through the literal [`BinaryEncoder`],
-/// for [`walk_tokens`]: two streams, because the literal walk's
-/// probabilities are fixed-point integers the division-free coder takes
-/// (ADR-0085).
+/// [`Encoder`], the raw bits below a length's or a distance's bucket into
+/// the raw [`BitWriter`], and its literal bytes through the literal
+/// [`BinaryEncoder`], for [`walk_tokens`]: three streams, because the
+/// literal walk's probabilities are fixed-point integers the division-free
+/// coder takes (ADR-0085) and a raw bit needs no coder at all (ADR-0087).
 struct EncodeSink<'a> {
     ac: &'a mut Encoder,
+    raw: &'a mut BitWriter,
     literals: &'a mut BinaryEncoder,
 }
 
@@ -374,19 +384,19 @@ impl EncodeSink<'_> {
     fn length(&mut self, models: &mut Models, kind: CopyKind, value: u32) {
         let (bucket, residual) = length_models(models, kind);
         bucket.encode(self.ac, lz::bucket(value));
-        residual.encode(self.ac, value);
+        residual.encode(self.ac, self.raw, value);
     }
 
     /// The [`lz::bucket`] symbol through the model [`offset_len_state`]
     /// selects, then `value`'s residual low bits within that bucket as raw,
-    /// unmodeled bits. `len` is the triggering [`Token::Match`]'s own
+    /// unmodeled bits in the raw stream. `len` is the triggering [`Token::Match`]'s own
     /// already-emitted length: [`walk_tokens`] never calls this for a
     /// [`Token::Rep`] (which has no `offset` symbol at all) or a
     /// [`Token::Literal`].
     fn offset(&mut self, models: &mut Models, len: u32, value: u32) {
         let b = lz::bucket(value);
         models.offset_len[offset_len_state(len)].encode(self.ac, b);
-        self.ac.encode_bits(value, bucket_bits(b));
+        self.raw.write(value, bucket_bits(b));
     }
 
     fn slot(&mut self, models: &mut Models, symbol: usize) {
@@ -422,6 +432,7 @@ fn encode_tokens_with(data: &[u8], reach: Reach, tokens: &[Token]) -> Vec<u8> {
 
     let mut models = Models::new(reach);
     let mut ac = Encoder::new();
+    let mut raw = BitWriter::new();
     let mut literals = BinaryEncoder::new();
     walk_tokens(
         tokens,
@@ -429,11 +440,15 @@ fn encode_tokens_with(data: &[u8], reach: Reach, tokens: &[Token]) -> Vec<u8> {
         &mut models,
         &mut EncodeSink {
             ac: &mut ac,
+            raw: &mut raw,
             literals: &mut literals,
         },
     );
 
     let token_stream = ac.finish();
+    // Empty when no token had a raw bit: the writer pads only a started
+    // byte.
+    let raw_stream = raw.finish();
     // A frame that codes no literal writes no literal stream: the
     // coder's flush alone is four bytes.
     let literal_stream = if tokens
@@ -444,14 +459,19 @@ fn encode_tokens_with(data: &[u8], reach: Reach, tokens: &[Token]) -> Vec<u8> {
     } else {
         Vec::new()
     };
+    let raw_len = raw_stream.len() as u64;
     let literal_len = literal_stream.len() as u64;
-    let coded_len = token_stream.len() as u64 + literal_len;
-    let mut out = Vec::with_capacity(TOKEN_HEADER_LEN + token_stream.len() + literal_stream.len());
+    let coded_len = token_stream.len() as u64 + raw_len + literal_len;
+    let mut out = Vec::with_capacity(
+        TOKEN_HEADER_LEN + token_stream.len() + raw_stream.len() + literal_stream.len(),
+    );
     out.extend_from_slice(&declared_len.to_le_bytes());
     out.extend_from_slice(&token_count.to_le_bytes());
+    out.extend_from_slice(&raw_len.to_le_bytes());
     out.extend_from_slice(&literal_len.to_le_bytes());
     out.extend_from_slice(&coded_len.to_le_bytes());
     out.extend(token_stream);
+    out.extend(raw_stream);
     out.extend(literal_stream);
     out
 }
@@ -533,29 +553,29 @@ impl ResidualTree {
     }
 
     /// Codes `value`'s residual bits below its [`lz::bucket`]: the top
-    /// `min(b, RESIDUAL_MODELED_BITS)` through this tree, most significant
-    /// first, then the rest raw.
-    fn encode(&mut self, ac: &mut Encoder, value: u32) {
+    /// `min(b, RESIDUAL_MODELED_BITS)` through this tree into `ac`, most
+    /// significant first, then the rest into `raw`.
+    fn encode(&mut self, ac: &mut Encoder, raw: &mut BitWriter, value: u32) {
         self.walk(value, |model, bit| model.encode(ac, bit));
-        ac.encode_bits(value, Self::raw_bits(value));
+        raw.write(value, Self::raw_bits(value));
     }
 
     /// Inverse of [`Self::encode`] for the decoded bucket `b`: returns the
-    /// whole value, `(1 << b) | residual`. Never panics on adversarial `ac`
-    /// state: `b` is a decoded bucket symbol, always below the `buckets`
+    /// whole value, `(1 << b) | residual`. Never panics on adversarial
+    /// input: `b` is a decoded bucket symbol, always below the `buckets`
     /// this tree was built for, and [`Model::decode`] and
-    /// [`Decoder::decode_bits`] are panic-free on any input.
-    fn decode(&mut self, ac: &mut Decoder, b: usize) -> u32 {
-        let (modeled, raw) = Self::split(b);
+    /// [`BitReader::read`] are panic-free on any input.
+    fn decode(&mut self, ac: &mut Decoder, raw: &mut BitReader, b: usize) -> u32 {
+        let (modeled, raw_bits) = Self::split(b);
         let base = b << RESIDUAL_MODELED_BITS;
         let mut node = 1usize;
         for _ in 0..modeled {
             node = node * 2 + self.nodes[base + node].decode(ac);
         }
         // `node` is a leading 1 over the `modeled` decoded bits, so
-        // shifting it left by `raw` already places the bucket's own bit.
+        // shifting it left by `raw_bits` already places the bucket's own bit.
         let top = u32::try_from(node).expect("node stays below 1 << (RESIDUAL_MODELED_BITS + 1)");
-        (top << raw) | ac.decode_bits(raw)
+        (top << raw_bits) | raw.read(raw_bits)
     }
 }
 
@@ -814,18 +834,19 @@ fn leader(sizes: &[AtomicUsize]) -> Option<usize> {
 }
 
 /// Byte length of [`encode_tokens_with`]'s header: declared output length
-/// and token count, each a little-endian `u32`, then the literal stream's
-/// byte length and the coded length, each a little-endian `u64` (this
+/// and token count, each a little-endian `u32`, then the raw bit stream's
+/// and the literal stream's byte lengths and the coded length, each a
+/// little-endian `u64` (this
 /// module's own "Payload layout" doc names the fields), right before the
 /// streams. [`read_header`] inverts it exactly, so a caller sizing a buffer
 /// around that header (encode's own capacity hint, a test computing
 /// coded-bits-past-header) reads this constant instead of re-deriving it.
 /// The coded length is the header's last field and the byte count of
 /// everything after the header, so a frame's extent reads the same as for
-/// every other method; both lengths are `u64` for the reason a `Stored`
-/// payload's is (ADR-0065): no bound short of `u64` is proved for what the
-/// coders emit.
-const TOKEN_HEADER_LEN: usize = 2 * size_of::<u32>() + 2 * size_of::<u64>();
+/// every other method; the three lengths are `u64` for the reason a
+/// `Stored` payload's is (ADR-0065): no bound short of `u64` is proved for
+/// what the coders emit.
+const TOKEN_HEADER_LEN: usize = 2 * size_of::<u32>() + 3 * size_of::<u64>();
 
 /// Byte length of the selector that opens a `Method::Lz` or `Method::Cm`
 /// payload.
@@ -866,13 +887,16 @@ pub(crate) fn split_selector(payload: &[u8]) -> Result<(Candidate, Reach, &[u8])
     Ok((candidate, reach, rest))
 }
 
-/// The four fields of an `Lz` payload's header, before the streams.
+/// The five fields of an `Lz` payload's header, before the streams.
 struct TokenHeader {
     declared_len: u32,
     token_count: u32,
+    /// Bytes of the raw bit stream, right before the literal stream.
+    raw_len: u64,
     /// Bytes of the literal stream, the tail of the coded bytes.
     literal_len: u64,
-    /// Bytes after the header: the token stream, then the literal stream.
+    /// Bytes after the header: the token stream, the raw bit stream, then
+    /// the literal stream.
     coded_len: u64,
 }
 
@@ -881,11 +905,13 @@ struct TokenHeader {
 fn split_token_header(rest: &[u8]) -> Result<(TokenHeader, &[u8]), Error> {
     let (&declared_len, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
     let (&token_count, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
+    let (&raw_len, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
     let (&literal_len, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
     let (&coded_len, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
     let header = TokenHeader {
         declared_len: u32::from_le_bytes(declared_len),
         token_count: u32::from_le_bytes(token_count),
+        raw_len: u64::from_le_bytes(raw_len),
         literal_len: u64::from_le_bytes(literal_len),
         coded_len: u64::from_le_bytes(coded_len),
     };
@@ -936,13 +962,16 @@ struct Coded<'a> {
     token_count: u32,
     /// The token stream, read by [`Decoder`].
     tokens: &'a [u8],
+    /// The raw bit stream, read by [`BitReader`]; empty in a frame whose
+    /// tokens carry no raw bit.
+    raw: &'a [u8],
     /// The literal stream, read by [`BinaryDecoder`]; empty in a frame
     /// that codes no literal.
     literals: &'a [u8],
 }
 
-/// Splits `payload` into its declared length, token count, token stream
-/// and literal stream, rejecting a frame whose output
+/// Splits `payload` into its declared length, token count, token stream,
+/// raw bit stream and literal stream, rejecting a frame whose output
 /// ([`Candidate::output_len`] of the declared length) is past `max_len`
 /// (clamped to [`MAX_DECODED_LEN`]) before any allocation or decode work.
 /// The streams are exactly the bytes the coded length names: `payload` is
@@ -953,25 +982,33 @@ struct Coded<'a> {
 /// Returns [`Error::Truncated`] if `payload` is shorter than the
 /// [`TOKEN_HEADER_LEN`]-byte header or than the streams it declares,
 /// [`Error::TooLarge`] if the output exceeds the clamped `max_len`,
-/// [`Error::Corrupt`] if bytes follow the streams or the literal stream is
-/// declared longer than the coded bytes it is the tail of.
+/// [`Error::Corrupt`] if bytes follow the streams or the raw bit and
+/// literal streams together are declared longer than the coded bytes they
+/// are the tail of.
 fn read_header(payload: &[u8], max_len: u32, candidate: Candidate) -> Result<Coded<'_>, Error> {
     let max_len = max_len.min(MAX_DECODED_LEN);
     let (header, coded) = split_token_header(payload)?;
     let output_len = candidate.output_len(header.declared_len);
     Error::ensure_within(output_len, max_len)?;
     ensure_coded_len(coded, header.coded_len)?;
-    // `coded.len()` equals `coded_len` here, so the literal length is
-    // compared with bytes present, never used as a size.
-    let literal_len = usize::try_from(header.literal_len).map_err(|_| Error::Corrupt)?;
-    let token_len = coded.len().checked_sub(literal_len).ok_or(Error::Corrupt)?;
-    let (tokens, literals) = coded.split_at(token_len);
+    let (rest, literals) = split_tail(coded, header.literal_len)?;
+    let (tokens, raw) = split_tail(rest, header.raw_len)?;
     Ok(Coded {
         declared_len: header.declared_len as usize,
         token_count: header.token_count,
         tokens,
+        raw,
         literals,
     })
+}
+
+/// Splits the last `len` bytes off `bytes`: a stream length from the header
+/// is compared with the bytes present, never used as a size, so a length
+/// past them is [`Error::Corrupt`] however large.
+fn split_tail(bytes: &[u8], len: u64) -> Result<(&[u8], &[u8]), Error> {
+    let len = usize::try_from(len).map_err(|_| Error::Corrupt)?;
+    let at = bytes.len().checked_sub(len).ok_or(Error::Corrupt)?;
+    Ok(bytes.split_at(at))
 }
 
 /// Checks that `stream`, the bytes of one frame's payload past its header,
@@ -1085,25 +1122,30 @@ trait DecodeSink {
 
 /// Decodes a copy token's length: the bucket symbol through
 /// the model [`length_models`] selects by `kind`, the residual bits below it
-/// through the [`ResidualTree`] beside that model. Mirrors
+/// through the [`ResidualTree`] beside that model and `raw`. Mirrors
 /// [`EncodeSink::length`].
-fn decode_length(models: &mut Models, ac: &mut Decoder, kind: CopyKind) -> u32 {
+fn decode_length(
+    models: &mut Models,
+    ac: &mut Decoder,
+    raw: &mut BitReader,
+    kind: CopyKind,
+) -> u32 {
     let (bucket, residual) = length_models(models, kind);
     let b = bucket.decode(ac);
-    residual.decode(ac, b)
+    residual.decode(ac, raw, b)
 }
 
 /// Decodes a match's distance: the bucket symbol through whichever of
 /// [`Models::offset_len`]'s [`OFFSET_LEN_STATES`] models [`offset_len_state`]
-/// of the already-decoded `len` selects, then the residual bits, as
-/// `(1 << bucket) | residual_bits`, so never zero. Mirrors
-/// [`EncodeSink::offset`]. Never panics on adversarial `ac` state:
-/// `Model::decode` and `Decoder::decode_bits` are both panic-free on any
+/// of the already-decoded `len` selects, then the residual bits off `raw`,
+/// as `(1 << bucket) | residual_bits`, so never zero. Mirrors
+/// [`EncodeSink::offset`]. Never panics on adversarial input:
+/// `Model::decode` and [`BitReader::read`] are both panic-free on any
 /// input (see their own docs), and the shift is bounded by the same
 /// small-alphabet argument as [`bucket_bits`].
-fn decode_offset(models: &mut Models, ac: &mut Decoder, len: u32) -> u32 {
+fn decode_offset(models: &mut Models, ac: &mut Decoder, raw: &mut BitReader, len: u32) -> u32 {
     let bits = bucket_bits(models.offset_len[offset_len_state(len)].decode(ac));
-    (1u32 << bits) | ac.decode_bits(bits)
+    (1u32 << bits) | raw.read(bits)
 }
 
 /// The shared skeleton behind [`decode`] and [`decode_to_writer`]:
@@ -1121,9 +1163,11 @@ fn decode_tokens<S: DecodeSink>(
         declared_len,
         token_count,
         tokens,
+        raw,
         literals,
     } = *coded;
     let mut ac = Decoder::new(tokens);
+    let mut raw = BitReader::new(raw);
     let mut literals = BinaryDecoder::new(literals);
     let mut models = Models::try_new(reach).map_err(Error::from)?;
     let mut reps = RepCache::initial();
@@ -1137,8 +1181,8 @@ fn decode_tokens<S: DecodeSink>(
                 context = context.after_literal(byte);
             }
             FlagKind::Match => {
-                let len = decode_length(&mut models, &mut ac, CopyKind::Match);
-                let distance = decode_offset(&mut models, &mut ac, len);
+                let len = decode_length(&mut models, &mut ac, &mut raw, CopyKind::Match);
+                let distance = decode_offset(&mut models, &mut ac, &mut raw, len);
                 let distance =
                     NonZeroU32::new(distance).expect("decode_offset's result is always >= 1");
                 ensure_within_window(distance, reach)?;
@@ -1150,7 +1194,7 @@ fn decode_tokens<S: DecodeSink>(
                 // RepSlot::from_index documents why models.slot's decode
                 // is safe to feed it directly.
                 let slot = RepSlot::from_index(models.slot.decode(&mut ac));
-                let len = decode_length(&mut models, &mut ac, CopyKind::Rep);
+                let len = decode_length(&mut models, &mut ac, &mut raw, CopyKind::Rep);
                 let distance = reps.get(slot);
                 ensure_room(sink.len(), len as usize, declared_len)?;
                 context = sink.copy(len, distance, context)?;

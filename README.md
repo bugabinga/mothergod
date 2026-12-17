@@ -59,7 +59,7 @@ included. The commands that regenerate them:
 
 **Pre-alpha: no release, no packaged binary, no version tag.** The first
 release waits on the speed bar above. The container
-format (`FORMAT_VERSION` 23) is specified but not frozen. Before the first
+format (`FORMAT_VERSION` 24) is specified but not frozen. Before the first
 release, each format change retires the version before it, so the next build
 that changes the format will not read a file you compress today. After that,
 until 1.0 a version can still be retired; from 1.0 on, none ever is. The
@@ -84,7 +84,7 @@ The first run needs no file of yours, because the clone ships one:
 
 ```console
 $ ./target/release/mothergod -v -c LICENSE > /dev/null
-mothergod: LICENSE: 1074 -> 652 bytes (60.7%)
+mothergod: LICENSE: 1074 -> 660 bytes (61.4%)
 ```
 
 `-v` asked for that line; without it, a run that worked prints nothing. `-c`

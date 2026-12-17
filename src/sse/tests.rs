@@ -158,7 +158,7 @@ fn calibrated_probability_round_trips_and_costs_less_than_a_fixed_split() {
 
     let mut fixed = Encoder::new();
     for &outcome in &outcomes {
-        fixed.encode_bits(u32::from(outcome), 1);
+        fixed.encode_bit(outcome, 0.5);
     }
     let fixed_bytes = fixed.finish();
 

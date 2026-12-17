@@ -10,6 +10,7 @@
 use crate::round::nearest;
 
 pub mod binary;
+pub mod raw;
 
 /// The coder's `[low, high]` interval is `[0, TOP)`. `u64` arithmetic keeps
 /// every intermediate (`range * total`) from overflowing as long as `total`
@@ -20,9 +21,7 @@ const QUARTER: u64 = TOP >> 2;
 const THREE_QUARTERS: u64 = 3 * (TOP >> 2);
 const MASK: u64 = TOP - 1;
 
-/// Total the binary coders split: [`Encoder::encode_bits`] and
-/// [`Decoder::decode_bits`] take each bit as symbol 0 or 1 out of it, exactly
-/// 50/50; [`Encoder::encode_bit`] and [`Decoder::decode_bit`] split it at a
+/// Total [`Encoder::encode_bit`] and [`Decoder::decode_bit`] split at a
 /// quantized probability.
 const BIT_SCALE: u64 = 1 << 16;
 
@@ -49,13 +48,6 @@ fn threshold_range(bit: bool, threshold: u64) -> (u64, u64) {
     } else {
         (threshold, BIT_SCALE)
     }
-}
-
-/// Splits `[0, BIT_SCALE)` in half: `bit` `0` takes the low half, `1` the
-/// high half. Shared by [`Encoder::encode_bits`] and [`Decoder::decode_bits`],
-/// like [`narrow`].
-fn uniform_range(bit: u64) -> (u64, u64) {
-    (bit * (BIT_SCALE / 2), (bit + 1) * (BIT_SCALE / 2))
 }
 
 /// Range-codes a byte stream from caller-supplied cumulative-frequency
@@ -146,17 +138,6 @@ impl Encoder {
         }
     }
 
-    /// Encodes the low `bits` bits of `value`, most-significant first, each
-    /// at a fixed 50/50 probability: the residual bits below an
-    /// adaptively-coded length or offset bucket.
-    pub fn encode_bits(&mut self, value: u32, bits: u32) {
-        for k in (0..bits).rev() {
-            let bit = u64::from((value >> k) & 1);
-            let (cum_low, cum_high) = uniform_range(bit);
-            self.encode(cum_low, cum_high, BIT_SCALE);
-        }
-    }
-
     /// Codes `bit` at `probability_of_one` (the caller's estimate that the
     /// bit is `1`), quantized into a fixed-point threshold: the primitive an
     /// [`crate::sse::Sse`]-calibrated binary decision needs.
@@ -240,9 +221,9 @@ impl<'a> Decoder<'a> {
     }
 
     /// Whether [`Self::target`] of `total` falls below `cum`, without
-    /// its division: the bit decision of [`Self::decode_bit`] and
-    /// [`Self::decode_bits`], which sits on every coded bit's serial
-    /// chain (`research/JOURNAL.md` S2-R43's third finding).
+    /// its division: the bit decision of [`Self::decode_bit`], which sits
+    /// on every coded bit's serial chain (`research/JOURNAL.md` S2-R43's
+    /// third finding).
     ///
     /// Invariant, the one that keeps the answer `target(total) < cum`
     /// bit for bit: for integers `x >= 0` and `r >= 1`,
@@ -283,20 +264,6 @@ impl<'a> Decoder<'a> {
             let bit = self.next_bit();
             self.value = ((self.value << 1) | u64::from(bit)) & MASK;
         }
-    }
-
-    /// Decodes `bits` bits written by [`Encoder::encode_bits`], most
-    /// significant first.
-    #[must_use]
-    pub fn decode_bits(&mut self, bits: u32) -> u32 {
-        let mut value = 0u32;
-        for _ in 0..bits {
-            let bit = u32::from(!self.target_below(BIT_SCALE / 2, BIT_SCALE));
-            let (cum_low, cum_high) = uniform_range(u64::from(bit));
-            self.decode(cum_low, cum_high, BIT_SCALE);
-            value = (value << 1) | bit;
-        }
-        value
     }
 
     /// Inverse of [`Encoder::encode_bit`]: resolves which side of the same

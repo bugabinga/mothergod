@@ -1,7 +1,6 @@
 use super::*;
 
-/// A uniform table: every symbol carries mass 1, matching
-/// [`crate::coder::Encoder::encode_bits`]'s fixed 50/50 split at
+/// A uniform table: every symbol carries mass 1, a fixed 50/50 split at
 /// every level.
 fn uniform_table() -> Vec<u64> {
     (0..=ALPHABET as u64).collect()

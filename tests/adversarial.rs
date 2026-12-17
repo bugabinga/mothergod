@@ -46,6 +46,7 @@ const PINS: &[(&str, Error)] = &[
     ("lz-declared-length-mismatch", Error::Corrupt),
     ("lz-literal-length-past-coded-length", Error::Corrupt),
     ("lz-over-stored-floor", Error::Corrupt),
+    ("lz-raw-length-past-coded-length", Error::Corrupt),
     (
         "lz-declared-size-amplification-bomb",
         Error::TooLarge { len: 0, max: 0 },

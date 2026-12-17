@@ -51,7 +51,8 @@ pub enum Stage {
     Libm,
     /// Token flags, lengths, slots and buckets, and the token loop.
     TokenModel,
-    /// Raw offset bits.
+    /// `decode_offset`, and every raw bit: a distance's below its bucket
+    /// and a length's below its tree (ADR-0087).
     OffsetBits,
     /// The match copy and the literal context's catch-up after it.
     Copy,
@@ -191,7 +192,7 @@ pub const RULES: &[(&[&str], Stage)] = &[
     (&["fma"], Stage::Libm),
     (&["Model", "decode"], Stage::TokenModel),
     (&["decode_tokens"], Stage::TokenModel),
-    (&["decode_bits"], Stage::OffsetBits),
+    (&["BitReader", "read"], Stage::OffsetBits),
     (&["decode_offset"], Stage::OffsetBits),
     (&["StreamingSink", "copy"], Stage::Copy),
     (&["copy_back"], Stage::Copy),

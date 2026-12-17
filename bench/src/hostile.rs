@@ -4,7 +4,8 @@
 //! process, so the two wall times compare on one CPU.
 //!
 //! [`Method::Lz`]'s dearest byte is a literal (`research/JOURNAL.md`
-//! S2-A27): its payload carries empty token and literal streams, which the
+//! S2-A27): its payload carries empty token, raw bit and literal streams,
+//! which the
 //! decoders read as zero bits, so every flag decodes to symbol 0, a literal,
 //! and every literal pays the full walk. [`Method::Cm`] walks the whole
 //! model for every byte whatever its stream, so its payload carries
@@ -74,7 +75,8 @@ impl Method {
                 // As many tokens as bytes: a decode that returns every
                 // declared byte decoded one byte per token.
                 out.extend_from_slice(&declared_len.to_le_bytes());
-                // Literal stream length, then coded length.
+                // Raw bit and literal stream lengths, then coded length.
+                out.extend_from_slice(&0u64.to_le_bytes());
                 out.extend_from_slice(&0u64.to_le_bytes());
                 out.extend_from_slice(&0u64.to_le_bytes());
             }
@@ -186,9 +188,9 @@ mod tests {
     #[test]
     fn the_lz_payload_codes_no_stream_and_one_token_per_byte() {
         let payload = Method::Lz.payload(70_000);
-        // Selector, declared length, token count, literal stream length,
-        // coded length.
-        assert_eq!(payload.len(), 2 + 4 + 4 + 8 + 8);
+        // Selector, declared length, token count, raw bit and literal
+        // stream lengths, coded length.
+        assert_eq!(payload.len(), 2 + 4 + 4 + 8 + 8 + 8);
         assert_eq!(payload[2..6], payload[6..10]);
     }
 
