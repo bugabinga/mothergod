@@ -1766,6 +1766,101 @@ fn trial_workers_never_change_the_payload() {
     }
 }
 
+/// Wrapped base64 of record text long enough that [`screen`] reads it: the
+/// shortlist offers `Candidate::Base64`, which shortens the stream by a
+/// quarter.
+fn screened_base64_data() -> Vec<u8> {
+    let wrapped = filters::base64_unwrap::decode(&crate::test_support::record_text(130_000));
+    assert!(wrapped.len() >= SCREEN_MIN_LEN, "{} bytes", wrapped.len());
+    wrapped
+}
+
+#[test]
+fn a_screen_sample_joins_evenly_spaced_slices_from_the_first_byte_to_the_last() {
+    let stream: Vec<u8> = (0..SCREEN_MIN_LEN + 12_345)
+        .map(|i| u8::try_from((i ^ (i >> 8) ^ (i >> 17)) % 256).expect("below 256"))
+        .collect();
+    let span = stream.len() - SCREEN_SLICE_LEN;
+    let starts = [0, span / 3, span / 3 * 2, span];
+    assert_eq!(starts.len(), SCREEN_SLICES);
+    let expected: Vec<u8> = starts
+        .iter()
+        .flat_map(|&start| stream[start..start + SCREEN_SLICE_LEN].iter().copied())
+        .collect();
+    assert_eq!(screen_sample(&stream), expected);
+}
+
+#[test]
+fn the_screen_keeps_every_candidate_below_its_minimum_length_and_below_two_candidates() {
+    let all = [Candidate::Identity, Candidate::Reverse, Candidate::Bcj];
+    let short = vec![0u8; SCREEN_MIN_LEN - 1];
+    assert_eq!(screen(&short, &all, NonZeroUsize::MIN), all);
+    let long = vec![0u8; SCREEN_MIN_LEN];
+    assert_eq!(
+        screen(&long, &all[..1], NonZeroUsize::MIN),
+        [Candidate::Identity]
+    );
+}
+
+#[test]
+fn the_screen_keeps_the_first_of_candidates_that_sample_equal_at_any_workers() {
+    // Zeros reversed are zeros, so both candidates sample the same body and
+    // the earlier one in the list is the serial rule's winner.
+    let data = vec![0u8; SCREEN_MIN_LEN];
+    for workers in 1..=3 {
+        let workers = crate::test_support::nz(workers);
+        assert_eq!(
+            screen(&data, &[Candidate::Identity, Candidate::Reverse], workers),
+            [Candidate::Identity]
+        );
+        assert_eq!(
+            screen(&data, &[Candidate::Reverse, Candidate::Identity], workers),
+            [Candidate::Reverse]
+        );
+    }
+}
+
+#[test]
+fn a_screen_score_is_the_sample_body_scaled_to_the_whole_filtered_stream() {
+    // `Candidate::Base64` leaves three quarters of the bytes, so its sample
+    // covers a third more of the input than the text's: the unscaled body
+    // would charge it for bytes the text candidate never has to code.
+    let data = screened_base64_data();
+    for candidate in [Candidate::Identity, Candidate::Base64] {
+        let filtered = apply_filter(candidate, &data);
+        let body = encode_tokens(&screen_sample(&filtered), Reach::Standard);
+        let score = u64::try_from(body.len() * filtered.len()).expect("below 2^64");
+        assert_eq!(screen_score(&data, candidate), score, "{candidate:?}");
+    }
+    let unwrapped = apply_filter(Candidate::Base64, &data).len();
+    assert!(
+        unwrapped < data.len() * 4 / 5,
+        "{unwrapped} of {}",
+        data.len()
+    );
+}
+
+#[test]
+fn the_screen_keeps_the_candidate_with_the_smallest_score() {
+    let data = screened_base64_data();
+    let candidates = [Candidate::Identity, Candidate::Base64];
+    let smaller = if screen_score(&data, candidates[0]) <= screen_score(&data, candidates[1]) {
+        candidates[0]
+    } else {
+        candidates[1]
+    };
+    assert_eq!(screen(&data, &candidates, NonZeroUsize::MIN), [smaller]);
+}
+
+#[test]
+fn a_screened_encode_decodes_to_its_input() {
+    let data = screened_base64_data();
+    let encoded = encode(&data);
+    let (candidate, _, _) = split_selector(&encoded).expect("a selector");
+    assert_eq!(candidate, Candidate::Base64);
+    assert_decode_matches(&encoded, &data, "a screened Base64 winner");
+}
+
 #[test]
 fn leader_is_the_first_smallest_finished_trial() {
     let sizes = |slots: &[usize]| -> Vec<AtomicUsize> {

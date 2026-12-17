@@ -343,6 +343,12 @@ release.
   repository-only `claims.rs` and `mutants.toml`), the one research file
   the unit tests embed, the README, LICENSE and CHANGELOG, 90 files
   instead of 374, and its own `cargo test` passes (#1021, #1024).
+- codec: `-3` encodes blocks of 4 MiB or more about 38% faster on Silesia
+  (eight files under 10 MB, 290 s to 179 s wall on 4 cores), because it
+  parses a 1 MiB sample of each filter candidate and runs the full search on
+  the best one alone. Output is up to 0.6% larger where the sample picks the
+  wrong filter (`osdb`; 0.08% over those eight files) and identical on five of
+  them. Decode, `-1`, `-2` and `-4` are unchanged (#2170).
 
 ### Fixed
 
