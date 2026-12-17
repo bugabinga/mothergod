@@ -12114,3 +12114,47 @@ record.
   MiB, so byte-identical by construction), `-4`'s encode time and bytes,
   any CPU but this one, spread beyond the two passes.
   `research/progress.jsonl` it399.
+- S2-A185 | ACCEPTED | Issue #1862's fuzz floor, the half S2-A143 left:
+  an empty `roundtrip` execution under the fuzz build still cost about
+  25x release. Hypothesis: at version 25 an empty `compress` no longer
+  builds `literal::Literal` (78 allocations, 3.8 MB, against 1,720 and
+  30.9 MB at filing), and the floor is now `lz::MatchFinder::new`'s
+  `vec![NO_POSITION; 1 << HASH_BITS]`, a 512 KiB `u32::MAX` fill paid on
+  every `parse_greedy` call however short the input. Release lowers it
+  to a memset; trace-compares instruments it as a 128 Ki-iteration loop.
+  `perf record -e cpu-clock` on the fuzz build put the two hottest
+  instructions of `parse_greedy` on that fill, and `parse_greedy` at 57%
+  of an empty execution. | Mechanism: the hash chain stores
+  `Option<NonZeroU32>`, position plus one, so "no position" is the
+  all-zero pattern and std's zero-niche specialization of `vec![None; n]`
+  allocates through `alloc_zeroed` (checked with a counting allocator:
+  main `alloc 524288`, this build `alloc_zeroed 524288`). S2-R40's
+  objection to a zeroed `freq` was a fallible allocation that cannot ask
+  for zeroed pages without `unsafe`; `MatchFinder::new` was already an
+  infallible `vec!`, so that condition does not hold here. A
+  compile-time assert keeps a link at 4 bytes. | Measured, main `a64e7e6`
+  (version 25) against this build, AMD EPYC 9V74 4 logical cores runner.
+  Fuzz build (`cargo fuzz build roundtrip`, cargo-fuzz 0.13.2, rustc
+  1.102.0-nightly 2026-12-16, ASan defaults), `-runs=200` per process,
+  three interleaved rounds, per execution: empty main 9.13 to 9.18 ms,
+  this build **2.96 to 3.00 ms**; S2-A143's 512 bytes (sha256 `61a2c062`)
+  main 58.2 to 59.6 ms, this build 49.1 to 50.6 ms; 180 bytes of English
+  text main 51.7 to 52.7 ms, this build 39.4 to 39.9 ms. Release (rustc
+  1.100.1), `compress`, `decompress`, `decompress_to_writer` as the
+  target runs them, minimum of 200 calls, three interleaved rounds: empty
+  345.4 to 346.4 us against 345.4 to 345.8 us; 512 bytes 2.262 to 2.281
+  ms against 2.276 to 2.281 ms; 180 bytes 1.166 to 1.204 ms against
+  1.167 to 1.174 ms, inside each other's spread. `parse_greedy` alone on
+  2.75 MB of mixed source text and binary, best of 7, two interleaved
+  rounds: 439.1 and 444.2 ms against 438.8 and 442.4 ms, token count
+  equal. The empty floor is now **8.6x** release, inside #1862's 10x. |
+  Verdict: **accepted**; encoder internals only, `baseline_gate check`
+  13 cases with output unchanged, `tests/golden.rs` unchanged, so ratio
+  deltas are 0 by construction. | Not finished: on non-empty input over
+  `OPTIMAL_MIN_LEN` the fuzz floor is `BinaryTreeMatchFinder::new`'s
+  same 512 KiB `head` fill, inlined into `parse_rounds` and 65% of its
+  samples at 180 bytes, still about 34x release. That finder is the
+  `dp_round` hot path at 16 MiB, so its change needs an encode-speed
+  reading of its own. **Not measured:** any CPU but this one, the
+  `frame_recipe` and `frame_mutate` targets. `research/progress.jsonl`
+  it400.
