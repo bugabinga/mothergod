@@ -55,6 +55,36 @@ proptest! {
     }
 }
 
+proptest! {
+    /// The word loop of `suffix_common_len` returns what the byte loop
+    /// does, for every pair of positions, every `limit`, and every `start`
+    /// the caller could prove. A three-letter alphabet makes long common
+    /// runs common, which is where a word loop and its tail can disagree.
+    #[test]
+    fn suffix_common_len_equals_the_byte_loop(
+        data in proptest::collection::vec(0u8..3, 2..300),
+        a_index in any::<prop::sample::Index>(),
+        b_index in any::<prop::sample::Index>(),
+        limit in 0usize..320,
+        start_index in any::<prop::sample::Index>(),
+    ) {
+        let (x, y) = (a_index.index(data.len()), b_index.index(data.len()));
+        prop_assume!(x != y);
+        let (a, b) = (x.min(y), x.max(y));
+        prop_assert_eq!(
+            suffix_common_len(&data, a, b, 0, limit),
+            tests::suffix_common_len_by_byte(&data, a, b, 0, limit)
+        );
+        // A `start` no longer than the shared run, and within `limit`.
+        let shared = tests::suffix_common_len_by_byte(&data, a, b, 0, limit);
+        let start = start_index.index(shared + 1);
+        prop_assert_eq!(
+            suffix_common_len(&data, a, b, start, limit),
+            tests::suffix_common_len_by_byte(&data, a, b, start, limit)
+        );
+    }
+}
+
 /// The copy semantics both chunked copies must keep, one byte at a time:
 /// `len` pushes of the byte `distance` before the end, each pushed byte
 /// readable by the next.

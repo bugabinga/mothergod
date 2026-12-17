@@ -271,6 +271,57 @@ fn brute_force_best(data: &[u8], i: usize) -> Option<(usize, Distance)> {
     best_distance.map(|distance| (best_len, distance))
 }
 
+/// `suffix_common_len` by the plain byte loop its word loop replaced: the
+/// oracle both the example and the property below read it against.
+pub(super) fn suffix_common_len_by_byte(
+    data: &[u8],
+    a: usize,
+    b: usize,
+    start: usize,
+    limit: usize,
+) -> usize {
+    let max_len = (data.len() - b).min(MAX_MATCH_LEN).min(limit);
+    let mut len = start;
+    while len < max_len && data[a + len] == data[b + len] {
+        len += 1;
+    }
+    len
+}
+
+#[test]
+fn suffix_common_len_stops_at_the_first_differing_byte_at_every_offset() {
+    // A run of 40 equal bytes twice, one byte flipped in the later copy at
+    // each offset in turn: the mismatch lands in every byte of a word, on
+    // both sides of the word loop's last step, and past the end of the
+    // data (no flip, the run ends the scan).
+    let run = 40;
+    for flip in 0..=run {
+        let mut data = vec![7u8; run];
+        data.extend(vec![7u8; run]);
+        if flip < run {
+            data[run + flip] = 9;
+        }
+        for limit in [0, 1, 7, 8, 9, 15, 16, 17, 39, 40, MAX_MATCH_LEN] {
+            let expected = suffix_common_len_by_byte(&data, 0, run, 0, limit);
+            assert_eq!(
+                suffix_common_len(&data, 0, run, 0, limit),
+                expected,
+                "flip {flip}, limit {limit}"
+            );
+        }
+        // A resumed scan, the length-prefix-reuse caller's shape: `start`
+        // is a length both suffixes are known to share.
+        let shared = flip.min(run);
+        for start in 0..=shared {
+            assert_eq!(
+                suffix_common_len(&data, 0, run, start, MAX_MATCH_LEN),
+                suffix_common_len_by_byte(&data, 0, run, start, MAX_MATCH_LEN),
+                "flip {flip}, start {start}"
+            );
+        }
+    }
+}
+
 #[test]
 fn binary_tree_no_prior_positions_returns_none() {
     let data = b"abcdef";

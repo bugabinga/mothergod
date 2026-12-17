@@ -11852,3 +11852,74 @@ record.
   `hostile_decode`, whose dearest frame is all literals and carries no
   raw bit; encode time; any CPU but this one. `research/progress.jsonl`
   it393.
+- S2-A180 | ACCEPTED | Charter #2147 step 1, the encode reading S2-R43 gave
+  decode, and step 2's first try, the cheapest cut it ranks: the match
+  finder's suffix scan compares eight bytes a step. Hypothesis: the byte
+  loop in `suffix_common_len` is the largest single cost of `-3`'s encode,
+  and a word loop leaves every output byte as it was and cuts encode CPU
+  on text and binary alike. | Mechanism: the scan sits under
+  `BinaryTreeMatchFinder::insert_and_find` and `match_len`, so every
+  position of every DP round pays it. Two 8-byte loads, one XOR and a
+  `trailing_zeros` replace up to eight compares and branches, and a byte
+  loop finishes the tail, so the result equals the byte loop's by
+  construction. The release binary gains three `tzcnt` or `bsf`
+  instructions (32 to 35 by `objdump`). | Measured, main at `f2e980b`
+  (version 23), release build with line tables, AMD EPYC 9V45 4 logical
+  cores runner, Silesia at the `bench/corpus.toml` pins (SHA-256
+  checked), `mothergod -3 -c` one file at a time. **Stage reading**,
+  `perf record -e cpu-clock -F 499`, `perf report --sort srcline` with
+  each `lz.rs` line mapped to its enclosing function, so a sample inside
+  inlined `core` code (`index.rs`, `cmp.rs`) or on `lz.rs` line 0 is
+  unattributed and every share is a floor. Share of encode CPU on `xml`,
+  `dickens`, `ooffice`: binary-tree match finding **54.1%, 68.1%,
+  59.4%**, of which the byte loop in `suffix_common_len` alone is 35.0%,
+  35.2%, 28.5%; the DP's relax and reconstruct 11.0%, 5.3%, 6.5%; the
+  greedy seed's `MatchFinder` and `parse_greedy` 2.5%, 7.0%, 8.2%; the
+  coder (`Encoder::encode`, the literal walk) under 2% on `xml`. Pricing
+  and the filters are under 1%. **Trial reading**, a temporary
+  `eprintln!` in `codec::trial_body` printing each trial's input length,
+  candidate, reach, body size and seconds, deleted after the run, every
+  Silesia file once: 81 narrow trials, 17 wide and 17 far, thread time
+  991 s, 261 s and 329 s of 1,581 s, so the narrow trials are 62.7%, the
+  wide 16.5% and the far 20.8%. A trial costs 12.2 s narrow, 15.3 s wide
+  and 19.4 s far on average, so one far trial is 1.6x a narrow one. On the
+  seven single-block files that print whole (`dickens`, `mr`, `ooffice`,
+  `osdb`, `reymont`, `sao`, `x-ray`): the narrow winner is `Identity` on
+  two, `Reverse` on three, `Bcj` on one and `Delta(1)` on one; the narrow
+  trials that did not win hold **79%** of narrow thread time (263.7 of
+  331.9 s) and 49% of all trial time; the far trial beats the narrow
+  winner on all seven, by 0.45% to 3.79%; `Transpose(96)` and
+  `ReverseDelta` never win and `Delta(1)` wins on `x-ray` alone, by 5.9%
+  over `Identity`; `Reverse` against `Identity` differs by at most 0.5% on
+  every file where either wins. `xml` runs five trials of about 4.3 s
+  (`Identity` narrow, wide and far differ by 5 bytes), 12.9 s wall for
+  21 s CPU. **The try**, main at `84a76ee` (version 24) against this
+  build, `mothergod -3 -c`, alternating, one run each, eight files under
+  10 MB: every output `cmp`-equal; wall time summed 324.0 s to **273.3 s**
+  (-15.7%), user time 568.2 s to **471.5 s** (-17.0%), per file wall from
+  -5.1% (`x-ray`) to -30.6% (`reymont`) with runner noise showing in the
+  champion's `reymont` (59.5 s against 36.7 s in the trial run). The
+  first pass, `xml` 11.8 and 11.7 s to 9.4 and 9.0 s, `ooffice` 25.7 and
+  22.3 s to 23.7 and 20.5 s, `dickens` 43.0 and 44.0 s to 38.6 and 44.3
+  s, shows the same direction and the same noise. `baseline_gate check`:
+  13 cases, no regression, output unchanged, so train and sealed deltas
+  are 0 by construction. | Verdict: **accepted** as work removed by
+  construction, bytes identical on 8 Silesia files, 11 train and 2
+  sealed cases, a unit test and a property test each pinning the word
+  loop to the byte loop (a mutant shifting by 4 instead of 8 fails both).
+  Encode only: `decode`, `FORMAT_VERSION` and the golden frames are
+  untouched. The reading ranks the next tries, unrun: (1) trials, 79% of
+  narrow time spent on candidates that lose, so a screen on a block prefix
+  that runs the full parse only on the prefix's best candidate, priced on
+  `--len` cases and Silesia against the 0.7% room rung 1 leaves; trial
+  parallelism hides part of it, since `xml`'s five trials cost 12.9 s wall
+  for 21 s CPU; (2) the reach trials, 37% of thread time for a 0.45% to
+  3.79% gain, so a cheaper test of whether a wide or far parse can win;
+  (3) the tree walk's own loop (`lz.rs` line 642, 8% to 23% of samples),
+  pointer chasing through `left`, `right` and `data` per candidate, where
+  prefetching or a narrower node layout is untried. | **Not measured:**
+  `nci`, `webster`, `mozilla` and `samba` under the clock (their blocks
+  interleave in the trial log and each runs minutes), Canterbury, any CPU
+  but this one, run-to-run spread beyond the two passes above, and the
+  suffix scan's share of the far trial alone. `research/progress.jsonl`
+  it394.
