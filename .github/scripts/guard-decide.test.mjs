@@ -117,23 +117,33 @@ test("second gear: a discretionary wake under a missing projection (#375)", asyn
       ...wrangler.match(/crons\s*=\s*\[([^\]]*)\]/)[1]
         .matchAll(/"([^"]*)"/g),
     ].map((m) => m[1]);
-    // The governed seats are the ones CLOCK dispatches with `source: cron`,
-    // read from CLOCK so a lever pull edits no third copy here (#1764 moved
-    // the director's tick and found one). "<minute> */<n> * * *" is the one
-    // shape this reads; the herald's "49 6,18 * * *" is the by-design
-    // exception above, and a new governed seat in another shape needs this
-    // test taught how to read it.
+    // The sweep-carrying seats are named, because the guarantee is about
+    // what a wake carries and not about how its cron is spelled: ADR-0086
+    // moved the director to fixed hours and the heartbeat to every hour,
+    // and a filter on the "*/n" shape would have dropped both from the
+    // one test written for them. Their crons are read from CLOCK, so a
+    // lever pull edits no third copy here (#1764 found one). The herald
+    // and the curator carry no sweep and sit outside by design.
+    const SWEEPERS = ["agent-bdfl.yml", "agent-heartbeat.yml"];
     const governed = Object.entries(CLOCK)
-      .filter(([, seats]) => seats.some((seat) => seat.inputs?.source === "cron"))
-      .map(([cron]) => cron)
-      .filter((cron) => /^\d+ \*\/\d+ \* \* \*$/.test(cron));
-    assert.ok(governed.length >= 2, `CLOCK names ${governed.length} governed */n ticks`);
+      .filter(([, seats]) => seats.some((seat) => SWEEPERS.includes(seat.workflow) && seat.inputs?.source === "cron"))
+      .map(([cron]) => cron);
+    assert.equal(governed.length, SWEEPERS.length, `CLOCK ticks ${governed.length} sweep-carrying seats`);
+    // An hour field is "*", "*/n" or a comma list; anything else needs
+    // this test taught how to read it, and fails here until it is.
+    const hoursOf = (field) => {
+      if (field === "*") return Array.from({ length: 24 }, (_, hour) => hour);
+      if (/^\*\/\d+$/.test(field)) {
+        const step = Number(field.slice(2));
+        return Array.from({ length: Math.ceil(24 / step) }, (_, i) => i * step);
+      }
+      assert.match(field, /^\d+(,\d+)*$/, `hour field ${field} is a shape this test cannot read`);
+      return field.split(",").map(Number);
+    };
     for (const cron of governed) {
       assert.ok(crons.includes(cron), `${cron} must still be a live trigger`);
       const [minute, hours] = cron.split(" ");
-      const step = Number(hours.replace("*/", ""));
-      const ticks = [];
-      for (let hour = 0; hour < 24; hour += step) ticks.push(at(hour, Number(minute)));
+      const ticks = hoursOf(hours).map((hour) => at(hour, Number(minute)));
       const kept = ticks.filter((now) => decide({ allowance, now, discretionary: true }).status !== "skip");
       assert.ok(kept.length >= 1, `${cron} keeps ${kept.length} wakes a day at the floor`);
     }
