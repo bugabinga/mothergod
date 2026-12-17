@@ -11768,8 +11768,9 @@ record.
   failure: the loop it batches averages under one turn a symbol, so
   there are no turns to save and the batch's fixed work lands on every
   call. A scratch counting build of main, deleted with this verdict, read
-  **3,041,440** turns over **3,343,601** `decode` calls in one
-  `decode-seconds` run of the gate cases, **0.91** a call: the
+  **3,041,440** turns over **3,384,720** `decode` calls in one
+  `decode-seconds` run of the gate cases, five decodes of each,
+  **0.90** a call, identical on two runs of a recount (#2158): the
   one-bit loop's common case is one compare that exits or one turn. The
   batched form pays two counts, a min, three masked shifts and an 8-byte
   big-endian window load with its bounds check on every call. The
