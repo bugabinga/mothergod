@@ -4,10 +4,11 @@
 //! process, so the two wall times compare on one CPU.
 //!
 //! [`Method::Lz`]'s dearest byte is a literal (`research/JOURNAL.md`
-//! S2-A27): its payload carries empty token, raw bit and literal streams,
-//! which the
-//! decoders read as zero bits, so every flag decodes to symbol 0, a literal,
-//! and every literal pays the full walk. [`Method::Cm`] walks the whole
+//! S2-A27): its payload carries a token stream of literal flags
+//! ([`codec::literal_flag_stream`]) and empty raw bit and literal streams,
+//! so every flag decodes to a literal and every literal pays the full walk,
+//! the empty literal stream reading as zero bits. A zero token stream would
+//! not do: the binary coder reads zero input as bit `1`, which is a copy. [`Method::Cm`] walks the whole
 //! model for every byte whatever its stream, so its payload carries
 //! pseudo-random bytes, the fewest that admit the ceiling under
 //! [`cm_path::MAX_EXPANSION`].
@@ -75,10 +76,12 @@ impl Method {
                 // As many tokens as bytes: a decode that returns every
                 // declared byte decoded one byte per token.
                 out.extend_from_slice(&declared_len.to_le_bytes());
+                let flags = codec::literal_flag_stream(declared_len);
                 // Raw bit and literal stream lengths, then coded length.
                 out.extend_from_slice(&0u64.to_le_bytes());
                 out.extend_from_slice(&0u64.to_le_bytes());
-                out.extend_from_slice(&0u64.to_le_bytes());
+                out.extend_from_slice(&(flags.len() as u64).to_le_bytes());
+                out.extend(flags);
             }
             Self::Cm => {
                 let stream_len = declared_len.div_ceil(cm_path::MAX_EXPANSION) as usize;
@@ -186,12 +189,16 @@ mod tests {
     }
 
     #[test]
-    fn the_lz_payload_codes_no_stream_and_one_token_per_byte() {
+    fn the_lz_payload_codes_only_literal_flags_and_one_token_per_byte() {
         let payload = Method::Lz.payload(70_000);
         // Selector, declared length, token count, raw bit and literal
-        // stream lengths, coded length.
-        assert_eq!(payload.len(), 2 + 4 + 4 + 8 + 8 + 8);
+        // stream lengths, coded length, then the token stream alone.
+        let field = |at: usize| u64::from_le_bytes(payload[at..at + 8].try_into().unwrap());
         assert_eq!(payload[2..6], payload[6..10]);
+        assert_eq!((field(10), field(18)), (0, 0));
+        let coded_len = field(26);
+        assert!(coded_len > 0, "a zero stream decodes as copies");
+        assert_eq!(payload.len() as u64, 2 + 4 + 4 + 8 + 8 + 8 + coded_len);
     }
 
     #[test]

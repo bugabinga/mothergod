@@ -1,87 +1,134 @@
-//! Order-0 adaptive frequency table: [`Model`], the data-derived
-//! cumulative-frequency source for [`crate::coder`]'s range coder. One
-//! instance per coded alphabet; the literal mixer in [`crate::literal`] is
-//! built on the coder directly, not on this type.
+//! Adaptive binary decisions for a `Method::Lz` frame's token stream
+//! (`docs/adr/0088-token-symbols-code-through-the-binary-coder-version-25.md`):
+//! [`Decisions`], a table of one [`Slots`] probability per decision, over
+//! [`crate::coder::binary`]'s division-free coder.
+//!
+//! A token's flag, a length's or a distance's bucket and a rep slot are
+//! symbols over small alphabets. Each codes as a short run of binary
+//! decisions, one table slot a decision: a unary run for an alphabet of a
+//! few symbols ([`Decisions::encode_unary`]), a [`TREE_BITS`]-deep tree for
+//! the bucket alphabets ([`Decisions::encode_tree`]). A slot learns at
+//! `1 / (count + 1.5)` down to the literal walk's counter limit, the one
+//! rule [`Slots`] states, so no table here divides, scans or rescales.
+//! Every slot starts at one half, so no decision is ever impossible to
+//! code.
 
-use crate::Rate;
-use crate::coder::{Decoder, Encoder};
+use crate::coder::binary::{BinaryDecoder, BinaryEncoder};
+use crate::literal::bit_mix::Slots;
 
-/// An order-0 adaptive frequency table over `0..alphabet_len` symbols.
+/// The depth of a symbol tree: it spans `1 << TREE_BITS` symbols, wide
+/// enough for the widest bucket alphabet in use, [`crate::lz::Reach::Far`]'s
+/// 24 distance buckets.
+pub(crate) const TREE_BITS: u32 = 5;
+
+/// The slots one symbol tree owns: a node per heap index, `1` at the root
+/// and `2h + bit` below `h`. Index `0` is never read, so a tree's slots
+/// start at a multiple of this.
+pub(crate) const TREE_NODES: usize = 1 << TREE_BITS;
+
+/// A table of adaptive binary decisions, addressed by slot.
 ///
-/// Every symbol starts at frequency 1 (nothing is ever impossible to code),
-/// and each coded occurrence raises its own frequency by a fixed increment
-/// until the running total crosses a fixed limit, at which point every
-/// frequency is halved, rounding up so no symbol's frequency can decay to
-/// zero. `total` always equals the sum of `freq`: [`Self::decode`] leans on
-/// that invariant to never run off the table regardless of what bytes the
-/// [`Decoder`] it reads from was built from.
-#[derive(Debug, Clone)]
-pub struct Model {
-    freq: Vec<u32>,
-    total: u32,
-}
+/// The caller owns the layout: which slots form a unary run or a tree, and
+/// which context each belongs to. A slot index past the table's length is
+/// the caller's bug, never input, because every index is derived from a
+/// fixed layout and a decoded symbol the caller has bounded.
+#[derive(Debug)]
+pub(crate) struct Decisions(Slots);
 
-impl Model {
-    /// A fresh table over `alphabet_len` symbols, each starting at
-    /// frequency 1, returning `Err` instead of aborting if the allocator
-    /// cannot satisfy `alphabet_len` entries (hard rule 2, #453).
-    ///
-    /// # Panics
-    ///
-    /// Panics if `alphabet_len` is zero: a model over no symbols could
-    /// encode nothing, which is a caller bug fixed at construction, never
-    /// something adversarial input can trigger.
-    pub(crate) fn try_new(alphabet_len: usize) -> Result<Self, std::collections::TryReserveError> {
-        let freq = crate::try_filled_vec(alphabet_len, 1u32)?;
-        assert!(!freq.is_empty(), "Model alphabet must be non-empty");
-        let total = u32::try_from(freq.len()).expect("alphabet_len fits u32");
-        Ok(Self { freq, total })
+impl Decisions {
+    /// A table of `slots` decisions at one half, or `Err` if the allocator
+    /// refuses (hard rule 2, #453).
+    pub(crate) fn try_new(slots: usize) -> Result<Self, std::collections::TryReserveError> {
+        Slots::try_new(slots).map(Self)
     }
 
-    fn update(&mut self, symbol: usize) {
-        crate::rescale_bank(&mut self.freq, &mut self.total, symbol, Rate::DEFAULT);
+    /// Codes `bit` at `slot`'s probability, then teaches the slot.
+    pub(crate) fn encode(&mut self, coder: &mut BinaryEncoder, slot: usize, bit: bool) {
+        coder.encode(bit, self.0.probability_of_one(slot));
+        self.0.update(slot, bit);
     }
 
-    /// Codes `symbol` through `encoder` under this table's current
-    /// distribution, then updates the table.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `symbol >= alphabet_len`: the caller's encoder and decoder
-    /// share one fixed alphabet by construction, so an out-of-range symbol
-    /// here is our own bug, not adversarial input (nothing on the decode
-    /// path calls this method).
-    pub fn encode(&mut self, encoder: &mut Encoder, symbol: usize) {
-        // The cumulative range [low, low + freq[symbol]) out of `total`;
-        // `decode` scans for the same range.
-        let low: u32 = self.freq[..symbol].iter().sum();
-        let high = low + self.freq[symbol];
-        encoder.encode(u64::from(low), u64::from(high), u64::from(self.total));
-        self.update(symbol);
-    }
-
-    /// Decodes one symbol from `decoder` under this table's current
-    /// distribution, then updates the table the same way [`Self::encode`]
-    /// did on the encoding side, keeping both in lockstep.
-    ///
-    /// Never panics on adversarial `decoder` state: [`Decoder::target`] is
-    /// mathematically bounded to `[0, total)`, and `total` is exactly the
-    /// sum of `freq` by construction, so the scan below always finds a
-    /// symbol before running past the end of the table, regardless of what
-    /// bytes produced `decoder`'s internal value.
+    /// Inverse of [`Self::encode`]: the bit at `slot`, taught to the slot
+    /// as the encoder did. Never panics on any `coder` state:
+    /// [`BinaryDecoder::decode`] is total.
     #[must_use]
-    pub fn decode(&mut self, decoder: &mut Decoder) -> usize {
-        let total = u64::from(self.total);
-        let target = decoder.target(total);
+    pub(crate) fn decode(&mut self, coder: &mut BinaryDecoder<'_>, slot: usize) -> bool {
+        let bit = coder.decode(self.0.probability_of_one(slot));
+        self.0.update(slot, bit);
+        bit
+    }
+
+    /// Codes `symbol`, at most `max`, as `symbol` ones and a zero, the zero
+    /// left out at `max`: decision `i` is slot `base + i`, so a run owns
+    /// `max` slots.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `symbol > max`: the symbol is the encoder's own, never
+    /// input.
+    pub(crate) fn encode_unary(
+        &mut self,
+        coder: &mut BinaryEncoder,
+        base: usize,
+        symbol: usize,
+        max: usize,
+    ) {
+        assert!(symbol <= max, "unary symbol {symbol} is past its max {max}");
+        for step in 0..max {
+            let more = symbol > step;
+            self.encode(coder, base + step, more);
+            if !more {
+                break;
+            }
+        }
+    }
+
+    /// Inverse of [`Self::encode_unary`]: a symbol in `0..=max`, so a
+    /// decoded value is always inside the alphabet, whatever the stream.
+    #[must_use]
+    pub(crate) fn decode_unary(
+        &mut self,
+        coder: &mut BinaryDecoder<'_>,
+        base: usize,
+        max: usize,
+    ) -> usize {
         let mut symbol = 0;
-        let mut low = 0u64;
-        while low + u64::from(self.freq[symbol]) <= target {
-            low += u64::from(self.freq[symbol]);
+        while symbol < max && self.decode(coder, base + symbol) {
             symbol += 1;
         }
-        decoder.decode(low, low + u64::from(self.freq[symbol]), total);
-        self.update(symbol);
         symbol
+    }
+
+    /// Codes `symbol` as [`TREE_BITS`] decisions, most significant bit
+    /// first, down the tree whose [`TREE_NODES`] slots start at `base`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `symbol` is past the tree's `1 << TREE_BITS` leaves: the
+    /// symbol is the encoder's own, never input.
+    pub(crate) fn encode_tree(&mut self, coder: &mut BinaryEncoder, base: usize, symbol: usize) {
+        assert!(
+            symbol < TREE_NODES,
+            "tree symbol {symbol} is past its {TREE_NODES} leaves"
+        );
+        let mut node = 1usize;
+        for shift in (0..TREE_BITS).rev() {
+            let bit = (symbol >> shift) & 1 == 1;
+            self.encode(coder, base + node, bit);
+            node = 2 * node + usize::from(bit);
+        }
+    }
+
+    /// Inverse of [`Self::encode_tree`]: a symbol below `1 << TREE_BITS`.
+    /// The caller bounds it by its alphabet, since a tree's leaves outnumber
+    /// the symbols of every alphabet it codes.
+    #[must_use]
+    pub(crate) fn decode_tree(&mut self, coder: &mut BinaryDecoder<'_>, base: usize) -> usize {
+        let mut node = 1usize;
+        for _ in 0..TREE_BITS {
+            node = 2 * node + usize::from(self.decode(coder, base + node));
+        }
+        node - TREE_NODES
     }
 }
 

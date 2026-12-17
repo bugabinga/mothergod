@@ -592,8 +592,9 @@ pub struct Literal {
     /// `BANKS * ALPHABET` per-symbol frequencies, bank-major.
     freq: Vec<u32>,
     /// Per-bank frequency totals; always equals the sum of that bank's
-    /// 256 `freq` entries, the same invariant [`crate::model::Model`]
-    /// leans on for panic-free decoding.
+    /// 256 `freq` entries, the invariant the token frequency table
+    /// (`model::Model`, replaced at version 25) leaned on for panic-free
+    /// decoding.
     total: Vec<u32>,
     /// Per-weight-context mixing weights, one `[f64; EXPERTS]` per
     /// [`WEIGHT_CONTEXTS`] key.
@@ -637,8 +638,9 @@ impl Literal {
     /// into a cumulative-frequency table over the 256 byte values.
     /// Ported unchanged from the archive's `Lit::cum`: every symbol's
     /// mixed count gets `+1` (a Laplace floor, the same "nothing is ever
-    /// impossible to code" guarantee [`crate::model::Model`] gives by
-    /// starting every frequency at 1), so `cum` is always strictly
+    /// impossible to code" guarantee the token frequency table
+    /// (`model::Model`, replaced at version 25) gave by starting every
+    /// frequency at 1), so `cum` is always strictly
     /// increasing and `cum[ALPHABET]` is always the true total passed to
     /// the coder.
     ///
@@ -685,7 +687,8 @@ impl Literal {
     /// Adapts mixing weights toward whichever experts predicted `symbol`
     /// best (exponentiated gradient, Mahoney 2005), then updates every
     /// expert's own frequency table the same way
-    /// [`crate::model::Model::encode`]/`decode` do. Ported unchanged
+    /// the token frequency table (`model::Model`, replaced at version 25)
+    /// did. Ported unchanged
     /// from the archive's `Lit::upd`, except the weight update's `exp`
     /// call is parameterized: production callers pass `exp`, and the
     /// test suite's accuracy check (ADR-0024) passes `f64::exp` as an

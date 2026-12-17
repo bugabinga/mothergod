@@ -37,7 +37,7 @@
 //! fallible: `output`'s capacity — the one allocation whose size is
 //! attacker-controlled (`declared_len`, up to `codec::MAX_DECODED_LEN`)
 //! rather than fixed by a constant — is reserved through
-//! `try_reserve_exact`. `Models::try_new` (`Model::try_new`,
+//! `try_reserve_exact`. `Models::try_new` (`Decisions::try_new`,
 //! `Sse::try_new`, `Literal::try_new`, `SurpriseLogisticMix::try_new`) and the
 //! `Delta`/`Bcj`/`Transpose`/`Base64` filters' `try_decode` undo
 //! buffers cover the rest, each a fallible sibling of the panicking constructor the encoder
