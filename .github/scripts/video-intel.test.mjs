@@ -23,6 +23,30 @@ call = json.loads(sys.stdin.read())
 try:
     if call["fn"] == "pending":
         out = mod.pending(mod.entries(call["feed"]), mod.judged(call["sources"]))
+    elif call["fn"] == "walk":
+        asked, slept = [], []
+        def ask(model):
+            asked.append(model)
+            if model in call.get("broken", []):
+                raise mod.Unreadable("HTTP 403: API key not valid")
+            if len(asked) not in call["reads"]:
+                raise mod.Busy("HTTP 503: high demand")
+            return "text"
+        try:
+            out = [mod.walk(call["models"], ask, call["pauses"], slept.append), asked, slept]
+        except mod.Unreadable as err:
+            out = [str(err), asked, slept]
+    elif call["fn"] == "refused":
+        import io, urllib.error
+        def refuse(request, timeout):
+            body = io.BytesIO(call["body"].encode())
+            raise urllib.error.HTTPError(request.full_url, call["code"], "refused", {}, body)
+        mod.urllib.request.urlopen = refuse
+        try:
+            mod._transcribe("a", "aaaaaaaaaaa", "key")
+            out = "read"
+        except mod.Unreadable as err:
+            out = type(err).__name__
     else:
         out = mod.transcript_text(call["response"])
     print(json.dumps({"ok": out}))
@@ -115,6 +139,45 @@ test("an error, an unfinished or an empty response is unreadable, never an empty
     /status in_progress/,
   );
   assert.match(call({ fn: "text", response: [] }).unreadable, /not a JSON object/);
+});
+
+test("a busy model hands the read down a rung, a busy ladder is asked again after a pause", () => {
+  // The free tier answers 503 more often than it reads (the first backfill,
+  // all three rungs at once among them), so one model asked once is a
+  // pipeline that mostly prints UNREADABLE. `reads` lists which ask,
+  // counted from one, answers.
+  const walk = (extra) => call({ fn: "walk", models: ["a", "b"], pauses: [30, 60], ...extra }).ok;
+
+  assert.deepEqual(walk({ reads: [2] }), [["text", "b"], ["a", "b"], [0]]);
+  assert.deepEqual(walk({ reads: [3] }), [["text", "a"], ["a", "b", "a"], [0, 30]]);
+
+  const [never, asked, slept] = walk({ reads: [] });
+  assert.match(never, /every model busy on each of 3 passes, the last answer: HTTP 503/);
+  assert.equal(asked.length, 6);
+  assert.deepEqual(slept, [0, 30, 60]);
+});
+
+test("a failure that is not busy ends the read at once, no rung and no wait spent on it", () => {
+  // A bad key reads the same on every model; walking it would spend every
+  // rung and every pause learning nothing.
+  const res = call({ fn: "walk", models: ["a", "b"], pauses: [30], reads: [], broken: ["a"] }).ok;
+  assert.deepEqual(res, ["HTTP 403: API key not valid", ["a"], [0]]);
+});
+
+test("HTTP 429 and 503 are busy, every other refusal is unreadable, whatever the body", () => {
+  // `walk` retries Busy alone, so this mapping decides whether a busy tier
+  // is waited out and whether a bad key ends the read at once. The bodies
+  // are Google's JSON error and a proxy's HTML page.
+  const bodies = [
+    JSON.stringify({ error: { code: 0, message: "refused" } }),
+    "<html><body>Service Unavailable</body></html>",
+  ];
+  for (const code of [400, 401, 403, 404, 429, 500, 503, 504]) {
+    const want = code === 429 || code === 503 ? "Busy" : "Unreadable";
+    for (const body of bodies) {
+      assert.equal(call({ fn: "refused", code, body }).ok, want, `HTTP ${code}, body ${body}`);
+    }
+  }
 });
 
 test("transcript without the key says UNREADABLE and exits 1 before any request", () => {
