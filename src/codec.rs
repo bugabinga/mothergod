@@ -669,9 +669,11 @@ pub fn encode_level(data: &[u8], workers: NonZeroUsize, level: Level) -> Vec<u8>
     let candidates = filters::select::pick(data);
     let first = candidates.first().copied();
     let (candidate, reach, body) = match level {
-        // `Extreme` is `Best`'s search here; `crate::compress_block` trials
-        // `Method::Cm` beside it.
-        Level::Best | Level::Extreme => search(data, &candidates, workers),
+        // `Extreme` is `Best`'s search without the screen, so its `Method::Lz`
+        // candidate is the one the full search finds; `crate::compress_block`
+        // trials `Method::Cm` beside it.
+        Level::Best => search(data, &screen(data, &candidates, workers), workers),
+        Level::Extreme => search(data, &candidates, workers),
         Level::Fast => first.map(|candidate| {
             let reach = if data.len() > lz::WINDOW {
                 Reach::Wide
@@ -716,6 +718,74 @@ fn quick_trial(data: &[u8], candidate: Candidate, reach: Reach, rounds: usize) -
     let tokens = lz::parse_rounds(&filtered, reach, rounds);
     let body = encode_tokens_with(&filtered, &tokens);
     (candidate, reach, body)
+}
+
+/// Length of one [`screen`] slice.
+const SCREEN_SLICE_LEN: usize = 256 * 1024;
+
+/// Slices of the filtered stream [`screen`] parses, evenly spaced from its
+/// first byte to its last.
+const SCREEN_SLICES: usize = 4;
+
+/// Input shorter than this skips [`screen`]: a trial of every candidate is
+/// cheap there, and the screen's own parses would cost about what they save.
+const SCREEN_MIN_LEN: usize = 4 * SCREEN_SLICES * SCREEN_SLICE_LEN;
+
+/// `stream`'s [`SCREEN_SLICES`] slices of [`SCREEN_SLICE_LEN`] bytes, evenly
+/// spaced with the first at byte 0 and the last at its end, joined.
+/// `stream` is at least [`SCREEN_MIN_LEN`] bytes.
+fn screen_sample(stream: &[u8]) -> Vec<u8> {
+    let span = stream.len() - SCREEN_SLICE_LEN;
+    (0..SCREEN_SLICES)
+        .flat_map(|slice| {
+            let start = span / (SCREEN_SLICES - 1) * slice;
+            stream[start..start + SCREEN_SLICE_LEN].iter().copied()
+        })
+        .collect()
+}
+
+/// The candidates worth a full [`search`]: all of `candidates` on input
+/// shorter than [`SCREEN_MIN_LEN`], else the one whose sample codes
+/// smallest, the first of equals.
+///
+/// A candidate's sample is [`screen_sample`] of its filtered stream, parsed
+/// as one input at [`Reach::Standard`] and scored by its body's size scaled
+/// to the whole stream, so a candidate costs a fixed
+/// [`SCREEN_SLICES`] times [`SCREEN_SLICE_LEN`] bytes of parse where a trial
+/// costs the whole input. The choice reads the sample's body size alone; the
+/// payload still comes from full trials of the winner, so every frame
+/// decodes as it did.
+fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<Candidate> {
+    if data.len() < SCREEN_MIN_LEN || candidates.len() < 2 {
+        return candidates.to_vec();
+    }
+    let next = AtomicUsize::new(0);
+    let work = || -> Vec<(u64, usize)> {
+        let mut scored = Vec::new();
+        // Relaxed: the counter hands out each index once and orders nothing
+        // else.
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(&candidate) = candidates.get(index) else {
+                break;
+            };
+            let filtered = apply_filter(candidate, data);
+            let body = encode_tokens(&screen_sample(&filtered), Reach::Standard);
+            // The sample's body scaled to the whole stream: a filter that
+            // changes the length (`Candidate::Base64`) leaves a sample that
+            // covers a different share of the input, and unscaled it would
+            // lose to a candidate whose stream is longer. Both factors are
+            // below 2^33, so the product is exact.
+            scored.push((body.len() as u64 * filtered.len() as u64, index));
+        }
+        scored
+    };
+    thread::scope(|scope| fan_out(scope, workers.get().min(candidates.len()), work))
+        .into_iter()
+        .flatten()
+        .min()
+        .map(|(_, index)| vec![candidates[index]])
+        .expect("two or more candidates were scored")
 }
 
 /// The winner among `candidates`: the first candidate in the list to reach
