@@ -17,6 +17,9 @@ pub const MAX_BITS: u32 = u32::BITS;
 #[derive(Debug, Default)]
 pub struct BitWriter {
     /// Bits written but not yet a whole byte: the low `filled` bits.
+    /// Invariant: the bits above them are bytes already pushed, and no
+    /// read of `held` takes a bit at or above `filled + 8`, so they are
+    /// never cleared and never matter; the shifts drop them off the top.
     held: u64,
     /// How many of `held`'s bits are pending, always under 8 between calls.
     filled: u32,
@@ -31,8 +34,8 @@ impl BitWriter {
     }
 
     /// Writes the low `bits` bits of `value`, most significant first.
-    /// Invariant: `bits <= MAX_BITS`, so `held` never holds more than
-    /// `7 + MAX_BITS` bits.
+    /// Invariant: `bits <= MAX_BITS`, so the pending bits, at most
+    /// `7 + MAX_BITS`, fit `held`.
     pub fn write(&mut self, value: u32, bits: u32) {
         debug_assert!(bits <= MAX_BITS, "{bits} bits is wider than a u32");
         let mask = (1u64 << bits) - 1;
@@ -46,7 +49,6 @@ impl BitWriter {
             )]
             self.out.push((self.held >> self.filled) as u8);
         }
-        self.held &= (1 << self.filled) - 1;
     }
 
     /// The stream, its last byte padded with zero bits; empty when no bit
@@ -56,7 +58,8 @@ impl BitWriter {
         if self.filled > 0 {
             #[allow(
                 clippy::cast_possible_truncation,
-                reason = "held is under 2^filled and filled is under 8, so the shift fits a byte"
+                reason = "the pending bits land at the byte's top, filled is under 8, and the \
+                          bits above them fall past bit 7"
             )]
             self.out.push((self.held << (8 - self.filled)) as u8);
         }

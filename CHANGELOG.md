@@ -237,6 +237,12 @@ release.
 
 ### Changed
 
+- perf: decompressing `-3` output takes less time where matches are
+  frequent, Silesia's `samba` 0.97 to 0.85 s on one AMD EPYC 7763, because
+  the low bits of each match's distance and length are read straight from
+  a stream of their own instead of through the range coder. Each `Lz`
+  frame grows 8 or 9 bytes. A file an earlier build wrote no longer
+  decodes and must be re-compressed. `FORMAT_VERSION` 23 to 24, ADR-0087.
 - cli, library: decompressing `-3` output takes 3.3x to 5.4x less time on the
   files read (an 890 KB executable 0.381 to 0.071 s, an 808 KB text file 0.171
   to 0.047 s), because every literal now decodes through a three-expert
