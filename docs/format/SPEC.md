@@ -1,4 +1,4 @@
-# mothergod bitstream format (FORMAT_VERSION 22)
+# mothergod bitstream format
 
 Status: **normative, versioned** (ADR-0050). This document describes the
 current code; code and spec change in the same PR, and evolution adds a
