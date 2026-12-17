@@ -12158,3 +12158,49 @@ record.
   reading of its own. **Not measured:** any CPU but this one, the
   `frame_recipe` and `frame_mutate` targets. `research/progress.jsonl`
   it400.
+- S2-A186 | ACCEPTED | Charter #2147 step 2, fifth try, S2-A182's ranked
+  try (3), the tree walk's loop: each `BinaryTreeMatchFinder` node keeps
+  its two children in one `[u32; 2]`, read before the compare. Hypothesis:
+  a walk step pays two dependent cache misses, the compare's word load of
+  `data` and then, behind the compare's branch, the chosen child's link in
+  one of two arrays; loading both children at the top of the step makes
+  the link load independent of the compare, so the two misses overlap and
+  `-3`'s encode CPU falls with every output byte as it was. | Mechanism:
+  `left` and `right` become one `links` vector of pairs indexed by `Side`;
+  a `Chain` carries the side it links through. The walk still visits each
+  node once and `link` writes only the previous tail's slot, so reading
+  the pair before `link` reads what the old order read. The finder holds
+  the same 8 bytes a position. **Profile**, `perf record -e cpu-clock -F
+  499 --sort srcline`, `ooffice`, line tables: main's loop condition, where
+  the child load is consumed, 25.0% of samples and the word load 15.8%;
+  this build's pair load 21.3% and the word load **6.6%**, the two
+  together 40.7% to **27.9%**. | Measured, main `ba330b1` (version 25)
+  against this build, release, rustc 1.100.1, AMD EPYC 9V45 4 logical
+  cores runner, all twelve Silesia files at the `bench/corpus.toml` pins
+  (SHA-256 checked), `mothergod -3 -c`, alternating per file, every output
+  `cmp`-equal. Pass 1, champion first: wall summed 340.79 s to **311.04
+  s** (-8.7%), user 536.08 to 493.25 s (-8.0%). Pass 2, try first: wall
+  321.12 to **305.98 s** (-4.7%), user 502.25 to 485.38 s (-3.4%). The
+  try is faster on 22 of 24 file pairs; `ooffice` and `reymont` in pass 2
+  read +4.5% and +2.1%. Peak RSS under glibc's default policy reads up to
+  25 MB higher on four files (`sao` 380,800 to 405,312 KB) and equal on
+  the other eight; with `MALLOC_MMAP_THRESHOLD_=131072` both builds read
+  within 0.2 MB (`xml` 234,832 and 234,716 KB, `sao` 356,412 and 356,272
+  KB), so the live bytes are equal and the shift is the allocator's
+  dynamic threshold meeting one `8n`-byte block where there were two of
+  `4n`. `baseline_gate check`: 13 cases, no regression, output
+  unchanged. | **Second try rejected**, it401: on top of the pair, a
+  `black_box` read of each child's `data` at `start` before the compare,
+  the safe stand-in for a prefetch under `forbid(unsafe_code)`, against
+  the pair alone on `ooffice`, `dickens`, `samba`, `webster`, one pass
+  with the try second: wall 119.42 to 129.02 s (+8.0%), user 181.48 to
+  197.60 s (+8.9%), slower on all four. Two extra bounded loads and
+  branches and a stack store under `black_box`'s memory clobber each step
+  cost more than the miss they warm. | Verdict: **accepted** as work
+  removed by construction, bytes identical on twelve Silesia files and 13
+  gate cases. Encoder only: `decode`, `FORMAT_VERSION` and the golden
+  frames are untouched. S2-A182's ranked try (1), `osdb`'s mispick, stands
+  unrun. | **Not measured:** `-2` and `-4`, whose `Lz` trials walk the
+  same tree; Canterbury; any CPU but this one; spread beyond the two
+  passes; whether the run order, which moved the gain from 8.7% to 4.7%,
+  is the runner or the cache. `research/progress.jsonl` it401, it402.
