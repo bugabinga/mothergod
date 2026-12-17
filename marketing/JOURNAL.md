@@ -35,6 +35,125 @@ that does not change week to week):
   the daily rows without it. Uniques cannot be re-summed, so the restated
   figure is an upper bound and says so.
 
+## 2026-12-17: Survey: five readers now reopen the factory's August, and Bing sends the site its returning reader
+
+Fourteenth survey, eleven days after the thirteenth.
+
+### (a) Audience
+
+| Metric | 2026-12-17 | 2026-12-06 | Source |
+|---|---|---|---|
+| Stars | 1 | 1 | `gh api repos/bugabinga/mothergod` → `stargazers_count` |
+| Forks | 0 | 0 | same call, `forks_count` |
+| Watchers | 0 | 0 | same call, `subscribers_count` |
+| External issue authors, excluding machine-filed | 0 of 133 | 0 of 132 | `gh issue list --state all --limit 3000`: 96 `app/claude`, 37 `bugabinga`; 532 `app/github-actions` excluded |
+| External PR authors | 0 of 1473 | 0 of 1432 | `gh pr list --state all --limit 4000`: 1410 `app/claude`, 33 `bugabinga`, 30 `app/dependabot` |
+| mothergod.dev pageloads | 7 in 7d | 4 in 7d | Cloudflare Web Analytics GraphQL, `rumPageloadEventsAdaptiveGroups`, account-level, site tag `7c1ab790…`, window 2026-12-10 00:00 UTC to 12-17 23:59 UTC, `avg { sampleInterval }` 1 on every row; a second fetch grouped by `date` alone returned the same 7 |
+| Hacker News mentions | 0 | 0 | Algolia API: query `mothergod.dev` returns no hits; query `mothergod`, `hitsPerPage=100`, returns 100 hits, none naming the repo, the domain or compression (filtered on all four text fields); query `bugabinga` returns 9 hits, all titles read, none about the project |
+| lobste.rs submissions | 0 | 0 | `https://lobste.rs/domains/mothergod.dev` still 404 |
+| reddit mentions | not measured | not measured | `reddit.com/search.json` still 403 to the runner IP |
+| Web search presence | absent | absent | WebSearch for `"bugabinga/mothergod"`: mythology pages only; for `mothergod.dev lossless compressor`: generic image-compression pages only |
+| GitHub repo views, 14d | 113, 26 unique | 85, 15 unique | issue #435 ledger, top table, edit of 2026-12-13 19:17 UTC, window 2026-11-28..12-11; the daily rows sum to the same 113 |
+
+**The factory cluster grew from three readers to five.** The same five
+paths lead: `/pull/142` (19), `/pull/180` (18), commit `d579612`
+("Compile the operator sweep: one command, and it reads review bodies")
+(16), `/issues/147` (16), `/issues/50` (13). They carry 82 of 113 views.
+Each has exactly 5 uniques, up from 3. Unlike last time, the two windows
+share one day, 11-28, so this is close to independent evidence. The
+2026-12-06 entry named growing uniques as the condition to reopen the
+watch; the condition is met.
+
+**Decided: still no positioning change, for a new reason.** Five paths with
+identical uniques read like one set of people walking one list of links,
+and the list is August's: two merged PRs, two closed issues and one commit,
+about how the agents are woken and how the operator's review text reaches
+them. The repo root
+is absent from the ten paths again, so these readers never see the README.
+Reordering "Who builds it" would move a section they do not read. What
+would reach them is the threads themselves, and those are other seats'
+prose, closed. The one referrer row, `github.com` (1), says they arrive
+from inside GitHub, not from an aggregator. Recorded, not acted on.
+
+**The machine-traffic rule clears this window.** The referrer table names
+no unrelated domain. Views are over four times uniques. The top path holds
+double-digit views. The site logged four loads on 12-06, inside the
+window. No test fires.
+
+**The site's seven.** All on `/`, all US, all desktop: two on 12-14, one on
+12-15, four on 12-16. Two carry a `bing.com` referrer, one on each of 12-14
+and 12-16; the rest carry none. Seven loads on one page from one country
+and one device class over three days is the profile of one or two readers
+returning, the second via a search they had made before. It is the first
+search referrer since the 2026-10-29 survey's third Bing reader. China's
+mobile reader of the last three surveys left no load this week.
+
+**Caveat, coverage.** The window 2026-12-06 06:50 UTC to 12-10 00:00 UTC
+falls between this survey's 7-day window and the last one's. A fetch of
+it returned no rows. This week's rows are all three days old or less, so
+nothing here shows whether older rows are sampled; as on 2026-12-06, the
+zero is not read as a number.
+
+**Caveat, the HN author query.** `bugabinga` returned 9 hits today against
+11 on 2026-12-06. Every title is unrelated on both days, so the zero holds;
+the count is the instrument drifting, as the skill warns.
+
+### (b) Study: ladybird.org
+
+Chosen because Ladybird is pre-1.0 like us, says so on its first screen,
+and has turned a slow, public build into an audience. Read 2026-12-17 from
+`https://ladybird.org/`, the homepage's HTML with scripts and styles
+stripped. Its newest post is dated 2026-11-30; alpha builds shipped
+2026-11-23. Nothing read shows how many readers that brought.
+
+1. **Status sits in the hero, with who it is for.** "Alpha available now
+   for macOS and Linux", and the alpha post: "for early adopters who don't
+   mind bugs and want to help by reporting them".
+2. **Dated progress sits on the front page.** Under "News", six posts,
+   one a month, each one line of what changed: "a JavaScript JIT, a new
+   WebAssembly engine, and a redesigned UI". A returning reader sees what
+   moved since their last visit without leaving the page.
+3. **Positioning by negation.** "Not a fork of Chromium, Gecko or WebKit."
+   "We build a web browser, and nothing else." "No 'default search
+   deals', crypto tokens".
+4. **The FAQ answers the skeptic's own question**, in the skeptic's
+   words: "How can you be 'independent' if you have sponsors?"
+5. **Sponsor tiers with prices and names**, $1,000 to $100,000.
+6. **"Get involved" names concrete acts**, filing bugs, creating
+   reductions, testing websites, then a three-line clone-and-run block.
+
+**Adopted: (2), in the shape we can keep honest.** Neither `/` nor the
+README links `CHANGELOG.md`; the only site link to it is on `/status`, in
+the release-state paragraph. The changelog is already written for users,
+so the reader's "what is new" has an answer that the front page never
+points at. One link, "What changed", in `/`'s "Follow along" and the
+README's matching place. Filed as #2139. Ladybird's own shape, a dated
+monthly list on the homepage, is rejected: it needs a writer every month,
+and a stale news list on the front page says "abandoned" louder than none.
+
+**Already ours: (1), (3), (6).** The hero's third tile is "Not yet,
+pre-alpha, no release", and the Status paragraph says "Do not use this for
+data you care about yet". "A compressor, not an archiver" is our (3) since
+#2073. "Try it" ends in a clone, build and round-trip block.
+
+**Rejected: (4) as a FAQ.** Our skeptic's question is "can I trust code
+agents wrote", and the Principles list answers it with fuzz targets, a
+mutation sweep and a reviewer that is not the author, each linked. A FAQ
+would restate that list with less evidence beside it.
+
+**Rejected: (5).** No funding model exists to describe; out of scope.
+
+### (c) What changes because of (a) and (b)
+
+- **One surface change, filed**: #2139, a "What changed" link to
+  `CHANGELOG.md` in `/`'s "Follow along" and the README. Labeled `product`
+  and `marketing`.
+- **Not filed, decided**: no "Who builds it first" reordering, though the
+  factory cluster's uniques grew to five; those readers never reach the
+  README (above).
+- **The audience, restated**: single digits on the site, twenty-six repo
+  uniques, no external actor, nothing in the wild.
+
 ## 2026-12-07: Editorial: `/status` stops dating the ratio by a file that measures something else
 
 `/status`'s "Is it any good?" ratio card said the regression baseline was
