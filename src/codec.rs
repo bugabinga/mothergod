@@ -629,6 +629,10 @@ impl ResidualTree {
 /// "Payload layout"). Each candidate is applied to the raw input: one
 /// filter, or [`Candidate::ReverseDelta`], the one fixed composition.
 ///
+/// Input of 4 MiB or more trials only the one candidate whose sample parses
+/// smallest (`screen`), the screen costing a fixed 1 MiB of parse a candidate
+/// where a trial costs the whole input (`research/JOURNAL.md` S2-A182).
+///
 /// Input longer than [`lz::WINDOW`] gets one more trial, the winning
 /// candidate at [`Reach::Wide`], kept only when strictly smaller: the
 /// repeats between 1 and 2 MiB back that real files have shrink them, and
@@ -744,17 +748,27 @@ fn screen_sample(stream: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// `candidate`'s [`screen`] score on `data`: the body of its [`screen_sample`]
+/// at [`Reach::Standard`], scaled to the whole filtered stream. A filter that
+/// changes the length (`Candidate::Base64`) leaves a sample that covers a
+/// different share of the input, and unscaled it would lose to a candidate
+/// whose stream is longer. Both factors are below 2^33, so the product is
+/// exact.
+fn screen_score(data: &[u8], candidate: Candidate) -> u64 {
+    let filtered = apply_filter(candidate, data);
+    let body = encode_tokens(&screen_sample(&filtered), Reach::Standard);
+    body.len() as u64 * filtered.len() as u64
+}
+
 /// The candidates worth a full [`search`]: all of `candidates` on input
 /// shorter than [`SCREEN_MIN_LEN`], else the one whose sample codes
 /// smallest, the first of equals.
 ///
 /// A candidate's sample is [`screen_sample`] of its filtered stream, parsed
-/// as one input at [`Reach::Standard`] and scored by its body's size scaled
-/// to the whole stream, so a candidate costs a fixed
+/// as one input and scored by [`screen_score`], so a candidate costs a fixed
 /// [`SCREEN_SLICES`] times [`SCREEN_SLICE_LEN`] bytes of parse where a trial
-/// costs the whole input. The choice reads the sample's body size alone; the
-/// payload still comes from full trials of the winner, so every frame
-/// decodes as it did.
+/// costs the whole input. The payload still comes from full trials of the
+/// winner, so every frame decodes as it did.
 fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<Candidate> {
     if data.len() < SCREEN_MIN_LEN || candidates.len() < 2 {
         return candidates.to_vec();
@@ -769,14 +783,7 @@ fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<C
             let Some(&candidate) = candidates.get(index) else {
                 break;
             };
-            let filtered = apply_filter(candidate, data);
-            let body = encode_tokens(&screen_sample(&filtered), Reach::Standard);
-            // The sample's body scaled to the whole stream: a filter that
-            // changes the length (`Candidate::Base64`) leaves a sample that
-            // covers a different share of the input, and unscaled it would
-            // lose to a candidate whose stream is longer. Both factors are
-            // below 2^33, so the product is exact.
-            scored.push((body.len() as u64 * filtered.len() as u64, index));
+            scored.push((screen_score(data, candidate), index));
         }
         scored
     };
