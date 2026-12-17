@@ -10454,7 +10454,7 @@ record.
   runner (EPYC 9V74), whose bar reads 34.4 MB/s against 2.447;
   multi-worker decode; Canterbury; whether (3)'s cuts compose to the
   sum of their shares. `research/progress.jsonl` it304. The range
-  division on the bit paths: S2-A175.
+  division on the bit paths: S2-A175. The table at version 23: S2-A178.
 - S2-A154 | ACCEPTED | Charter #1922's measurement, the capability its
   pricing lacked (issue #1930): S2-R43's stage table from one command,
   `cargo run -p mothergod-bench --release --bin decode_profile --
@@ -11708,3 +11708,51 @@ record.
   keeps one pointer sentence per slice. Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
+- S2-A178 | ACCEPTED | Charter #2125 step 1, S2-R43's stage table re-read
+  after class (b)'s literals were wired (S2-A177, `FORMAT_VERSION` 23).
+  Hypothesis, the charter's premise: with literals on the integer walk,
+  the token stages alone (`Model::decode`, `decode_tokens`, `decode_bits`,
+  `decode_offset`) still take more than the bar's whole decode budget on
+  Silesia, so a literal path at zero cost would still miss it. |
+  Mechanism: a measurement, no code. `decode_profile` (S2-A154) over all
+  12 Silesia files in three runs of 4, 2 and 6 files, each under the
+  session's 30-minute foreground cap; the stage seconds are `task-clock`
+  CPU time, so the three tables add row by row. xz's time is user plus
+  system, `taskset -c 3`, each `.xz` decoded to `/dev/null`. | Measured,
+  main at `82cfd72`, version 23, rustc 1.100.1, Intel Xeon 6973P-C, CPU
+  3, perf 7.0.14, the 12 files at the `bench/corpus.toml` pins,
+  211,938,580 bytes, every decode equal, 10,684 samples, **10.70 CPU s**
+  (19.8 MB/s):
+
+  | stage | share | s |
+  |---|---|---|
+  | literal: `BitMix::walk` | 39.1% | 4.18 |
+  | literal: `BinaryDecoder::decode` | 3.0% | 0.32 |
+  | token: `Model::decode`, `decode_tokens` | 22.2% | 2.38 |
+  | token: `decode_bits`, `decode_offset` | 20.3% | 2.17 |
+  | copy: `StreamingSink::copy`, `copy_back`, `after_copy` | 5.0% | 0.53 |
+  | libc | 5.6% | 0.60 |
+  | kernel | 2.0% | 0.21 |
+  | rest | 3.0% | 0.32 |
+
+  The six-expert stages, the `Literal` rows and libm read 0.00 s. Per
+  class: 21,058,588 literal bytes at **214 ns** each (4.50 s); 13,409,052
+  tokens and 190,879,992 copied bytes in 5.08 s, 379 ns a token with every
+  literal's flag in it, 26.6 ns a copied byte. xz 5.8.3 `-9e -T1`, the
+  same 48,456,004 bytes as S2-R43: 1.92, 1.92, 1.93 CPU s (110 MB/s), so
+  the bar on this CPU is **3.84 s** and `-3` sits **2.79x** over it,
+  against S2-R43's 19.0x on an EPYC 9V45. | Verdict: **accepted**, the
+  premise holds: the token stages take **4.55 s, 1.18x the whole
+  budget**, 5.08 s with the copy (1.32x). The new finding is the other
+  half: the literal path alone takes 4.50 s, 1.17x the budget, against
+  182 ns a literal byte with tokens and copy at zero, so neither path fits
+  alone and the 2.79x cut falls on both. Literals are 9.9% of the output
+  and 42% of the time; tokens are the other 42%. `decode_bits` has had
+  no division in its bit decision since S2-A175, so #2125's "one range
+  division per bit" is stale for the decision; each raw bit still runs
+  `narrow` and the one-bit renormalization loop, and which of the two
+  costs more is not isolated. | **Not measured:** an unprofiled `-3`
+  decode time (the table is CPU time under `perf` at 999 Hz); any CPU
+  but this one, so the 9V45 figures of S2-R43 compare in shares, not
+  seconds; Canterbury; the per-file split. `research/progress.jsonl`
+  it389.
