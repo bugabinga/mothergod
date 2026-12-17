@@ -812,14 +812,22 @@ fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<C
 /// it is not, the real wide trial starts at once beside the wasted one, so
 /// the working sets stay at `workers` and the payload is the serial one
 /// either way (`research/JOURNAL.md` S2-A129).
+///
+/// A shortlist of one on input that has a wide trial goes to [`lone`],
+/// which needs no narrow winner to start the reach trials.
 fn search(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Option<Trial> {
+    let has_wide_trial = data.len() > lz::WINDOW;
+    if let &[candidate] = candidates
+        && has_wide_trial
+    {
+        return Some(lone(data, candidate, workers));
+    }
     let sizes: Vec<AtomicUsize> = candidates
         .iter()
         .map(|_| AtomicUsize::new(PENDING))
         .collect();
     let next = AtomicUsize::new(0);
     let speculating = AtomicBool::new(false);
-    let has_wide_trial = data.len() > lz::WINDOW;
 
     thread::scope(|scope| {
         let work = || -> (Option<Winner>, Option<(usize, WideTrial<'_>)>) {
@@ -912,19 +920,65 @@ fn widen<'scope>(
         }
         _ => (trial_body(data, candidate, Reach::Wide), None),
     };
+    let far = has_far_trial.then(|| far.unwrap_or_else(far_trial));
+    settle(candidate, body, wide, far)
+}
+
+/// [`search`] for a shortlist of one on input longer than [`lz::WINDOW`]:
+/// the reach trials' candidate is known before the narrow trial ends, so
+/// with two workers the longest trial, far where the input has one and wide
+/// where it does not, runs on a thread of its own from the start while the
+/// calling thread runs the narrow trial and then the wide one. The block
+/// then costs the larger of the far trial and the other two in sequence,
+/// where [`widen`] after a narrow search costs the narrow trial plus the
+/// larger reach trial, and live trials stay at `workers`
+/// (`research/JOURNAL.md` S2-A183). One worker runs the three in
+/// [`widen`]'s order. The bodies and the rule that settles them are
+/// [`widen`]'s, so the payload is the serial one.
+fn lone(data: &[u8], candidate: Candidate, workers: NonZeroUsize) -> Trial {
+    let has_far_trial = data.len() > lz::WIDE_WINDOW;
+    let longest = if has_far_trial {
+        Reach::Far
+    } else {
+        Reach::Wide
+    };
+    let trial = move |reach| trial_body(data, candidate, reach);
+    thread::scope(|scope| {
+        // A refused spawn (the process is out of threads) runs the longest
+        // trial serially below, as one worker does.
+        let beside = (workers.get() > 1)
+            .then(|| {
+                thread::Builder::new()
+                    .spawn_scoped(scope, move || trial(longest))
+                    .ok()
+            })
+            .flatten();
+        let body = trial(Reach::Standard);
+        let wide = has_far_trial.then(|| trial(Reach::Wide));
+        let last = beside.map_or_else(|| trial(longest), |handle| rejoin(handle.join()));
+        let (wide, far) = match wide {
+            Some(wide) => (wide, Some(last)),
+            None => (last, None),
+        };
+        settle(candidate, body, wide, far)
+    })
+}
+
+/// The reach `candidate`'s trials settle on: the narrow `body`, the `wide`
+/// body when strictly smaller, then the `far` body, present on input longer
+/// than [`lz::WIDE_WINDOW`], when strictly smaller than both. A tie keeps
+/// the narrower reach.
+fn settle(candidate: Candidate, body: Vec<u8>, wide: Vec<u8>, far: Option<Vec<u8>>) -> Trial {
     let kept = if crate::candidate_beats_incumbent(wide.len(), body.len()) {
         (candidate, Reach::Wide, wide)
     } else {
         (candidate, Reach::Standard, body)
     };
-    if !has_far_trial {
-        return kept;
-    }
-    let far = far.unwrap_or_else(far_trial);
-    if crate::candidate_beats_incumbent(far.len(), kept.2.len()) {
-        (candidate, Reach::Far, far)
-    } else {
-        kept
+    match far {
+        Some(far) if crate::candidate_beats_incumbent(far.len(), kept.2.len()) => {
+            (candidate, Reach::Far, far)
+        }
+        _ => kept,
     }
 }
 
