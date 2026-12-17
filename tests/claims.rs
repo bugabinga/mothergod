@@ -33,7 +33,7 @@
 //! `MOTHERGOD_BLESS_CLAIMS=1` it rewrites the span to the report's value
 //! instead of failing (issue #1486), so a benchmark publish moves the digits
 //! in one command and this file stays the one parser of those sentences. The
-//! words around a figure (a verdict, a win count, "more than nine times") are
+//! words around a figure (a verdict, a win count, "more than seven times") are
 //! derived claims and fail as before: a floor that breaks is a sentence to
 //! rewrite, not a number to stamp.
 
@@ -1188,17 +1188,19 @@ fn extreme_level_smallest_claim_matches_its_generated_reports() {
 }
 
 /// README and site anchor "slow" against `xz -9e` on Silesia: they quote its
-/// rates from the same run and call it "more than nine times faster to
-/// encode and more than three times faster to decode". The rates are
+/// rates from the same run and call it "more than seven times faster to
+/// encode and more than twice as fast to decode". The rates are
 /// compared like `published_throughput_matches_its_generated_reports`
 /// compares mothergod's; each multiplier holds while the report's ratio
 /// stays at or above it, so a faster encoder fails here before the sentence
 /// turns false. The encode multiplier was ten until the 2026-10-21 run on a
 /// different CI CPU measured 9.6: the ratio moves with the machine, so the
-/// sentence states what the newest report supports. The decode multiplier
+/// sentence states what the newest report supports; nine until the
+/// 2026-12-17 run measured 7.8. The decode multiplier
 /// was twenty until the 2026-12-05 run, on another CI CPU and a faster
 /// decoder, measured 19.2, and nineteen until the 2026-12-16 run measured
-/// 3.9 after #2134 moved Lz literals off the context-mixing stream.
+/// 3.9 after #2134 moved Lz literals off the context-mixing stream, and
+/// three until the 2026-12-17 run measured 2.7.
 #[test]
 fn published_speed_anchor_matches_its_generated_report() {
     let xz = frontier_throughput("silesia.md", "xz -9e");
@@ -1221,7 +1223,7 @@ fn published_speed_anchor_matches_its_generated_report() {
         name,
     );
 
-    for (index, (direction, floor)) in [("encode", 9.0), ("decode", 3.0)].iter().enumerate() {
+    for (index, (direction, floor)) in [("encode", 7.0), ("decode", 2.0)].iter().enumerate() {
         let ratio = xz[index] / ours[index];
         assert!(
             ratio >= *floor,
