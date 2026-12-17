@@ -634,14 +634,13 @@ impl ResidualTree {
 /// where a trial costs the whole input (`research/JOURNAL.md` S2-A182).
 ///
 /// Input longer than [`lz::WINDOW`] gets one more trial, the winning
-/// candidate at [`Reach::Wide`], kept only when strictly smaller: the
-/// repeats between 1 and 2 MiB back that real files have shrink them, and
-/// where the wide parse loses (`research/JOURNAL.md` S2-R35's
+/// candidate at one longer reach, [`Reach::Far`] on input longer than
+/// [`lz::WIDE_WINDOW`] and [`Reach::Wide`] below, kept only when strictly
+/// smaller: the repeats more than 1 MiB back that real files have shrink
+/// them, and where the longer reach loses (`research/JOURNAL.md` S2-R35's
 /// `interleaved_audio16`, `access_log`, `gradient_image`) the payload is the
-/// one a narrow encode writes. Input longer than [`lz::WIDE_WINDOW`] gets
-/// a third, the same candidate at [`Reach::Far`], kept only when strictly
-/// smaller than both (S2-A137). A shorter input has nothing to reach, so
-/// it pays no trial.
+/// one a narrow encode writes (S2-A137, S2-A184). A shorter input has
+/// nothing to reach, so it pays no trial.
 ///
 /// Up to `workers` trials run at once, the calling thread being one of them.
 /// The trials are independent encodes, so the payload is the one a serial
@@ -705,9 +704,25 @@ type Trial = (Candidate, Reach, Vec<u8>);
 
 /// One trial: `data` through `candidate`'s filter, then [`encode_tokens`] at
 /// `reach`. The one statement of what a trial is, for [`search`]'s narrow
-/// trials and the wide trial [`encode`] documents alike.
+/// trials and the reach trial [`encode`] documents alike.
 fn trial_body(data: &[u8], candidate: Candidate, reach: Reach) -> Vec<u8> {
     encode_tokens(&apply_filter(candidate, data), reach)
+}
+
+/// The reach [`search`] trials the narrow winner at on a `len`-byte input:
+/// [`Reach::Far`] past [`lz::WIDE_WINDOW`], [`Reach::Wide`] past
+/// [`lz::WINDOW`], none on shorter input, which has nothing to reach.
+/// One reach trial, never both: far's window holds wide's, and on far-sized
+/// input the wide trial cost a third of a block's trials for bytes the far
+/// trial nearly always beat (`research/JOURNAL.md` S2-A184).
+fn reach_trial(len: usize) -> Option<Reach> {
+    if len > lz::WIDE_WINDOW {
+        Some(Reach::Far)
+    } else if len > lz::WINDOW {
+        Some(Reach::Wide)
+    } else {
+        None
+    }
 }
 
 /// The one trial [`Level::Fast`] and [`Level::Fastest`] run: no search over
@@ -797,7 +812,7 @@ fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<C
 
 /// The winner among `candidates`: the first candidate in the list to reach
 /// the smallest body at [`Reach::Standard`], what a serial loop that replaces
-/// its incumbent only on a strictly smaller body keeps, then the wide trial
+/// its incumbent only on a strictly smaller body keeps, then the reach trial
 /// [`encode`] documents. `None` for no candidates.
 ///
 /// Up to `workers` threads take the next untried candidate until none is
@@ -806,21 +821,19 @@ fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<C
 /// the global first smallest.
 ///
 /// A thread that finds none left while another trial still runs would idle
-/// until the winner is known, so it starts the wide trial of the smallest
+/// until the winner is known, so it starts the reach trial of the smallest
 /// body finished so far. That guess is the winner when the running trial
-/// loses, and then the wide body is ready when the narrow search ends; when
-/// it is not, the real wide trial starts at once beside the wasted one, so
+/// loses, and then the reach body is ready when the narrow search ends; when
+/// it is not, the real reach trial starts at once beside the wasted one, so
 /// the working sets stay at `workers` and the payload is the serial one
 /// either way (`research/JOURNAL.md` S2-A129).
 ///
-/// A shortlist of one on input that has a wide trial goes to [`lone`],
-/// which needs no narrow winner to start the reach trials.
+/// A shortlist of one on input that has a reach trial goes to [`lone`],
+/// which needs no narrow winner to start it.
 fn search(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Option<Trial> {
-    let has_wide_trial = data.len() > lz::WINDOW;
-    if let &[candidate] = candidates
-        && has_wide_trial
-    {
-        return Some(lone(data, candidate, workers));
+    let reach = reach_trial(data.len());
+    if let (&[candidate], Some(reach)) = (candidates, reach) {
+        return Some(lone(data, candidate, reach, workers));
     }
     let sizes: Vec<AtomicUsize> = candidates
         .iter()
@@ -830,7 +843,7 @@ fn search(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Optio
     let speculating = AtomicBool::new(false);
 
     thread::scope(|scope| {
-        let work = || -> (Option<Winner>, Option<(usize, WideTrial<'_>)>) {
+        let work = || -> (Option<Winner>, Option<(usize, ReachTrial<'_>)>) {
             let mut best: Option<Winner> = None;
             loop {
                 // Relaxed: the counter hands out each index once and orders
@@ -847,16 +860,17 @@ fn search(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Optio
                     best = Some((index, candidate, body));
                 }
             }
-            let guess = if has_wide_trial && sizes.iter().any(|size| finished(size).is_none()) {
-                leader(&sizes).filter(|_| !speculating.swap(true, Ordering::Relaxed))
-            } else {
-                None
+            let guess = match reach {
+                Some(reach) if sizes.iter().any(|size| finished(size).is_none()) => leader(&sizes)
+                    .filter(|_| !speculating.swap(true, Ordering::Relaxed))
+                    .map(|index| (index, reach)),
+                _ => None,
             };
             // A refused spawn (the process is out of threads) is no guess.
-            let trial = guess.and_then(|index| {
+            let trial = guess.and_then(|(index, reach)| {
                 let candidate = candidates[index];
                 thread::Builder::new()
-                    .spawn_scoped(scope, move || trial_body(data, candidate, Reach::Wide))
+                    .spawn_scoped(scope, move || trial_body(data, candidate, reach))
                     .ok()
                     .map(|handle| (index, handle))
             });
@@ -873,8 +887,8 @@ fn search(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Optio
             .into_iter()
             .flatten()
             .min_by_key(|(index, _, body)| (body.len(), *index))?;
-        Some(if has_wide_trial {
-            widen(scope, data, winner, trial, workers)
+        Some(if let Some(reach) = reach {
+            widen(data, winner, trial, reach)
         } else {
             let (_, candidate, body) = winner;
             (candidate, Reach::Standard, body)
@@ -882,108 +896,71 @@ fn search(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Optio
     })
 }
 
-/// [`search`]'s last step: the narrow `winner` against its wide trial, the
-/// wide body kept only when strictly smaller, then, on input longer than
-/// [`lz::WIDE_WINDOW`], the same candidate at [`Reach::Far`], its body kept
-/// only when strictly smaller than both. Where a reach loses, the payload is
-/// the one the narrower reach wrote, and the result is what a serial search
-/// writes whichever thread ran each trial.
+/// [`search`]'s last step: the narrow `winner` against its trial at
+/// `reach`, the input's [`reach_trial`], the reach body kept only when
+/// strictly smaller. Where the reach loses, the payload is the one the
+/// narrow parse wrote, and the result is what a serial search writes
+/// whichever thread ran each trial.
 ///
 /// `trial` is the early guess and the index it was made for. A right guess
-/// is the wide trial: it is joined, and the caller runs the far trial beside
-/// it. Without a guess the far trial runs on a second thread beside the
-/// wide one when `workers` allows. A wrong guess is left running and joined
-/// when the scope ends; it holds a working set until then, so the real wide
-/// trial runs here and the far trial after it. Every trial on a block holds
-/// a block-sized working set, so live trials never pass `workers`
-/// (`research/JOURNAL.md` S2-A126, S2-A137, S2-A146).
-fn widen<'scope>(
-    scope: &'scope thread::Scope<'scope, '_>,
-    data: &'scope [u8],
+/// is the reach trial and is joined. A wrong guess is left running and
+/// joined when the scope ends; it holds a working set until then, so the
+/// real reach trial runs here beside it. Every trial on a block holds a
+/// block-sized working set, so live trials never pass `workers`
+/// (`research/JOURNAL.md` S2-A126, S2-A137).
+fn widen(
+    data: &[u8],
     (index, candidate, body): Winner,
-    trial: Option<(usize, WideTrial<'scope>)>,
-    workers: NonZeroUsize,
+    trial: Option<(usize, ReachTrial<'_>)>,
+    reach: Reach,
 ) -> Trial {
-    let has_far_trial = data.len() > lz::WIDE_WINDOW;
-    let far_trial = move || trial_body(data, candidate, Reach::Far);
-    let (wide, far) = match trial {
-        Some((guessed, handle)) if guessed == index => {
-            let far = has_far_trial.then(far_trial);
-            (rejoin(handle.join()), far)
-        }
-        None if has_far_trial && workers.get() > 1 => {
-            // A refused spawn (the process is out of threads) runs the far
-            // trial serially below.
-            let handle = thread::Builder::new().spawn_scoped(scope, far_trial).ok();
-            let wide = trial_body(data, candidate, Reach::Wide);
-            (wide, handle.map(|handle| rejoin(handle.join())))
-        }
-        _ => (trial_body(data, candidate, Reach::Wide), None),
+    let reached = match trial {
+        Some((guessed, handle)) if guessed == index => rejoin(handle.join()),
+        _ => trial_body(data, candidate, reach),
     };
-    let far = has_far_trial.then(|| far.unwrap_or_else(far_trial));
-    settle(candidate, body, wide, far)
+    settle(candidate, body, reach, reached)
 }
 
-/// [`search`] for a shortlist of one on input longer than [`lz::WINDOW`]:
-/// the reach trials' candidate is known before the narrow trial ends, so
-/// with two workers the longest trial, far where the input has one and wide
-/// where it does not, runs on a thread of its own from the start while the
-/// calling thread runs the narrow trial and then the wide one. The block
-/// then costs the larger of the far trial and the other two in sequence,
-/// where [`widen`] after a narrow search costs the narrow trial plus the
-/// larger reach trial, and live trials stay at `workers`
-/// (`research/JOURNAL.md` S2-A183). One worker runs the three in
-/// [`widen`]'s order. The bodies and the rule that settles them are
-/// [`widen`]'s, so the payload is the serial one.
-fn lone(data: &[u8], candidate: Candidate, workers: NonZeroUsize) -> Trial {
-    let has_far_trial = data.len() > lz::WIDE_WINDOW;
-    let longest = if has_far_trial {
-        Reach::Far
-    } else {
-        Reach::Wide
-    };
+/// [`search`] for a shortlist of one on input with a reach trial at
+/// `reach`: the reach trial's candidate is known before the narrow trial
+/// ends, so with two workers it runs on a thread of its own from the start
+/// while the calling thread runs the narrow trial. The block then costs the
+/// larger of the two trials, where [`widen`] after a narrow search costs
+/// their sum, and live trials stay at `workers` (`research/JOURNAL.md`
+/// S2-A183). One worker runs the two in [`widen`]'s order. The bodies and
+/// the rule that settles them are [`widen`]'s, so the payload is the serial
+/// one.
+fn lone(data: &[u8], candidate: Candidate, reach: Reach, workers: NonZeroUsize) -> Trial {
     let trial = move |reach| trial_body(data, candidate, reach);
     thread::scope(|scope| {
-        // A refused spawn (the process is out of threads) runs the longest
+        // A refused spawn (the process is out of threads) runs the reach
         // trial serially below, as one worker does.
         let beside = (workers.get() > 1)
             .then(|| {
                 thread::Builder::new()
-                    .spawn_scoped(scope, move || trial(longest))
+                    .spawn_scoped(scope, move || trial(reach))
                     .ok()
             })
             .flatten();
         let body = trial(Reach::Standard);
-        let wide = has_far_trial.then(|| trial(Reach::Wide));
-        let last = beside.map_or_else(|| trial(longest), |handle| rejoin(handle.join()));
-        let (wide, far) = match wide {
-            Some(wide) => (wide, Some(last)),
-            None => (last, None),
-        };
-        settle(candidate, body, wide, far)
+        let reached = beside.map_or_else(|| trial(reach), |handle| rejoin(handle.join()));
+        settle(candidate, body, reach, reached)
     })
 }
 
-/// The reach `candidate`'s trials settle on: the narrow `body`, the `wide`
-/// body when strictly smaller, then the `far` body, present on input longer
-/// than [`lz::WIDE_WINDOW`], when strictly smaller than both. A tie keeps
-/// the narrower reach.
-fn settle(candidate: Candidate, body: Vec<u8>, wide: Vec<u8>, far: Option<Vec<u8>>) -> Trial {
-    let kept = if crate::candidate_beats_incumbent(wide.len(), body.len()) {
-        (candidate, Reach::Wide, wide)
+/// The reach `candidate`'s trials settle on: `reached`, the body at
+/// `reach`, when strictly smaller than the narrow `body`, else the narrow
+/// body. A tie keeps the narrow reach.
+fn settle(candidate: Candidate, body: Vec<u8>, reach: Reach, reached: Vec<u8>) -> Trial {
+    if crate::candidate_beats_incumbent(reached.len(), body.len()) {
+        (candidate, reach, reached)
     } else {
         (candidate, Reach::Standard, body)
-    };
-    match far {
-        Some(far) if crate::candidate_beats_incumbent(far.len(), kept.2.len()) => {
-            (candidate, Reach::Far, far)
-        }
-        _ => kept,
     }
 }
 
-/// A wide trial running on a thread of [`search`]'s scope.
-type WideTrial<'scope> = thread::ScopedJoinHandle<'scope, Vec<u8>>;
+/// A reach trial running on a thread of [`search`]'s scope.
+type ReachTrial<'scope> = thread::ScopedJoinHandle<'scope, Vec<u8>>;
 
 /// What a trial's size slot holds while it runs or waits; a body never has
 /// that length.

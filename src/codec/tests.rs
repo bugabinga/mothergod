@@ -837,10 +837,10 @@ fn encode_declares_the_far_reach_when_a_repeat_sits_past_the_wide_window() {
 }
 
 #[test]
-fn encode_keeps_the_wide_reach_when_the_far_parse_buys_nothing() {
-    // Longer than the wide window, with its one far-reaching repeat
-    // inside it: the far parse finds the same tokens, a tie, which goes
-    // to the reach already kept.
+fn encode_reaches_a_wide_repeat_through_the_far_trial_on_far_sized_input() {
+    // Longer than the wide window, with its one long repeat inside it:
+    // input past the wide window runs no wide trial, so the far trial is
+    // the one that reaches the repeat.
     let record = crate::test_support::record_text(2);
     let mut data = record.clone();
     data.resize(lz::WINDOW + record.len() + 4096, 0);
@@ -849,8 +849,20 @@ fn encode_keeps_the_wide_reach_when_the_far_parse_buys_nothing() {
 
     let encoded = encode(&data);
 
-    assert_eq!(declared_reach(&encoded), Reach::Wide);
+    assert_eq!(declared_reach(&encoded), Reach::Far);
     assert_decode_matches(&encoded, &data, "a wide repeat in a far-sized input");
+}
+
+#[test]
+fn reach_trial_names_the_one_reach_each_input_length_tries() {
+    for (len, reach) in [
+        (lz::WINDOW, None),
+        (lz::WINDOW + 1, Some(Reach::Wide)),
+        (lz::WIDE_WINDOW, Some(Reach::Wide)),
+        (lz::WIDE_WINDOW + 1, Some(Reach::Far)),
+    ] {
+        assert_eq!(reach_trial(len), reach, "{len} bytes");
+    }
 }
 
 #[test]
@@ -877,7 +889,7 @@ fn an_idle_thread_starting_the_wide_trial_early_never_changes_the_payload() {
 }
 
 /// An input where the trial at `reach` wins, and what the serial [`encode`]
-/// makes of it: an early guess either way, and the far trial on whichever
+/// makes of it: an early guess either way, and the reach trial on whichever
 /// thread, must reproduce that result.
 struct ReachWinningSearch {
     /// [`Reach::Wide`] or [`Reach::Far`], the reach whose trial wins.
@@ -931,9 +943,9 @@ fn build_reach_winning_search(reach: Reach) -> ReachWinningSearch {
 
 /// A [`ReachWinningSearch`] at each reach whose trial can win, built once
 /// per test process and read by the `widen_*` tests and the `encode` tests
-/// on the same inputs: the wide entry, where [`widen`] runs no far trial,
-/// and the far one, where it runs both. Each entry costs a serial encode of
-/// its input; built per test, the five tests paid them five times (#1841).
+/// on the same inputs: the wide entry, whose [`reach_trial`] is wide, and
+/// the far one, whose is far. Each entry costs a serial encode of its
+/// input; built per test, the five tests paid them five times (#1841).
 static REACH_WINNING_SEARCHES: LazyLock<[ReachWinningSearch; 2]> =
     LazyLock::new(|| [Reach::Wide, Reach::Far].map(build_reach_winning_search));
 
@@ -947,7 +959,6 @@ fn reach_winning_search(reach: Reach) -> &'static ReachWinningSearch {
 
 #[test]
 fn widen_joins_a_right_guess_and_matches_the_serial_search() {
-    // On far-sized input the caller runs the far trial beside the guess.
     for ReachWinningSearch {
         reach,
         data,
@@ -958,14 +969,8 @@ fn widen_joins_a_right_guess_and_matches_the_serial_search() {
     {
         let (index, candidate, _) = *winner;
         let widened = thread::scope(|scope| {
-            let handle = scope.spawn(|| trial_body(data, candidate, Reach::Wide));
-            widen(
-                scope,
-                data,
-                winner.clone(),
-                Some((index, handle)),
-                crate::test_support::nz(2),
-            )
+            let handle = scope.spawn(|| trial_body(data, candidate, *reach));
+            widen(data, winner.clone(), Some((index, handle)), *reach)
         });
         assert_eq!(&widened, serial, "{reach:?}");
     }
@@ -986,21 +991,14 @@ fn widen_ignores_a_wrong_guess_and_matches_the_serial_search() {
         let widened = thread::scope(|scope| {
             // An empty body would win were it consumed.
             let handle = scope.spawn(Vec::new);
-            widen(
-                scope,
-                data,
-                winner.clone(),
-                Some((wrong, handle)),
-                crate::test_support::nz(2),
-            )
+            widen(data, winner.clone(), Some((wrong, handle)), *reach)
         });
         assert_eq!(&widened, serial, "{reach:?}");
     }
 }
 
 #[test]
-fn widen_without_a_guess_matches_the_serial_search_at_any_workers() {
-    // One worker runs the far trial after the wide one, two run it beside.
+fn widen_without_a_guess_matches_the_serial_search() {
     for ReachWinningSearch {
         reach,
         data,
@@ -1009,25 +1007,15 @@ fn widen_without_a_guess_matches_the_serial_search_at_any_workers() {
         ..
     } in &*REACH_WINNING_SEARCHES
     {
-        for workers in [1, 2] {
-            let widened = thread::scope(|scope| {
-                widen(
-                    scope,
-                    data,
-                    winner.clone(),
-                    None,
-                    crate::test_support::nz(workers),
-                )
-            });
-            assert_eq!(&widened, serial, "{reach:?}, {workers} workers");
-        }
+        let widened = widen(data, winner.clone(), None, *reach);
+        assert_eq!(&widened, serial, "{reach:?}");
     }
 }
 
 #[test]
 fn a_shortlist_of_one_matches_the_serial_search_at_any_workers() {
-    // One worker runs the three trials in turn; two run the longest beside
-    // the other two, the wide trial where the input has no far one.
+    // One worker runs the narrow trial then the reach trial; two run the
+    // reach trial beside the narrow one.
     for ReachWinningSearch {
         reach,
         data,
@@ -1046,8 +1034,9 @@ fn a_shortlist_of_one_matches_the_serial_search_at_any_workers() {
 
 #[test]
 fn a_shortlist_of_one_keeps_the_narrow_reach_when_no_reach_trial_is_smaller() {
-    // A far-sized run with nothing to reach: all three parses give the same
-    // body, and each tie keeps the narrower reach whichever thread ran it.
+    // A far-sized run with nothing to reach: the narrow and far parses give
+    // the same body, and the tie keeps the narrow reach whichever thread
+    // ran it.
     let data = vec![0u8; lz::WIDE_WINDOW + 4096];
     let narrow = trial_body(&data, Candidate::Identity, Reach::Standard);
 

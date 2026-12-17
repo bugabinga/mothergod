@@ -354,6 +354,12 @@ release.
   and 204 s to 182 s in two runs on a 4-core runner), because its 16 MiB
   reach trial starts beside the first trial instead of after it. The output
   is byte for byte what it was, and peak memory does not grow (#2174).
+- perf: `-3` compresses input over 2 MiB about 29% faster by wall time (all
+  twelve Silesia files, 535 s to 382 s and 533 s to 374 s in two runs on a
+  4-core runner), because it tries a 16 MiB reach alone instead of a 2 MiB
+  and a 16 MiB one. Silesia's output is byte for byte what it was; an input
+  whose repeats all sit 1 to 2 MiB back can grow by a few hundred bytes
+  (#2175).
 
 ### Fixed
 
