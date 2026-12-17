@@ -2,22 +2,22 @@
 
 # Baseline snapshot
 
-As of 2026-12-12T18:18:29Z. Source: `bench/baseline.json`, measured by `mothergod::compress` on 13 fixed-seed cases, each 50000 bytes except `wide_reach_repeat`, 1376256 bytes and `far_reach_repeat`, 2424831 bytes (`research/JOURNAL.md` S2-A35): mothergod's own generator corpus, not the pinned Silesia/Canterbury held-out finals. No gzip/zstd/xz comparison here: this table is mothergod against itself, run over run; see `docs/benchmarks/canterbury.md` for real numbers against the pinned reference compressors on the Canterbury held-out final (`research/JOURNAL.md` S2-A37).
+As of 2026-12-16T04:00:53Z. Source: `bench/baseline.json`, measured by `mothergod::compress` on 13 fixed-seed cases, each 50000 bytes except `wide_reach_repeat`, 1376256 bytes and `far_reach_repeat`, 2424831 bytes (`research/JOURNAL.md` S2-A35): mothergod's own generator corpus, not the pinned Silesia/Canterbury held-out finals. No gzip/zstd/xz comparison here: this table is mothergod against itself, run over run; see `docs/benchmarks/canterbury.md` for real numbers against the pinned reference compressors on the Canterbury held-out final (`research/JOURNAL.md` S2-A37).
 
-![Bar chart of mothergod bits/byte per baseline case, sorted ascending, as of 2026-12-12T18:18:29Z](baseline.svg)
+![Bar chart of mothergod bits/byte per baseline case, sorted ascending, as of 2026-12-16T04:00:53Z](baseline.svg)
 
 | case | bits/byte |
 |---|---|
 | `base64_wrapped` | 0.395360 |
 | `json_records` | 0.519360 |
-| `far_reach_repeat` | 0.891599 |
-| `wide_reach_repeat` | 1.187756 |
+| `far_reach_repeat` | 0.890282 |
+| `wide_reach_repeat` | 1.185000 |
 | `entropy_ladder_h1` | 1.253120 |
-| `entropy_ladder_h2` | 2.372480 |
-| `markov_h8_2_trap` | 2.372640 |
+| `entropy_ladder_h2` | 2.369920 |
+| `markov_h8_2_trap` | 2.370080 |
 | `x86_dense_code` | 2.651840 |
-| `sqlite_like_records` | 3.246720 |
-| `entropy_ladder_h4` | 4.365120 |
-| `interleaved_audio16` | 5.754400 |
-| `entropy_ladder_h6` | 6.145920 |
+| `sqlite_like_records` | 3.235680 |
+| `entropy_ladder_h4` | 4.354560 |
+| `interleaved_audio16` | 5.547680 |
+| `entropy_ladder_h6` | 6.121600 |
 | `entropy_ladder_h8` | 8.002880 |
