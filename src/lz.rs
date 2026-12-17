@@ -113,8 +113,9 @@ const HASH_BITS: u32 = 17;
 /// slot the cache doesn't have.
 pub(crate) const REP_SLOTS: usize = 3;
 
-/// Cache-empty sentinel in the match finder's hash chains: no valid
-/// position, ever, since positions are assigned from `0`.
+/// Empty-link sentinel in [`BinaryTreeMatchFinder`]'s tables: no valid
+/// position, ever, since positions are assigned from `0`. The hash-chain
+/// [`MatchFinder`] uses [`ChainLink`] instead.
 const NO_POSITION: u32 = u32::MAX;
 
 /// A backward-copy distance, in bytes. Never zero: distance `0` would copy
@@ -400,20 +401,35 @@ fn prefix_hash(data: &[u8], i: usize) -> usize {
 struct MatchFinder<'d> {
     data: &'d [u8],
     /// `head[hash]` is the most recently inserted position with that
-    /// hash, or [`NO_POSITION`].
-    head: Vec<u32>,
+    /// hash, as a [`ChainLink`].
+    head: Vec<ChainLink>,
     /// `prev[i]` is the position inserted just before `i` with the same
-    /// hash, or [`NO_POSITION`]; walking it from `head[hash]` visits every
+    /// hash, as a [`ChainLink`]; walking it from `head[hash]` visits every
     /// candidate newest-first.
-    prev: Vec<u32>,
+    prev: Vec<ChainLink>,
 }
+
+/// A hash-chain entry: position plus one, `None` for no position.
+///
+/// The offset exists so that "no position" is the all-zero bit pattern:
+/// `vec![None; n]` then allocates through `alloc_zeroed` with no fill
+/// loop. `head` is a constant 512 KiB however short the input is, and
+/// under the fuzz build's comparison tracing its `u32::MAX` fill was two
+/// thirds of an empty input's execution (issue #1862).
+/// Position plus one never overflows: [`parse_greedy`] rejects input
+/// longer than `u32::MAX`, so a position is at most `u32::MAX - 1`.
+type ChainLink = Option<NonZeroU32>;
+
+// The niche keeps a link at the `u32` it replaced: the tables' memory,
+// `prev`'s 4 bytes per input byte included, is unchanged.
+const _: () = assert!(size_of::<ChainLink>() == size_of::<u32>());
 
 impl<'d> MatchFinder<'d> {
     fn new(data: &'d [u8]) -> Self {
         Self {
             data,
-            head: vec![NO_POSITION; 1 << HASH_BITS],
-            prev: vec![NO_POSITION; data.len().max(1)],
+            head: vec![None; 1 << HASH_BITS],
+            prev: vec![None; data.len().max(1)],
         }
     }
 
@@ -422,7 +438,7 @@ impl<'d> MatchFinder<'d> {
     fn insert(&mut self, i: usize) {
         let h = prefix_hash(self.data, i);
         self.prev[i] = self.head[h];
-        self.head[h] = to_u32(i);
+        self.head[h] = NonZeroU32::new(to_u32(i + 1));
     }
 
     /// Longest match at `i` among the first [`MAX_CHAIN_TRIES`] candidates
@@ -433,10 +449,12 @@ impl<'d> MatchFinder<'d> {
     fn find_best(&self, i: usize) -> Option<(usize, Distance)> {
         let mut best_len = 0usize;
         let mut best_distance = None;
-        let mut j = self.head[prefix_hash(self.data, i)];
+        let mut link = self.head[prefix_hash(self.data, i)];
         let mut tries = 0;
-        while j != NO_POSITION && tries < MAX_CHAIN_TRIES {
-            let j_pos = j as usize;
+        while let Some(j) = link
+            && tries < MAX_CHAIN_TRIES
+        {
+            let j_pos = j.get() as usize - 1;
             let offset = i - j_pos; // j was inserted at an earlier position: i >= j_pos.
             if offset > WINDOW {
                 break;
@@ -449,7 +467,7 @@ impl<'d> MatchFinder<'d> {
                     best_distance = Some(distance);
                 }
             }
-            j = self.prev[j_pos];
+            link = self.prev[j_pos];
             tries += 1;
         }
         best_distance.map(|distance| (best_len, distance))
