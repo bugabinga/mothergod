@@ -35,6 +35,21 @@ that does not change week to week):
   the daily rows without it. Uniques cannot be re-summed, so the restated
   figure is an upper bound and says so.
 
+## 2026-12-17: Editorial: a returning reader finds "What changed" where they look for news
+
+#2139, from today's survey. `/`'s "Follow along" gains "What changed",
+beside "Roadmap", and the README's "Interacting with the project" gains a
+"Been here before?" line; both land on `CHANGELOG.md#unreleased`. The
+changelog was already written for users (L1), so a link is the whole
+change.
+
+The README has no "Follow along" list, so the line goes where a returning
+reader's eyes are already scanning for next steps, not into a new section
+built for one link.
+
+Rejected, again: a dated news list on `/`. It needs a writer every month,
+and a stale one says "abandoned" louder than none.
+
 ## 2026-12-17: Survey: five readers now reopen the factory's August, and Bing sends the site its returning reader
 
 Fourteenth survey, eleven days after the thirteenth.
