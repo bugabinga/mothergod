@@ -387,9 +387,9 @@ dependencies = [
 
 [[package]]
 name = "dprint-plugin-typescript"
-version = "0.104.1"
+version = "0.104.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d869f209d65ff67eedbde574c4742ea3ff24ed6536913ae67845abe8e2fbb98c"
+checksum = "0266ee382c602762b16e65b971554a6b718cb7be59fe09da768dc820d46c05fa"
 dependencies = [
  "capacity_builder",
  "dprint-core",
