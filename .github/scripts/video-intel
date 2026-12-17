@@ -88,7 +88,9 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta/interactions"
 # than three of them for every transcript read, once from all three of these
 # inside twelve seconds. Each of the three read a video that day. The docs' own
 # `gemini-4-hydrogen` never did (503 on all five tries) and `gemini-4-neon`
-# allows the free tier zero tokens, so neither is a rung.
+# allows the free tier zero tokens, so neither is a rung. A rung must have been
+# seen to read: a zero quota answers 429 too, reads as Busy, and would spend
+# every pass and pause before the read gives up.
 MODELS = ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-flash-latest")
 # Seconds to wait before asking a ladder of busy rungs again.
 PAUSES = (30, 60, 120)
