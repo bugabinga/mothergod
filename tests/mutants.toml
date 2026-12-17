@@ -170,6 +170,17 @@ exclude_re = [
   # mutants: 1
   "replace <<= with >>= in BinaryDecoder<'a>::decode$",
 
+  # Non-terminating, caught in substance: `symbol += 1` to `symbol *= 1`
+  # in Decisions::decode_unary pins `symbol` at 0, so `symbol < max` holds
+  # for every max >= 1 and the loop exits only on a zero at slot `base`.
+  # The unary round-trip tests decode runs of ones, each teaching that
+  # slot toward one, and never see the zero: both ran past 60 s while 70
+  # other tests failed, and the binary as a whole timed out at the
+  # auto-set 442 s (#2169). Function scope: this is the function's only
+  # `+=`, and its `-=` twin is caught.
+  # mutants: 1
+  "replace \\+= with \\*= in Decisions::decode_unary$",
+
   # Non-terminating, constant geometry: HALF doubled past TOP makes
   # `high < HALF` a tautology; MASK = TOP + 1 or TOP pins the interval
   # to {0, TOP} through the `& MASK` shifts. QUARTER's and
