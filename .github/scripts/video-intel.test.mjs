@@ -23,6 +23,19 @@ call = json.loads(sys.stdin.read())
 try:
     if call["fn"] == "pending":
         out = mod.pending(mod.entries(call["feed"]), mod.judged(call["sources"]))
+    elif call["fn"] == "walk":
+        asked, slept = [], []
+        def ask(model):
+            asked.append(model)
+            if model in call.get("broken", []):
+                raise mod.Unreadable("HTTP 403: API key not valid")
+            if len(asked) not in call["reads"]:
+                raise mod.Busy("HTTP 503: high demand")
+            return "text"
+        try:
+            out = [mod.walk(call["models"], ask, call["pauses"], slept.append), asked, slept]
+        except mod.Unreadable as err:
+            out = [str(err), asked, slept]
     else:
         out = mod.transcript_text(call["response"])
     print(json.dumps({"ok": out}))
@@ -115,6 +128,29 @@ test("an error, an unfinished or an empty response is unreadable, never an empty
     /status in_progress/,
   );
   assert.match(call({ fn: "text", response: [] }).unreadable, /not a JSON object/);
+});
+
+test("a busy model hands the read down a rung, a busy ladder is asked again after a pause", () => {
+  // The free tier answers 503 more often than it reads (the first backfill,
+  // all three rungs at once among them), so one model asked once is a
+  // pipeline that mostly prints UNREADABLE. `reads` lists which ask,
+  // counted from one, answers.
+  const walk = (extra) => call({ fn: "walk", models: ["a", "b"], pauses: [30, 60], ...extra }).ok;
+
+  assert.deepEqual(walk({ reads: [2] }), [["text", "b"], ["a", "b"], [0]]);
+  assert.deepEqual(walk({ reads: [3] }), [["text", "a"], ["a", "b", "a"], [0, 30]]);
+
+  const [never, asked, slept] = walk({ reads: [] });
+  assert.match(never, /every model busy on each of 3 passes, the last answer: HTTP 503/);
+  assert.equal(asked.length, 6);
+  assert.deepEqual(slept, [0, 30, 60]);
+});
+
+test("a failure that is not busy ends the read at once, no rung and no wait spent on it", () => {
+  // A bad key reads the same on every model; three passes of it would be
+  // three and a half minutes spent learning nothing.
+  const res = call({ fn: "walk", models: ["a", "b"], pauses: [30], reads: [], broken: ["a"] }).ok;
+  assert.deepEqual(res, ["HTTP 403: API key not valid", ["a"], [0]]);
 });
 
 test("transcript without the key says UNREADABLE and exits 1 before any request", () => {
