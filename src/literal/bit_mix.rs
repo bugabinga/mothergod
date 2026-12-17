@@ -174,30 +174,43 @@ fn from_stretch(x: i64) -> f64 {
     x as f64 / f64::from(1u32 << STRETCH_BITS)
 }
 
+/// `values` in a table the allocator may refuse (hard rule 2), where
+/// `collect` would abort: the decoder builds every [`BitMix`] table
+/// through here or [`crate::try_filled_vec`].
+///
+/// Invariant: `values`'s size hint is exact, as for a mapped integer
+/// range, so `extend` fills the reserved capacity and never grows it
+/// through `Vec`'s infallible path.
+fn try_table(
+    values: impl Iterator<Item = i32>,
+) -> Result<Vec<i32>, std::collections::TryReserveError> {
+    let mut table = crate::try_with_capacity(values.size_hint().0)?;
+    table.extend(values);
+    Ok(table)
+}
+
 /// [`stretch`] of `i / STRETCH_STEPS` in fixed-point stretch units,
 /// rounded, the probability clamped like every coded probability.
-fn fresh_stretch_table() -> Vec<i32> {
-    (0..=STRETCH_STEPS)
-        .map(|i| {
-            let p = f64::from(i) / f64::from(STRETCH_STEPS);
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "a clamped stretch times 2^8 is within +-2200"
-            )]
-            let value =
-                (stretch(clamp_probability(p)) * f64::from(1u32 << STRETCH_BITS)).round() as i32;
-            value
-        })
-        .collect()
+fn fresh_stretch_table() -> Result<Vec<i32>, std::collections::TryReserveError> {
+    try_table((0..=STRETCH_STEPS).map(|i| {
+        let p = f64::from(i) / f64::from(STRETCH_STEPS);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a clamped stretch times 2^8 is within +-2200"
+        )]
+        let value =
+            (stretch(clamp_probability(p)) * f64::from(1u32 << STRETCH_BITS)).round() as i32;
+        value
+    }))
 }
 
 /// [`squash`] at each fixed-point stretch in `[-SQUASH_HALF,
 /// SQUASH_HALF)`, clamped like every coded probability, in fixed-point
 /// probability units.
-fn fresh_squash_table() -> Vec<i32> {
-    (-SQUASH_HALF..SQUASH_HALF)
-        .map(|x| to_units(clamp_probability(squash(from_stretch(x)))))
-        .collect()
+fn fresh_squash_table() -> Result<Vec<i32>, std::collections::TryReserveError> {
+    try_table(
+        (-SQUASH_HALF..SQUASH_HALF).map(|x| to_units(clamp_probability(squash(from_stretch(x))))),
+    )
 }
 
 /// The squash table's index of a fixed-point `dot`, clamped into the
@@ -409,8 +422,8 @@ impl BitMix {
             align: Slots::try_new(ALIGN_BANKS * SSE_CONTEXTS)?,
             weights: crate::try_filled_vec(DEPTHS * WEIGHT_CONTEXTS, [INITIAL_WEIGHT; INPUTS])?,
             apm: crate::try_filled_vec(SSE_CONTEXTS, fresh_apm_row())?,
-            stretch_table: fresh_stretch_table(),
-            squash_table: fresh_squash_table(),
+            stretch_table: fresh_stretch_table()?,
+            squash_table: fresh_squash_table()?,
         })
     }
 
