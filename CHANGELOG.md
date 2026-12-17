@@ -237,6 +237,10 @@ release.
 
 ### Changed
 
+- perf: `-3` compresses on average 16% faster by wall time (5% to 31% per
+  file) on the eight Silesia files under 10 MB, one AMD EPYC 9V45 run each,
+  because the match finder compares eight bytes at a time. The output is
+  byte for byte what it was (#2167).
 - perf: decompressing `-3` output takes less time where matches are
   frequent, Silesia's `samba` 0.97 to 0.85 s on one AMD EPYC 7763, because
   the low bits of each match's distance and length are read straight from
