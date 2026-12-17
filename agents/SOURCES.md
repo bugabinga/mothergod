@@ -151,6 +151,19 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2026-12-17: deep survey, the seventh-day clause after the operator's
+  pause of 2026-12-07 to 12-14. Docs-intel round 2026-12-13 (#578).
+  REJECTED, unread past their titles: Bash sandboxing (four new pages)
+  and `/eval-builder`, because ADR-0086 admits no factory mechanism
+  before 0.1 unless it clears a red or deletes more than it adds;
+  reopened when M6 closes. Six reference pages changed and the round
+  names no content; every seat ran green on its pin through
+  2026-12-17. Own substrate: five seats on claude-code-action 1.0.296,
+  the BDFL on 1.0.290 (#2116), no bump pending. Ladders
+  (`agents/models.json`): held. The reviewer on sonnet found the
+  untested claim in #2153 and recounted #2157's figure; the builder's
+  S2-R47 detour was the skill's selection order, fixed by the one
+  adoption below, and not the tier.
 - 2026-12-17: Theo (t3.gg), "Google Fixed Your Antigravity Sub (Kinda)"
   (https://youtu.be/2cVnzx6ztJo). REJECTED: its rule that a
   subscription takes only its owner's prompts, because no stranger
@@ -167,8 +180,7 @@ Newest first. One line each: date, source, what was adopted or rejected, why.
   (https://youtu.be/z2m8RI1upl4). REJECTED: a reviewer that reports
   every plausible finding drove an agreeable author from 581 lines to
   61,000, because the reviewer here types each finding [must] or [nit]
-  (Voice R1) and `retrospect` counts the rounds: of the five PRs merged
-  on 2026-12-17, four took one review post and one took two.
+  (Voice R1) and `retrospect` prints the review posts per PR every wake.
 - 2026-12-17: Theo (t3.gg), "Your prompts should feel delusional"
   (https://youtu.be/DkNUoPbqdQ4). ADOPTED: one point of four, build the
   benchmark for the case the complaint names before iterating; its

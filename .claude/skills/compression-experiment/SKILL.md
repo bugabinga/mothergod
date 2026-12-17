@@ -53,8 +53,8 @@ When measurement is possible:
 
 1. Select exactly one idea.
    A commissioned charter (ADR-0062) has chosen it: the step its thread's
-   newest direction names, else its first numbered step with no journal
-   entry. A suspect an entry left open is not a step; S2-R47 spent a
+   newest direction names, else its first numbered step not yet
+   finished. A suspect an entry left open is not a step; S2-R47 spent a
    session on one while #2125's step 2 stood unworked.
    With no charter as the item, in order:
    - the journal's top standing lead;
