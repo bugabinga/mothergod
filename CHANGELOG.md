@@ -328,6 +328,9 @@ release.
 
 ### Fixed
 
+- library: a memory-starved process gets `Error::OutOfMemory` instead of an
+  abort when it decodes an `Lz` frame, the default method since version 23,
+  whose literal model built two tables infallibly (#2143).
 - bench: a gzip, zstd or xz rate in a `docs/benchmarks/` frontier table no
   longer rests on one stalled timing: a row more than 2x slower to encode,
   or 1.5x slower to decode, than the faster adjacent level of its tool is

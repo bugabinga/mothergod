@@ -240,7 +240,8 @@ fn nudge_moves_a_bin_toward_its_target_by_the_rate_times_its_weight() {
 
 #[test]
 fn the_stretch_table_holds_the_clamped_stretch_rounded_to_its_fixed_point() {
-    let table = fresh_stretch_table();
+    let table = fresh_stretch_table().expect("a test host has 18 KiB");
+    assert_eq!(table.capacity(), table.len(), "try_table never regrows");
     let last = STRETCH_STEPS as usize;
     assert_eq!(table.len(), last + 1);
     assert_eq!(table[last / 2], 0, "stretch of one half is zero");
@@ -258,7 +259,8 @@ fn the_stretch_table_holds_the_clamped_stretch_rounded_to_its_fixed_point() {
 
 #[test]
 fn the_squash_table_follows_squash_within_rounding_and_holds_the_clamp_past_its_span() {
-    let table = fresh_squash_table();
+    let table = fresh_squash_table().expect("a test host has 18 KiB");
+    assert_eq!(table.capacity(), table.len(), "try_table never regrows");
     assert_eq!(squash_index(0), table.len() / 2);
     assert_eq!(table[squash_index(0)], to_units(0.5));
     assert_eq!(squash_index(i64::MIN), 0);
