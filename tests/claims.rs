@@ -1189,7 +1189,7 @@ fn extreme_level_smallest_claim_matches_its_generated_reports() {
 
 /// README and site anchor "slow" against `xz -9e` on Silesia: they quote its
 /// rates from the same run and call it "more than nine times faster to
-/// encode and more than nineteen times faster to decode". The rates are
+/// encode and more than three times faster to decode". The rates are
 /// compared like `published_throughput_matches_its_generated_reports`
 /// compares mothergod's; each multiplier holds while the report's ratio
 /// stays at or above it, so a faster encoder fails here before the sentence
@@ -1197,7 +1197,8 @@ fn extreme_level_smallest_claim_matches_its_generated_reports() {
 /// different CI CPU measured 9.6: the ratio moves with the machine, so the
 /// sentence states what the newest report supports. The decode multiplier
 /// was twenty until the 2026-12-05 run, on another CI CPU and a faster
-/// decoder, measured 19.2.
+/// decoder, measured 19.2, and nineteen until the 2026-12-16 run measured
+/// 3.9 after #2134 moved Lz literals off the context-mixing stream.
 #[test]
 fn published_speed_anchor_matches_its_generated_report() {
     let xz = frontier_throughput("silesia.md", "xz -9e");
@@ -1220,7 +1221,7 @@ fn published_speed_anchor_matches_its_generated_report() {
         name,
     );
 
-    for (index, (direction, floor)) in [("encode", 9.0), ("decode", 19.0)].iter().enumerate() {
+    for (index, (direction, floor)) in [("encode", 9.0), ("decode", 3.0)].iter().enumerate() {
         let ratio = xz[index] / ours[index];
         assert!(
             ratio >= *floor,
@@ -1241,8 +1242,11 @@ fn published_peak_memory_matches_its_generated_report() {
     let truth = [peak("| **mothergod** |"), peak("| xz -9e |")].map(|mib| format!("{mib:.1}"));
     let name =
         |index: usize| ["Silesia mothergod peak MiB", "Silesia xz -9e peak MiB"][index].to_owned();
+    // One token, because a formatter reflow can break a multi-word marker
+    // across source lines: "on Silesia was" stopped matching the site when
+    // a reworded sentence above it moved the wrap.
     let locate = |text: &str| {
-        let start = text.find("on Silesia was").expect("the peak sentence");
+        let start = text.find("price:").expect("the peak sentence");
         let end = start
             + text[start..]
                 .find("</p>")
@@ -1426,8 +1430,8 @@ fn site_per_file_decode_range_matches_its_generated_reports() {
 
 /// The three words-not-figures of site/index.html's Silesia speed sentence,
 /// computed from the aggregate row of the generated report the figures beside
-/// them are stamped from (issue #1611): minutes to compress, minutes to read
-/// back, and how many times slower the encode is. Each word names a band, not
+/// them are stamped from (issue #1611): the time to compress, the time to
+/// read back, both in minutes, and how many times slower the encode is. Each word names a band, not
 /// a rounding (issue #1834): "roughly eighteen times" flipped to seventeen or
 /// nineteen on run-to-run spread, and a reader learns nothing from that digit
 /// the table beside it does not say. A band holds at both ends: the one the
@@ -1451,12 +1455,17 @@ fn site_silesia_speed_prose_matches_its_generated_report() {
             15.0,
             30.0,
         ),
-        ("about a minute to read back", minutes(decode), 0.5, 1.5),
         (
-            "more than ten times slower than decoding",
+            "about ten seconds to read back",
+            minutes(decode),
+            5.0 / 60.0,
+            20.0 / 60.0,
+        ),
+        (
+            "about a hundred times slower than decoding",
             decode / encode,
-            10.0,
-            100.0,
+            50.0,
+            200.0,
         ),
     ];
     let site = normalize_whitespace(&read("site/index.html"));
