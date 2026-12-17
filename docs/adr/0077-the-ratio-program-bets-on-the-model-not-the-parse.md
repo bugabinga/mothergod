@@ -1,6 +1,6 @@
 # ADR-0077: The ratio program bets on the model, not the parse
 
-Status: accepted · Date: 2026-10-28 · Commissions issue #1763 · Prompted by the operator's question of 2026-10-28 (Telegram) and journal S2-R37
+Status: accepted · Date: 2026-10-28 · Commissions issue #1763 · Prompted by the operator's question of 2026-10-28 (Telegram) and journal S2-R37 · Clock clause superseded by ADR-0086
 
 ## Context
 

@@ -731,9 +731,9 @@ test("Clock ticks (ADR-0035)", async (t) => {
     // TRIGGER_EVENT=schedule downstream, and agent-guard reads it to decide
     // whether the allowance governor may skip this wake (ADR-0039). Both
     // seats the governor throttles must carry it, or the second gear is
-    // wired to a lever nothing pulls. The herald, the deslopper and the
-    // curator are governed too; their dispatch shape is pinned by the
-    // wakes-alone test below.
+    // wired to a lever nothing pulls. The herald and the curator are
+    // governed too; their dispatch shape is pinned by the wakes-alone
+    // test below.
     for (const workflow of ["agent-bdfl.yml", "agent-heartbeat.yml"]) {
       const setup = harness(() => new Response(null, { status: 204 }));
       const cron = cronFor(workflow);
@@ -750,16 +750,15 @@ test("Clock ticks (ADR-0035)", async (t) => {
     }
   });
 
-  await t.test("the deslopper, the curator and the herald each wake alone, all governed", async () => {
-    // The deslopper left the curator's tick on 2026-09-24 for one six
-    // times a day, and became governed with the move: at that cadence
-    // it is a real share of the allowance, not the rounding error
-    // ADR-0039 left ungoverned. The herald's tick carried the researcher
-    // too, until ADR-0062 retired that seat. A wake that carries
-    // `source: cron` to a workflow with no such input is rejected
-    // outright (ADR-0039), so the dispatch shape is pinned here beside
-    // each workflow's input.
-    for (const workflow of ["agent-deslop.yml", "agent-curator.yml", "agent-herald.yml"]) {
+  await t.test("the curator and the herald each wake alone, governed; the deslopper has no tick", async () => {
+    // The herald's tick carried the researcher too, until ADR-0062
+    // retired that seat. A wake that carries `source: cron` to a
+    // workflow with no such input is rejected outright (ADR-0039), so
+    // the dispatch shape is pinned here beside each workflow's input.
+    // The deslopper left the clock under ADR-0086; its absence is pinned
+    // so that a tick coming back is a decision somebody typed.
+    assert.equal(cronFor("agent-deslop.yml"), undefined);
+    for (const workflow of ["agent-curator.yml", "agent-herald.yml"]) {
       const setup = harness(() => new Response(null, { status: 204 }));
       const cron = cronFor(workflow);
       await tick(setup, cron);

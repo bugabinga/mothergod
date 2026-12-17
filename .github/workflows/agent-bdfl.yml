@@ -408,7 +408,9 @@ jobs:
                Voice; every defect names its id, a clean read names the
                sets it checked (#485). A defect becomes a prompt or
                machinery fix, or a scoped issue, this run; a clean read
-               changes nothing. Status quo survives only by evidence.
+               changes nothing. Until 0.1 ships (ADR-0086) a fix adds
+               no mechanism unless it clears a red or deletes more
+               than it adds; any other defect is an issue or nothing.
                Its trend block names the seat whose week moved; a row
                there is a finding of the same kind.
                Its budget footer is the one number that can stop this
@@ -416,9 +418,6 @@ jobs:
                prints. Say the seven-day number in the status line, so
                the operator learns it from you rather than from a dead
                factory.
-               Same pass, second lens (ADR-0022): what did this project
-               do by hand more than twice since the anchor? Name it, and
-               say what breaks if it becomes a mechanism.
             5. Agent-system queue: issues labeled agent-system are yours
                (CLAUDE.md, realm labels). When the steps above found
                nothing needing direction, run `.github/scripts/agent-queue`

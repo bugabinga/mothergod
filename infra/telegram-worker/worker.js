@@ -1007,35 +1007,23 @@ async function commandResult(env, updateId, parsed) {
 // (incidents 2026-08-23 and 2026-08-27). A dispatch below is
 // attributed to the PAT's owner by API semantics, immune to git blame.
 export const CLOCK = {
-  "11 */8 * * *": [
-    // agent-bdfl, three times a day (ADR-0077): the tick runs the delta
-    // core, and at six a day the director took two thirds of the fleet's
-    // fourteen days; alarms, operator events and Telegram dispatches
-    // wake it off the clock. `source: cron` lets the seat report
-    // TRIGGER_EVENT=schedule downstream, telling a tick from an
-    // operator dispatch.
+  "11 0,12 * * *": [
+    // agent-bdfl, twice a day (ADR-0086): the tick runs the delta core,
+    // and the director has cost twice the builder since the factory
+    // started. Alarms, operator events and Telegram dispatches wake it
+    // off the clock. 00:11 sits inside the governor's keep floor, so one
+    // sweep a day survives the tightest week. `source: cron` lets the
+    // seat report TRIGGER_EVENT=schedule downstream, telling a tick from
+    // an operator dispatch.
     { workflow: "agent-bdfl.yml", inputs: { source: "cron" } },
   ],
-  "22 */3 * * *": [
-    // agent-heartbeat. `source: cron` marks the wake discretionary, so the
-    // allowance governor may skip it (ADR-0039); a human dispatch has no
-    // input and is never skipped.
+  "22 * * * *": [
+    // agent-heartbeat, hourly (ADR-0086): the one seat that writes the
+    // codec, so the clock gives it every hour and the governor decides
+    // what the allowance affords. `source: cron` marks the wake
+    // discretionary (ADR-0039); a human dispatch has no input and is
+    // never skipped.
     { workflow: "agent-heartbeat.yml", inputs: { source: "cron" } },
-  ],
-  "37 */8 * * *": [
-    // agent-deslop, three times a day, off the other seats' minutes.
-    // Raised from twice daily to six on 2026-09-24 (operator, Telegram:
-    // "deslopper does not run often enough"): every one of its 14 runs
-    // that week shipped a deslop PR, so slop was arriving faster than
-    // two wakes cleared it. Cut to three on 2026-11-07: from 2026-10-28
-    // its 30 runs shipped 3 PRs, +53/-50 lines, the no-op runs reporting
-    // src/ already tight, and its supply is the maintainer's one or two
-    // src/ PRs a day. A run is a real share of the allowance, not the
-    // rounding error ADR-0039 left ungoverned, so `source: cron` marks
-    // the wake discretionary and the governor may shed it in a tight
-    // week. The fifth and last cron expression the Workers Free plan
-    // allows.
-    { workflow: "agent-deslop.yml", inputs: { source: "cron" } },
   ],
   "37 */12 * * *": [
     // agent-curator, twice daily (ADR-0044). `source: cron` marks the
@@ -1049,6 +1037,8 @@ export const CLOCK = {
     // The researcher shared this tick until ADR-0062 retired the seat.
     { workflow: "agent-herald.yml", inputs: { source: "cron" } },
   ],
+  // agent-deslop has no tick (ADR-0086): six of its eight December runs
+  // found src/ already tight. It stays dispatchable by hand.
 };
 
 /**
