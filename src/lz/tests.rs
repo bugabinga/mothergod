@@ -575,10 +575,12 @@ fn binary_tree_near_duplicate_blocks_benefit_from_prefix_reuse() {
     // near-duplicate records), not a pathological single-byte run.
     // Bounds bytes compared by `suffix_common_len`, not wall-clock: a
     // stopwatch failed this guard under `cargo llvm-cov` with no
-    // regression (issue #1059). With prefix reuse the walk compares about
-    // 5.0e7 bytes here; with `start` forced to 0 it compares about 2.5e8,
-    // a 5x. The budget sits 2x above the first and 2.5x below the second.
-    const SUFFIX_BYTE_BUDGET: u64 = 100_000_000;
+    // regression (issue #1059). At `MAX_TREE_DEPTH_OPTIMAL` with prefix
+    // reuse the walk compares about 8.3e6 bytes here; with `start` forced
+    // to 0 it compares about 4.1e7, a 5x. The budget sits 2x above the
+    // first and 2.5x below the second, so it moves with the depth
+    // (`research/JOURNAL.md` S2-A194).
+    const SUFFIX_BYTE_BUDGET: u64 = 16_000_000;
     let template: Vec<u8> = (0..200u32)
         .map(|i| u8::try_from(i % 251).expect("i % 251 fits u8"))
         .collect();
