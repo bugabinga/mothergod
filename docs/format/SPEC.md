@@ -378,15 +378,18 @@ streams.
   carries a stream of any length at a `max_len` of that or more
   (ADR-0067). `mothergod::decompress_bounded` lets a caller tighten this
   ceiling to its own memory budget (clamped, never raised, since 256 MiB is
-  the only value this decoder's worst-case `Lz` decode time has been
-  measured against; `research/JOURNAL.md` S1-P7, S2-A71). A `Cm` frame's
+  the only value this decoder's worst-case decode time has been measured
+  against; `research/JOURNAL.md` S1-P7, S2-A71). A `Cm` frame's
   output is capped lower, at 16 MiB (`cm_path::MAX_OUTPUT_LEN`), as
   `TooLarge` from its declared length before any allocation, because its
-  decode pays a full model walk per output byte whatever the stream; the
-  measured cost at that cap is in `cm_path::MAX_OUTPUT_LEN`'s
-  documentation (ADR-0079). The
+  decode pays a full model walk per output byte whatever the stream. The
   cap is the block length `mothergod::compress` cuts at, so it refuses no
-  frame this encoder writes.
+  frame this encoder writes. It orders no method's frame cost against
+  another's: the decode time a caller has is its output bound times the
+  dearest method's per-byte rate, which is `Cm`'s, so a buffered stream of
+  coded frames totaling 256 MiB can cost sixteen times a `Cm` frame at its
+  cap. `hostile_decode` in the bench crate measures both rates and prints
+  the product for a build (ADR-0090).
 - Bit-identical output across platforms for the same input and version:
   IEEE-754 basic float operations (`+ - * /`) are correctly rounded and
   reproducible, but libm transcendentals are not, so nothing on the decode

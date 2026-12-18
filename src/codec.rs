@@ -116,8 +116,9 @@ use crate::{Error, Level, fan_out, rejoin, try_with_capacity};
 /// cost this bound is measured against.
 /// A `Method::Cm` frame codes every byte through [`crate::cm_path`], a
 /// full model walk per output byte whatever its stream, so it has its own
-/// ceiling below this one, [`crate::cm_path::MAX_OUTPUT_LEN`], whose
-/// documentation holds its measured cost.
+/// ceiling below this one, [`crate::cm_path::MAX_OUTPUT_LEN`], and the
+/// dearer per-byte rate: the time a caller's decode can take is this bound
+/// times that rate (ADR-0090).
 /// It bounds one coded frame's output and the total coded output of a stream
 /// [`crate::decompress`] buffers; it is no file-size ceiling, because
 /// [`crate::compress`] cuts its input into 16 MiB frames up to this length

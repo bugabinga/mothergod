@@ -1,6 +1,6 @@
 # ADR-0085: The `Lz` literal walk is class (b) on a stream of its own; version 23
 
-Status: accepted · Date: 2026-12-16 · Applies ADR-0080 and ADR-0063 · Supersedes ADR-0046 · Serves ADR-0084's bar, issues #1922 and #2124 · `FORMAT_VERSION` 22 to 23
+Status: accepted · Date: 2026-12-16 · Amended by ADR-0090 (the inverted ordering needs no repair) · Applies ADR-0080 and ADR-0063 · Supersedes ADR-0046 · Serves ADR-0084's bar, issues #1922 and #2124 · `FORMAT_VERSION` 22 to 23
 
 ## Context
 
