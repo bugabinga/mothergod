@@ -84,7 +84,7 @@ The first run needs no file of yours, because the clone ships one:
 
 ```console
 $ ./target/release/mothergod -v -c LICENSE > /dev/null
-mothergod: LICENSE: 1074 -> 660 bytes (61.4%)
+mothergod: LICENSE: 1074 -> 681 bytes (63.4%)
 ```
 
 `-v` asked for that line; without it, a run that worked prints nothing. `-c`
