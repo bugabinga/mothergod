@@ -1,5 +1,5 @@
 //! LZ token stream: [`parse_greedy`] (greedy with one-step lazy matching),
-//! [`parse_optimal`] (DP-priced, seeded by [`parse_greedy`]) and [`replay`],
+//! [`parse_optimal`] (DP-priced, seeded by [`parse_greedy`]'s choice) and [`replay`],
 //! their token-level inverse.
 //!
 //! A match is an `Option<(usize, Distance)>`, never a `(0, 0)` sentinel: a
@@ -749,7 +749,8 @@ impl<'d> BinaryTreeMatchFinder<'d> {
 
 /// Greedy parse with one-step lazy matching and the 3-slot repeat-offset
 /// cache (`JOURNAL` S1-A3). [`parse_optimal`] seeds its first price table
-/// with this.
+/// with this choice over its own match record instead of this hash chain
+/// (`research/JOURNAL.md` S2-A191).
 ///
 /// # Panics
 ///
@@ -1436,10 +1437,10 @@ fn reconstruct(parent: &[Option<Token>]) -> Vec<Token> {
 }
 
 /// `DP_ROUNDS`-round DP-priced optimal parse (`JOURNAL` S1-A3): a first
-/// pass with [`parse_greedy`] seeds a price table, then each `dp_round`
-/// round finds the min-price path under the current table and reseeds a
-/// sharper one from its own output. Below `OPTIMAL_MIN_LEN` it falls back
-/// to [`parse_greedy`] directly.
+/// pass with [`parse_greedy`]'s choice seeds a price table, then each
+/// `dp_round` round finds the min-price path under the current table and
+/// reseeds a sharper one from its own output. Below `OPTIMAL_MIN_LEN` it
+/// falls back to [`parse_greedy`] directly.
 ///
 /// See `dp_round`'s docs for the rep-cache rule that keeps the chosen
 /// tokens replayable.
@@ -1447,8 +1448,7 @@ fn reconstruct(parent: &[Option<Token>]) -> Vec<Token> {
 /// # Panics
 ///
 /// Panics if `data` is longer than `u32::MAX` bytes, the same bound
-/// [`parse_greedy`] enforces (this function always calls it first, as its
-/// price-seeding first pass).
+/// [`parse_greedy`] enforces: both match finders store positions as `u32`.
 #[must_use]
 pub fn parse_optimal(data: &[u8]) -> Vec<Token> {
     parse_rounds(data, Reach::Standard, DP_ROUNDS)
@@ -1456,10 +1456,11 @@ pub fn parse_optimal(data: &[u8]) -> Vec<Token> {
 
 /// [`parse_optimal`] with the `dp_round` rounds' match reach bound by `reach`
 /// and their number a parameter: the encoder's speed dial (`crate::Level`).
-/// Zero rounds is the [`parse_greedy`] seed itself, so `reach` has no effect
-/// there. The seed pass stays bound by [`WINDOW`] at every `reach`: it only
-/// informs the first round's price table, so a seed that sees less than
-/// `reach` costs a worse initial guess, not correctness.
+/// Zero rounds is [`parse_greedy`] itself, so `reach` has no effect there.
+/// With one round or more the seed reads the rounds' own match record, so
+/// it sees `reach`'s window and the rounds' length cap; it only informs
+/// the first round's price table, so a seed that differs from
+/// [`parse_greedy`] costs a different initial guess, not correctness.
 ///
 /// # Panics
 ///

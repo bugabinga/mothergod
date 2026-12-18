@@ -717,8 +717,8 @@ pub(crate) fn candidate_beats_incumbent(candidate_len: usize, incumbent_len: usi
 /// `dp` and `cache` are rings of 64 Ki entries, 1.25 MiB whatever the
 /// block, because no move reaches more than `MAX_MATCH_LEN` past the
 /// position being expanded; they were 8 and 12 bytes per position until
-/// S2-A123. The token lists between rounds, the greedy seed's `prev` array
-/// and the models sit on top and are not per-position constants, which is why
+/// S2-A123. The token lists between rounds and the models sit on top and
+/// are not per-position constants, which is why
 /// real data peaks above zeros (S2-A124).
 const BLOCK_LEN: usize = 16 * 1024 * 1024;
 

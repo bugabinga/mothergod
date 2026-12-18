@@ -1,15 +1,15 @@
 {
   "base64_wrapped": {
     "bpb": 0.39536,
-    "digest": "17c749366aaad4ac"
+    "digest": "ccbf59e1ccc7f302"
   },
   "entropy_ladder_h1": {
     "bpb": 1.25312,
-    "digest": "05eeed1602e2bfec"
+    "digest": "2bb9d94ea199f0c9"
   },
   "entropy_ladder_h2": {
     "bpb": 2.36528,
-    "digest": "1fc162f2209fbe53"
+    "digest": "5e2ae10e498ff8e2"
   },
   "entropy_ladder_h4": {
     "bpb": 4.348,
@@ -25,7 +25,7 @@
   },
   "far_reach_repeat": {
     "bpb": 0.885554,
-    "digest": "84c091dffe21ba02"
+    "digest": "9fe7ce4b45fe4ab7"
   },
   "interleaved_audio16": {
     "bpb": 5.64768,
@@ -33,22 +33,22 @@
   },
   "json_records": {
     "bpb": 0.51936,
-    "digest": "16519b91a1cffe01"
+    "digest": "fcf685f92b34d41c"
   },
   "markov_h8_2_trap": {
     "bpb": 2.36544,
-    "digest": "91c8d1326e838591"
+    "digest": "4013f9d3aa0c1f23"
   },
   "sqlite_like_records": {
     "bpb": 3.23568,
-    "digest": "d4c573aadee2d8e2"
+    "digest": "d2071fe937f589a8"
   },
   "wide_reach_repeat": {
     "bpb": 1.180432,
-    "digest": "0c364d3bee7cfece"
+    "digest": "be8d74eeb735fe29"
   },
   "x86_dense_code": {
     "bpb": 2.64976,
-    "digest": "76ae7ce71bba411a"
+    "digest": "10d610866e81e131"
   }
 }

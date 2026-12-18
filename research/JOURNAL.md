@@ -12461,3 +12461,68 @@ record.
   `dp_round`; a surcharge that scales with the literal's price rather
   than a constant; any CPU but this one. `research/progress.jsonl` it409
   to it413.
+- S2-A191 | ACCEPTED | Charter #2147 step 2, seventh try, from a stage
+  reading after S2-A187: the greedy seed takes its matches from
+  `find_matches`' record, so the parse runs one match search where it
+  ran two. Hypothesis: with the tree walk paid once (S2-A187), the seed's
+  hash-chain walk (`MatchFinder::find_best`, up to 128 candidates a
+  token plus the lazy probe) is the next largest cost of `-3`'s encode;
+  the seed only prices the first round, so reading the rounds' own
+  candidates cuts its cost and moves output by the changed first guess
+  alone. | Stage reading, main at `b697497` (version 26), release with
+  line tables, AMD EPYC 7763 4 cores, `perf record -e cpu-clock -F 499
+  -g`, `perf report --no-children --sort sym`, self time, `mothergod -3
+  -c`: `xml` `parse_rounds` 38.8%, `relax_match_candidate` 19.2%,
+  `suffix_common_len` 15.9%, `insert_and_find` 14.3%, `find_best`
+  4.1%; `ooffice` 23.0%, 20.7%, 20.6% (`parse_rounds`), `find_best`
+  11.2%, `relax_match_candidate` 10.5%, `BitMix::walk` 4.4%; `dickens`
+  `suffix_common_len` 29.9%, `insert_and_find` 26.0%, `find_best`
+  14.1%, `parse_rounds` 13.0%, `relax_match_candidate` 10.5%.
+  `suffix_common_len` is out of line and serves both finders, so the
+  seed's share is `find_best` plus an unattributed part of it. |
+  Mechanism: `greedy` holds `parse_greedy`'s decision loop once, over a
+  `GreedySource`: the hash chain for `parse_greedy`, whose token stream
+  stays pinned unchanged in `tests/parse_digest.rs`, and the match
+  record for `parse_rounds`, whose insert is a no-op. `parse_rounds`
+  calls `find_matches` before the seed rather than after it. The seed
+  now sees the reach's window and `NICE_LEN_OPTIMAL`'s cap where it saw
+  `WINDOW` and `MAX_MATCH_LEN`. Zero rounds (`-1`) still runs
+  `parse_greedy`. | Measured, main `b697497` against this build, release,
+  rustc 1.100.1, AMD EPYC 7763 4 cores. **Train**, `baseline_gate
+  measure` then `delta`: mean **+0.000015** b/B at `CASE_LEN` 50,000,
+  from `entropy_ladder_h1` and `markov_h8_2_trap` +0.000480 to
+  `base64_wrapped` -0.000640; **+0.000323** at `--len 4194304`, from
+  `x86_dense_code` +0.007419 and `json_records` +0.005163 to
+  `markov_h8_2_trap` -0.002613; `--level 2` **-0.001309**. **Sealed**,
+  read once: **-0.000080** at 50,000 (`access_log` -0.000160,
+  `gradient_image` 0), +0.000026 at 4 MiB (`access_log` +0.000053).
+  The gate's two reach cases, read by `baseline_gate write` on each
+  build: `far_reach_repeat` 0.888695 to 0.890909 (+0.002214),
+  `wide_reach_repeat` 1.184425 to 1.184553 (+0.000128); nine digests
+  move in `bench/baseline.json` and every value holds at its committed
+  best. **Silesia**, all twelve files at the `bench/corpus.toml` pins (SHA-256
+  checked), `mothergod -3 -c`, alternating per file, every try output
+  decoded back to its input by both builds: 52,595,180 bytes to
+  **52,572,869**, **1.985299** to **1.984457** b/B (-0.000842), from
+  `mr` -10,678 and `x-ray` -5,483 to `mozilla` +1,628 and `reymont`
+  +765. Pass 1, champion first: wall summed 238.38 s to **180.78 s**
+  (-24.2%), user 384.07 to 285.36 s (-25.7%). Pass 2, try first: wall
+  242.18 to **185.85 s** (-23.3%), user 390.04 to 291.94 s (-25.2%).
+  Per file wall, pass 1 then pass 2, from `nci` -10.8%, -7.1% and `samba`
+  -14.9%, -12.9% to `dickens` -38.1%, -38.8%; faster on 24 of 24 pairs.
+  Peak RSS under glibc's default policy up to 33 MB higher (`osdb`
+  480,292 to 509,752 KB, `mozilla` 848,856 to 881,888 KB); with
+  `MALLOC_MMAP_THRESHOLD_=131072` `osdb` 455,512 to 455,748 KB and
+  `mozilla` 817,092 to 816,696 KB, so live bytes do not grow (S2-A186's
+  reading of the same shift). **`-2`**, one run each, `xml`, `dickens`,
+  `osdb`, `samba`: wall summed 26.87 to **17.86 s**, bytes 10,717,247 to
+  **10,584,174** (-1.24%, `dickens` 3,032,704 to 2,944,778), each output
+  decoded by main's build. | Verdict: **accepted** as a trade on the
+  charter's rule, as S2-A182 and S2-A184 were: train rises by 0.000015
+  and 0.000323 at the two lengths and sealed falls at 50,000, while
+  Silesia falls by 0.000842 b/B, so rung 1's room grows. Encoder only:
+  `decode`, `FORMAT_VERSION` and the golden frames are untouched; the
+  optimal parse digest is regenerated. | **Not measured:** Canterbury;
+  `-4`, whose `Lz` trial runs the same seed; any CPU but this one;
+  `.github/scripts/memory-check`'s two inputs; a stage profile after
+  the change. `research/progress.jsonl` it414.

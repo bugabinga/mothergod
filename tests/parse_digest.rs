@@ -38,7 +38,7 @@ use fixture_dirs::golden_dir;
 use mothergod::lz::{RepSlot, Token, parse_greedy, parse_optimal};
 
 /// Digest of the per-input digests of `parse_optimal`.
-const OPTIMAL_DIGEST: u64 = 0x0b29_4316_55ae_b21c;
+const OPTIMAL_DIGEST: u64 = 0x8ed9_f162_20a3_a239;
 /// Digest of the per-input digests of `parse_greedy`.
 const GREEDY_DIGEST: u64 = 0x1183_b190_f677_ca23;
 
