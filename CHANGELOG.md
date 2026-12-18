@@ -377,6 +377,12 @@ release.
   because its three parse rounds share one match search instead of each
   repeating it. The output is byte for byte what it was. `-2` encodes up to
   4.4% slower (`samba`; 1.4% over the four Silesia files timed) (#2181).
+- perf: `-3` compresses about 24% faster by wall time and 0.04% smaller (all
+  twelve Silesia files, 238 s to 181 s and 242 s to 186 s in two runs on a
+  4-core runner; 52,595,180 bytes to 52,572,869), because the parse's first
+  price guess reads the match search its rounds already run instead of a
+  second search of its own. `-2` gains on both counts too (four Silesia
+  files, 27 s to 18 s, 1.2% smaller); `-1` and decode are unchanged (#2192).
 
 ### Fixed
 
