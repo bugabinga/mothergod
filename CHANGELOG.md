@@ -382,7 +382,7 @@ release.
   4-core runner; 52,595,180 bytes to 52,572,869), because the parse's first
   price guess reads the match search its rounds already run instead of a
   second search of its own. `-2` gains on both counts too (four Silesia
-  files, 27 s to 18 s, 1.2% smaller); `-1` and decode are unchanged (#PR).
+  files, 27 s to 18 s, 1.2% smaller); `-1` and decode are unchanged (#2192).
 
 ### Fixed
 
