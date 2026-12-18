@@ -257,8 +257,8 @@
           Aggregate bits per byte on the two named corpora, lower is better.
           Canterbury is 11 files and 2.8 MB, Silesia is 12 files and 212 MB;
           both are pinned by URL and SHA-256, fetched at measurement time and
-          never committed. Measured 2026-12-18 against <code>gzip 1.12</code>,
-          <code>Zstandard 1.6.0</code> and <code>XZ Utils 5.4.5</code>, at the
+          never committed. Measured 2026-12-18 against <code>gzip 1.14</code>,
+          <code>Zstandard 1.6.0</code> and <code>XZ Utils 5.8.3</code>, at the
           flags in the header row.
         </p>
         <div
@@ -286,11 +286,11 @@
                 <td class="ours">1.353</td>
                 <td>2.079</td>
                 <td>1.470</td>
-                <td>1.403</td>
+                <td>1.404</td>
               </tr>
               <tr>
                 <th scope="row">Silesia</th>
-                <td class="ours">1.984</td>
+                <td class="ours">1.985</td>
                 <td>2.553</td>
                 <td>1.997</td>
                 <td>1.829</td>
@@ -333,7 +333,7 @@
           Slow, and that is the honest headline, even with two cores helping:
           mothergod encodes on up to two cores and decodes on one. The reports
           time it one file at a time, with nothing else running, on one CI
-          machine (AMD EPYC 9V74 80-Core Processor, 4 logical cores), so each
+          machine (AMD EPYC 7763 64-Core Processor, 4 logical cores), so each
           rate is comparable between files. A one-core machine encodes slower
           than these rates.
         </p>
@@ -352,13 +352,13 @@
           <tbody>
             <tr>
               <th scope="row">Canterbury</th>
-              <td>0.606</td>
-              <td>27.446</td>
+              <td>0.861</td>
+              <td>30.786</td>
             </tr>
             <tr>
               <th scope="row">Silesia</th>
-              <td>1.129</td>
-              <td>26.359</td>
+              <td>1.301</td>
+              <td>29.539</td>
             </tr>
           </tbody>
         </table>
@@ -366,10 +366,10 @@
           Silesia's 212 MB took under five minutes to compress and about ten
           seconds to read back. Encoding carries the optimal parse, so it runs
           about twenty times slower than decoding. In the same run,
-          <code>xz -9e</code> encoded Silesia at 1.519 MB/s and decoded it at
-          63.369 MB/s, more than a quarter faster to encode and more than twice
+          <code>xz -9e</code> encoded Silesia at 1.898 MB/s and decoded it at
+          103.326 MB/s, more than a quarter faster to encode and more than twice
           as fast to decode. Memory is the second price: peak memory on Silesia
-          was 892.1 MiB, against 506.1 MiB for
+          was 892.3 MiB, against 568.0 MiB for
           <code>xz -9e</code>. The reports set every level of gzip, zstd and xz
           beside mothergod.
         </p>
@@ -387,7 +387,7 @@
           from one machine, not a cross-machine claim. One more worth adding: an
           aggregate is total bytes over total time, so it is not a typical file.
           Per-file decode rates in those reports run from
-          <span class="rate">1.3 to 84.6 MB/s</span>. If speed is what keeps you
+          <span class="rate">1.4 to 92.5 MB/s</span>. If speed is what keeps you
           from using mothergod,
           <a href="https://github.com/bugabinga/mothergod/issues/new/choose"
           >open an issue</a> and say so.
@@ -451,17 +451,17 @@ cmp FILE FILE.out</pre>
           <code>zstd</code>: pipe <code>tar -cf - DIR</code> into it.
           <code>--help</code> lists the rest on one screen: flags you know from
           <code>gzip</code>, four encoder levels, and no tuning knobs. On
-          Silesia, <code>-2</code> writes 2.195 bits/byte at 3.454 MB/s and
-          <code>-1</code> writes 2.372 bits/byte at 5.392 MB/s, against the
-          default <code>-3</code>'s 1.984 bits/byte at 1.129 MB/s.
+          Silesia, <code>-2</code> writes 2.196 bits/byte at 3.920 MB/s and
+          <code>-1</code> writes 2.372 bits/byte at 5.631 MB/s, against the
+          default <code>-3</code>'s 1.985 bits/byte at 1.301 MB/s.
           <code>zstd -6</code> still writes smaller files than <code>-1</code>,
           and faster: the levels shorten the wait, they do not make mothergod
           fast. <code>-4</code> goes the other way: it also codes every byte
           through one context-mixing model and keeps that file where it is
-          smaller. On Silesia, <code>-4</code> writes 1.521 bits/byte at 0.032
-          MB/s and reads it back at 0.087 MB/s, timed on another machine than
+          smaller. On Silesia, <code>-4</code> writes 1.521 bits/byte at 0.033
+          MB/s and reads it back at 0.089 MB/s, timed on another machine than
           the rates above; on that machine,
-          <code>xz -9e</code> writes at 1.743 MB/s and reads at 82.114 MB/s.
+          <code>xz -9e</code> writes at 1.858 MB/s and reads at 116.880 MB/s.
           Every level writes frames the one decoder reads.
           <code>--version</code> also prints the format version the build reads;
           put it in a bug report.
