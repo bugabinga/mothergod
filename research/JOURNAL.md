@@ -12418,7 +12418,8 @@ record.
   next finals pass reads; `decode_profile` on either build; Canterbury;
   `-4` (`Method::Cm` unchanged); any CPU but this one; `hostile_decode`,
   whose dearest `Lz` frame is all literals and falls with the walk.
-  `research/progress.jsonl` it406 to it408.
+  `research/progress.jsonl` it406 to it408. Top depths unmixed, rejected on
+  Silesia: S2-R51.
 - S2-R48 | REJECTED | Charter #2183 step 2, second candidate, fewer
   literals reaching the walk: a parse price that knows a literal byte
   decodes slower than a copied one. Hypothesis: a constant surcharge in
@@ -12811,3 +12812,77 @@ record.
   Silesia and Canterbury; limits other than 30; `-2` and `-4`, whose
   `Method::Lz` frames share `Decisions`; decode time, unchanged by
   construction. `research/progress.jsonl` it425.
+- S2-R51 | REJECTED | Charter #2183 step 2, first candidate continued
+  past S2-A190: fewer mixed decisions a byte, by coding the walk's top
+  depths unmixed. Hypothesis: a slot read straight into the coder costs a
+  node less than the mix's chain, so unmixed top nodes walk a literal byte
+  past `bit_mix_rate`'s 8% margin faster at a train cost inside
+  **+0.0226** b/B of main: half of rung 1's remaining Silesia room
+  (zstd -19's 1.996628 less S2-A194's 1.985373), 0.0565 bits a literal
+  byte over S2-A189's version-25 count of 21,096,786, at the rate
+  driver's 220,458 train literal bytes in 550,000 (0.02266, applied
+  rounded down). Both readings and the bound were stated before the first
+  try. | Stage readings first, main's walk with one part deleted, rate
+  only, no bits: mixer training gone 0.0736 to 0.0676 (-8.2%), slot
+  updates gone 0.0651 (-11.5%), the two-back expert's read and update
+  gone 0.0610 (-17.1%), every node one order-1 slot unmixed 0.0333
+  (-55%). No single part of the mix holds the time; the mix's chain as a
+  whole does, so the tries cut whole nodes out of it. | Mechanism of the
+  failure: the top nodes split a byte into its classes, and the previous
+  byte's low bits name the class in text and code. A direct key
+  short of the whole previous byte drops them, which the train cases
+  barely carry and Silesia does: the keeper's Silesia rise is 1.08 times
+  its train real-bitstream rise, against S2-A190's 0.55. Train's ideal
+  bound held while Silesia's own half-room did not. The keeper spends 76%
+  of the remaining room for 8.5% of Silesia's decode CPU; by `pair`,
+  14.2% for 0.008587 of Silesia against S2-A190's 25.1% for 0.008237,
+  about half the decode a unit of room bought. It leaves 0.002668 b/B for
+  the cuts the bar still needs. | Measured, main at `333ca9c`, version 26, rustc
+  1.100.1, release, AMD EPYC 7763 4 cores, ideal-cost train bits by
+  `literal_replay` with `bit_mix::candidate` over the 11 cases, main
+  2.409751; rate by `bit_mix_rate measure` on the champion's build and
+  `verdict` on the try's, main 0.0736. Tries, train delta against the
+  champion each was applied to: it426 a squash table at a 1/32 stretch
+  step, 576 entries for 4,608, **+0.000071**, ratio 0.0731,
+  `Some(false)`, reverted: the tables' footprint is not what a node waits
+  on; it427 the four high-nibble nodes from the order-1 slot unmixed,
+  **+0.082865** (`interleaved_audio16` +0.490733, `entropy_ladder_h8`
+  +0.216067), ratio 0.0593, reverted past the bound; it428 the same
+  nodes from one slot keyed by both previous bytes' high nibbles,
+  **+0.036629** (`sqlite_like_records` +0.118017, `entropy_ladder_h8`
+  +0.212528, `interleaved_audio16` +0.033910), ratio 0.0603, reverted;
+  it429 that slot on the three top depths, **+0.019463**, ratio 0.0653,
+  `Some(true)`, kept; it430 the key at the previous byte's high 3 bits
+  and the two-back byte's high 4, 128 keys, **-0.004729**
+  (`entropy_ladder_h8` -0.051041), kept, +0.014734 against main; it431 64
+  keys, +0.001979, reverted; it432 it430's key on four depths, +0.014094,
+  +0.028828 against main, reverted past the bound, rate unread. **The
+  keeper**, it429 and it430 with the direct slots in a 3.5 KiB table of
+  their own and five weight-set depths, wired as version 27 to read it:
+  ideal train unchanged at +0.014734; rate 0.0601 against main's 0.0736
+  (-18.3%) where the scratch build, its direct slots at the order-1
+  table's 255-slot stride, read 0.0653; `baseline_gate measure` on
+  main's build then `delta`, `-3`: train **+0.007927**, from
+  `interleaved_audio16` +0.051360 and `sqlite_like_records` +0.049440 to
+  `entropy_ladder_h6` -0.027680; sealed, read once, **+0.018720**,
+  `access_log` 0, `gradient_image` +0.037440; `baseline_gate speed`
+  5.56, 5.54, 5.54 to 4.74, 4.75, 4.75; `baseline_gate pair <main's
+  binary>`: `bench speed pair: head/base decode time 0.8580, median of 7
+  pairs, range 0.8452 to 0.9228, margin 9.2% (this run's spread): head
+  decode time -14.2% on AMD EPYC 7763 64-Core Processor`. **Silesia**,
+  all 12 files at the `bench/corpus.toml` pins (SHA-256 checked), `-3
+  -c` per file, every frame decoded by its own build and compared:
+  52,597,154 bytes (**1.985373**, S2-A194's to the byte) to 52,824,646
+  (**1.993960**, +0.008587), from `mozilla` +89,471 and `webster`
+  +46,594 to `x-ray` -4,422; decode CPU, user plus system, one run, 7.29
+  to 6.67 s. | Verdict: **rejected** on charter step 3's Silesia reading,
+  every try reverted, the wiring and the scratch driver deleted. Rung 1
+  holds at 1.993960, so the trade is the reason, not the floor. Condition for a
+  re-run: a direct key that keeps the previous byte whole at the top
+  depths with less than 256 keys' learning, or a corpus policy whose train
+  carries text. Also learned: a direct slot's address shape moved its
+  rate from 0.0653 to 0.0601, so the next walk cut prices its table's
+  layout, not only its work. | **Not measured:** Canterbury; `-2` and `-4`;
+  decode time on Silesia past one run; any CPU but this one; the share on
+  the published runner; the per-file split of decode time.
+  `research/progress.jsonl` it426 to it432.
