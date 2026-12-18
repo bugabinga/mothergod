@@ -1192,9 +1192,11 @@ fn extreme_level_smallest_claim_matches_its_generated_reports() {
 
 /// The homepage hero's bar chart and its two "N% smaller than `xz -9e`"
 /// figures restate the reports, and nothing derived them until the page
-/// became a product page (issue #2212). The bars are the best level of each
-/// tool on that corpus, in the chart's order: `-4`, `xz -9e`, `zstd -22`,
-/// `gzip -9`. `-4`'s row is read from its own frontier section, which is
+/// became a product page (issue #2212). The bars are one preset per tool, in
+/// the chart's order: `-4`, `xz -9e`, `zstd -22`, `gzip -9`; the caption says
+/// so, because `xz -9e` is not xz's smallest level on Canterbury. Each bar's
+/// `width` is its figure over 2.6 bits per byte, times the 360 unit track.
+/// `-4`'s row is read from its own frontier section, which is
 /// timed on another runner but sizes identically. The percentage is how
 /// much smaller `-4` writes than `xz -9e`, rounded to a whole percent.
 #[test]
@@ -1240,6 +1242,35 @@ fn hero_chart_and_headline_figures_match_their_generated_reports() {
             |index| {
                 format!(
                     "{corpus} chart bar {}",
+                    ["mothergod -4", "xz -9e", "zstd -22", "gzip -9"][index]
+                )
+            },
+        );
+        // A drifted width would contradict the printed figure silently.
+        check_figures(
+            "site/index.html",
+            &source,
+            |text| {
+                let start = text.find(&group).expect("the chart group is there");
+                let end = text[start..]
+                    .find("</g>")
+                    .map_or(text.len(), |at| start + at);
+                let mut spans = Vec::new();
+                let mut from = start;
+                while let Some(at) = text[from..end].find("class=\"bar") {
+                    let tag = from + at;
+                    let key = "width=\"";
+                    let open = tag + text[tag..].find(key).expect("a bar has a width") + key.len();
+                    let close = open + text[open..].find('"').expect("the width closes");
+                    spans.push(open..close);
+                    from = close;
+                }
+                spans
+            },
+            &[four, xz, zstd, gzip].map(|bits| format!("{:.1}", bits / 2.6 * 360.0)),
+            |index| {
+                format!(
+                    "{corpus} chart bar {} width",
                     ["mothergod -4", "xz -9e", "zstd -22", "gzip -9"][index]
                 )
             },

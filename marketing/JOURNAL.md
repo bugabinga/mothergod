@@ -91,9 +91,11 @@ format retirement.
 
 - **First screen is claim, chart, command.** "Smaller files than gzip, zstd
   or xz", with the two corpora and the percent against `xz -9e`, an inline
-  SVG chart of bits per byte on Silesia and Canterbury at each tool's best
-  level, and the build block with a Copy button. The price is named in the
-  hero ("`-4` is slow") and has the section after it, not a footnote.
+  SVG chart of bits per byte on Silesia and Canterbury, one preset per tool
+  (`-4`, `xz -9e`, `zstd -22`, `gzip -9`; not each tool's best level, which on
+  Canterbury is `xz -6` to `-9`), and the build block with a Copy button.
+  The price is named in the hero ("`-4` is slow") and has the section after
+  it, not a footnote.
 - **The headline is `-4`'s, because that is the true win.** The default
   level `-3` trails `xz -9e` on Silesia, and the default is what a reader
   gets by typing the command. The page says so under "The default level",
