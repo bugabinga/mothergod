@@ -396,6 +396,11 @@ release.
   Canterbury shrinks 31 bytes. `-2` output changes too: Silesia grows
   0.04% (58,153,165 bytes to 58,177,263) and compresses about 10% faster
   in one run (51 s to 46 s). Decode is unchanged (#2200).
+- perf: `-4` compresses 6% to 12% faster by wall time (Silesia `xml`, `sao`
+  and `mr`, 130 s to 122 s, 297 s to 260 s and 379 s to 355 s on a 4-core
+  runner), because the match search it runs beside its context-mixing pass
+  got faster. Output size is unchanged on those three files and on the
+  train cases at 4 MiB (#2209).
 
 ### Fixed
 
