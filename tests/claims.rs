@@ -33,7 +33,7 @@
 //! `MOTHERGOD_BLESS_CLAIMS=1` it rewrites the span to the report's value
 //! instead of failing (issue #1486), so a benchmark publish moves the digits
 //! in one command and this file stays the one parser of those sentences. The
-//! words around a figure (a verdict, a win count, "more than seven times") are
+//! words around a figure (a verdict, a win count, "more than twice as fast") are
 //! derived claims and fail as before: a floor that breaks is a sentence to
 //! rewrite, not a number to stamp.
 
@@ -1188,7 +1188,7 @@ fn extreme_level_smallest_claim_matches_its_generated_reports() {
 }
 
 /// README and site anchor "slow" against `xz -9e` on Silesia: they quote its
-/// rates from the same run and call it "more than seven times faster to
+/// rates from the same run and call it "more than a quarter faster to
 /// encode and more than twice as fast to decode". The rates are
 /// compared like `published_throughput_matches_its_generated_reports`
 /// compares mothergod's; each multiplier holds while the report's ratio
@@ -1196,7 +1196,8 @@ fn extreme_level_smallest_claim_matches_its_generated_reports() {
 /// turns false. The encode multiplier was ten until the 2026-10-21 run on a
 /// different CI CPU measured 9.6: the ratio moves with the machine, so the
 /// sentence states what the newest report supports; nine until the
-/// 2026-12-17 run measured 7.8. The decode multiplier
+/// 2026-12-17 run measured 7.8; seven until the 2026-12-18 run measured
+/// 1.3 after the -3 encoder work from #2170 to #2192. The decode multiplier
 /// was twenty until the 2026-12-05 run, on another CI CPU and a faster
 /// decoder, measured 19.2, and nineteen until the 2026-12-16 run measured
 /// 3.9 after #2134 moved Lz literals off the context-mixing stream, and
@@ -1223,7 +1224,7 @@ fn published_speed_anchor_matches_its_generated_report() {
         name,
     );
 
-    for (index, (direction, floor)) in [("encode", 7.0), ("decode", 2.0)].iter().enumerate() {
+    for (index, (direction, floor)) in [("encode", 1.25), ("decode", 2.0)].iter().enumerate() {
         let ratio = xz[index] / ours[index];
         assert!(
             ratio >= *floor,
@@ -1451,12 +1452,7 @@ fn site_silesia_speed_prose_matches_its_generated_report() {
 
     // (phrase, measured value, band low end inclusive, high end exclusive)
     let bands = [
-        (
-            "under half an hour to compress",
-            minutes(encode),
-            15.0,
-            30.0,
-        ),
+        ("under five minutes to compress", minutes(encode), 2.5, 5.0),
         (
             "about ten seconds to read back",
             minutes(decode),
@@ -1464,10 +1460,10 @@ fn site_silesia_speed_prose_matches_its_generated_report() {
             20.0 / 60.0,
         ),
         (
-            "about a hundred times slower than decoding",
+            "about twenty times slower than decoding",
             decode / encode,
-            50.0,
-            200.0,
+            10.0,
+            40.0,
         ),
     ];
     let site = normalize_whitespace(&read("site/index.html"));
