@@ -10455,7 +10455,8 @@ record.
   multi-worker decode; Canterbury; whether (3)'s cuts compose to the
   sum of their shares. `research/progress.jsonl` it304. The range
   division on the bit paths: S2-A175. The table at version 23: S2-A178.
-  The one-bit refill loop, batched and slower: S2-R47.
+  The one-bit refill loop, batched and slower: S2-R47. The table at
+  version 25: S2-A189.
 - S2-A154 | ACCEPTED | Charter #1922's measurement, the capability its
   pricing lacked (issue #1930): S2-R43's stage table from one command,
   `cargo run -p mothergod-bench --release --bin decode_profile --
@@ -12304,3 +12305,58 @@ record.
   reaches 4 MiB, so byte-identical by construction), any CPU but this
   one, spread beyond one run, which candidate the sealed and train
   mispicks kept. `research/progress.jsonl` it404.
+- S2-A189 | ACCEPTED | Charter #2183 step 1, S2-A178's stage table re-read
+  at version 25, after #2125's two slices took the token path off the
+  dividing coder (S2-A179, S2-A181). Hypothesis, the charter's premise:
+  the literal class is now the larger part of `-3`'s Silesia decode and
+  alone still takes more than the bar's whole budget, so a token path at
+  zero cost still misses the bar. | Mechanism: a measurement, no code.
+  `decode_profile` over all 12 Silesia files in two runs of 4 and 8
+  files, the stage seconds `task-clock` CPU time added row by row; then
+  the same CLI build, unprofiled, `-3 -c` per file, every output decoded
+  and compared to its input, the 12 decodes timed as one loop under
+  `taskset -c 3`, user plus system, three runs; xz as S2-A178 timed it. |
+  Measured, main at `e03edf4`, version 25, rustc 1.100.1, AMD EPYC 9V74
+  4 cores, CPU 3, perf 7.0.14, the 12 files at the `bench/corpus.toml`
+  pins (SHA-256 checked), 211,938,580 bytes, every decode equal, 7,824
+  samples, **7.84 CPU s** (the rows sum to 7.83 by rounding):
+
+  | stage | share | s |
+  |---|---|---|
+  | literal: `BitMix::walk` | 59.1% | 4.63 |
+  | literal: `BinaryDecoder::decode` | 4.3% | 0.34 |
+  | token: `Decisions::decode`, `decode_tokens` | 18.9% | 1.48 |
+  | token: `BitReader::read`, `decode_offset` | 0.6% | 0.05 |
+  | copy: `StreamingSink::copy`, `copy_back`, `after_copy` | 5.6% | 0.44 |
+  | libc | 5.4% | 0.42 |
+  | kernel | 3.2% | 0.25 |
+  | rest | 2.8% | 0.22 |
+
+  The six-expert stages and libm read 0.00 s. Per class: 21,096,786
+  literal bytes at **235.6 ns** each (4.97 s); 13,382,120 tokens and
+  190,841,794 copied bytes in 1.97 s, 147.2 ns a token with every
+  literal's flag in it, 10.3 ns a copied byte. Unprofiled: 7.69, 7.65,
+  7.67 CPU s (27.6 MB/s), so `perf` adds about 2%. xz 5.8.3 `-9e -T1`,
+  the same 48,456,004 bytes as S2-A178: 1.61, 1.62, 1.61 CPU s (131.6
+  MB/s), so the bar on this CPU is **3.22 s** and `-3` reads a share of
+  **0.210**. | Verdict: **accepted**, the premise holds. Literals are
+  9.95% of the output and **63.4%** of the time, against S2-A178's 42.1%;
+  the token stages fell from 42.5% to 19.5% of it. Against this CPU's
+  bar the literal class alone takes **1.54x** the budget, and with it at
+  zero the rest, 2.87 s, leaves 0.35 s, 16.6 ns a literal byte. The
+  published finals pass reads 0.364 on Silesia (`docs/benchmarks/silesia.md`),
+  and it is the verdict line (ROADMAP M9); reaching 0.5 from there takes
+  27.2% off the decode time, 2.13 s of this table. A token path at zero
+  frees 1.53 s and the binary coder at zero 0.34 s, so neither reaches
+  the bar, and S2-A181's slot-rate lead ranks after a literal slice. With
+  tokens unchanged, literals may cost **134.6 ns** a byte at the
+  report's bar, 43% off the class, and the walk is 93% of that class. The
+  table does not rank the charter's three literal candidates against each
+  other. The two bars differ by xz's rate, 78.859 MB/s in the report
+  (xz 5.4.5, EPYC 9V45, wall time from stdin) against 131.6 here, while
+  `-3` reads 28.682 MB/s there and 27.6 here: the share moves with the
+  runner's xz, and how much of the 1.67x comes from xz's version, the
+  CPU, or the timing method is not isolated. | **Not measured:** the
+  per-file split; Canterbury; any CPU but this one; xz 5.4.5 on this CPU,
+  the one run that would split xz's version from the CPU.
+  `research/progress.jsonl` it405.
