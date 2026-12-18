@@ -2,7 +2,7 @@ use super::*;
 use crate::coder::binary::{BinaryDecoder, BinaryEncoder};
 
 /// Literal runs split by copies, the shape a parse hands the literal
-/// coder: text, a 16-bit ramp the alignment and two-back experts key on,
+/// coder: text, a 16-bit ramp the two-back expert keys on,
 /// and every byte value once.
 fn runs() -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     let text = b"the literal coder sees what the parse leaves behind ".repeat(4);
@@ -137,108 +137,6 @@ fn real(units: i64) -> f64 {
 }
 
 #[test]
-fn apm_position_keeps_both_bins_inside_the_row_at_and_past_the_clamp_edges() {
-    for dot in [
-        i64::MIN,
-        -1 << 40,
-        -APM_HELD - 1,
-        -APM_HELD,
-        0,
-        APM_HELD,
-        APM_HELD + 1,
-        1 << 40,
-        i64::MAX,
-    ] {
-        let (lower, weight) = apm_position(dot);
-        assert!(
-            lower + 1 < APM_BINS,
-            "dot {dot} read past the row at {lower}"
-        );
-        assert!(
-            (0..1 << APM_BIN_SHIFT).contains(&weight),
-            "dot {dot} weight {weight}"
-        );
-    }
-    let top = (1 << APM_BIN_SHIFT) - 1;
-    assert_eq!(apm_position(0), (16, 0), "zero is the middle bin");
-    assert_eq!(
-        apm_position(1 << APM_BIN_SHIFT),
-        (17, 0),
-        "half a unit is a bin"
-    );
-    assert_eq!(apm_position(-1), (15, top));
-    assert_eq!(apm_position(APM_HELD), (APM_BINS - 2, top));
-    assert_eq!(apm_position(-APM_HELD), (0, 1));
-}
-
-#[test]
-fn a_fresh_apm_row_maps_a_probability_to_itself_within_interpolation_error() {
-    let row = fresh_apm_row();
-    assert_eq!(row[16], to_units(0.5), "the middle bin is one half");
-    for p in [0.01, 0.2, 0.5, 0.7, 0.99] {
-        #[allow(
-            clippy::cast_possible_truncation,
-            reason = "a stretch times 2^8 is within +-2200"
-        )]
-        let dot = (stretch(p) * f64::from(1u32 << STRETCH_BITS)).round() as i64;
-        let (lower, upper) = apm_position(dot);
-        let calibrated = real(calibrate(&row, lower, upper));
-        assert!(
-            (calibrated - p).abs() < 0.02,
-            "p {p} calibrated {calibrated}"
-        );
-    }
-}
-
-#[test]
-fn calibrate_weighs_the_two_bins_by_position() {
-    let mut row = [0; APM_BINS];
-    row[3] = to_units(0.25);
-    row[4] = to_units(0.75);
-    let half = 1 << (APM_BIN_SHIFT - 1);
-    assert_eq!(
-        calibrate(&row, 3, 0),
-        i64::from(row[3]),
-        "weight 0 reads the lower bin"
-    );
-    assert_eq!(
-        real(calibrate(&row, 3, half)),
-        0.5,
-        "halfway reads the mean"
-    );
-    let quarter = real(calibrate(&row, 3, half / 2));
-    assert!(
-        (quarter - 0.375).abs() < 1e-6,
-        "a quarter of the way: {quarter}"
-    );
-}
-
-#[test]
-fn nudge_moves_a_bin_toward_its_target_by_the_rate_times_its_weight() {
-    let full = 1 << APM_BIN_SHIFT;
-    let mut bin = to_units(0.5);
-    nudge(&mut bin, UNIT, full);
-    let moved = real(i64::from(bin));
-    assert!((moved - (0.5 + APM_RATE * 0.5)).abs() < 1e-6, "{moved}");
-
-    let mut half = to_units(0.5);
-    nudge(&mut half, 0, full / 2);
-    let moved = real(i64::from(half));
-    assert!((moved - (0.5 - APM_RATE * 0.25)).abs() < 1e-6, "{moved}");
-
-    let mut idle = to_units(0.3);
-    nudge(&mut idle, 0, 0);
-    assert_eq!(idle, to_units(0.3), "a zero weight moves nothing");
-
-    let mut top = to_units(0.9);
-    for _ in 0..10_000 {
-        nudge(&mut top, UNIT, full);
-    }
-    let top = i64::from(top);
-    assert!(top <= UNIT && top > UNIT - UNIT / 100, "{top}");
-}
-
-#[test]
 fn the_stretch_table_holds_the_clamped_stretch_rounded_to_its_fixed_point() {
     let table = fresh_stretch_table().expect("a test host has 18 KiB");
     assert_eq!(table.capacity(), table.len(), "try_table never regrows");
@@ -367,10 +265,10 @@ fn a_slot_stays_inside_its_field_under_a_run_of_either_bit() {
 fn mix_is_the_fixed_point_dot_and_train_moves_it_toward_the_target() {
     let weights = [INITIAL_WEIGHT; INPUTS];
     let one = 1 << STRETCH_BITS;
-    let inputs = [one, -2 * one, 0, BIAS];
+    let inputs = [-2 * one, 0, BIAS];
     assert_eq!(
         mix(&weights, &inputs),
-        (i64::from(INITIAL_WEIGHT) * i64::from(one - 2 * one + BIAS)) >> WEIGHT_BITS
+        (i64::from(INITIAL_WEIGHT) * i64::from(-2 * one + BIAS)) >> WEIGHT_BITS
     );
     let p = i64::from(to_units(0.3));
 
@@ -380,9 +278,9 @@ fn mix_is_the_fixed_point_dot_and_train_moves_it_toward_the_target() {
         mix(&up, &inputs) > mix(&weights, &inputs),
         "a one pulls the dot up"
     );
-    assert_eq!(up[2], weights[2], "a zero input keeps its weight");
+    assert_eq!(up[1], weights[1], "a zero input keeps its weight");
     let step = f64::from(up[0] - weights[0]) / f64::from(1u32 << WEIGHT_BITS);
-    assert!((step - MIXER_RATE * 0.7).abs() < 1e-3, "step {step}");
+    assert!((step + 2.0 * MIXER_RATE * 0.7).abs() < 2e-3, "step {step}");
 
     let mut down = weights;
     train(&mut down, &inputs, 0, p);

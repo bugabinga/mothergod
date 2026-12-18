@@ -237,6 +237,13 @@ release.
 
 ### Changed
 
+- perf: decompressing `-3` output takes less time, `head decode time
+  -25.1%` on the speed gate's cases on one AMD EPYC 7763
+  (`baseline_gate pair`), because each literal bit mixes two experts with
+  no calibration stage. Silesia's output grows 0.42% (1.977 to 1.985
+  bits/byte), still under `zstd -19`'s 1.997. A file an earlier build
+  wrote no longer decodes and must be re-compressed. `FORMAT_VERSION` 25
+  to 26, ADR-0089.
 - perf: decompressing `-3` output takes less time, Silesia's `samba` 0.67
   to 0.59 s and `xml` 0.073 to 0.060 s on one Intel Xeon 6975P-C, and those
   two files shrink 0.50% and 0.84%, because every token's flag, length,

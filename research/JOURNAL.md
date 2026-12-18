@@ -10752,6 +10752,7 @@ record.
   decode cost in the speed gate's unit; table `stretch` and `squash`;
   Silesia's literal stream; the real coder against ideal cost; the token
   coder S2-R43 also prices. `research/progress.jsonl` it318 to it341. The decode rate: S2-A160.
+  Version 26 drops its APM and alignment expert: S2-A190.
 - S2-A160 | ACCEPTED, unwired | Charter #1922 question 2, class (b)'s
   rate: S2-A159's `BitMix` with `stretch` and `squash` read from tables.
   Hypothesis: the five transcendental series per bit (three expert
@@ -12360,3 +12361,58 @@ record.
   per-file split; Canterbury; any CPU but this one; xz 5.4.5 on this CPU,
   the one run that would split xz's version from the CPU.
   `research/progress.jsonl` it405.
+- S2-A190 | ACCEPTED | Charter #2183 step 2, first candidate, fewer mixed
+  decisions a byte, priced and wired (`FORMAT_VERSION` 26, ADR-0089).
+  Hypothesis: the walk's per-node work beyond two experts and the mixer,
+  the APM read and update and the third expert, buys less ratio than
+  rung 1's room holds, so cutting it moves the literal class toward
+  S2-A189's 134.6 ns a byte at a price inside the room. | Mechanism: a
+  session of rate tries (ADR-0070) on `BitMix::walk` itself, each kept on
+  two readings stated before the first: `bit_mix_rate` answering
+  `falls_past_margin: Some(true)` against the champion's build, and
+  ideal-cost train bits (`literal_replay` with `bit_mix::candidate` over
+  the 11 cases, summed per case) within **+0.042** b/B of main's 2.368276,
+  half of Silesia's room per literal byte (0.105 of 0.21 bits) at train's
+  219,956 literal bytes in 550,000. The keeper drops the APM, so the
+  mix's squashed probability, clamped, is the coded one, and drops the
+  alignment expert with its table; weight sets, rates and coder are
+  unchanged. | Measured, main at `9a802ca`, version 25, rustc 1.100.1,
+  AMD EPYC 7763 4 cores. Tries, train delta against the champion each was
+  applied to, then the rate ratio (walk over the six-expert walk, median
+  of 5 rounds, margin 8.0%): it406 no APM, **+0.012902**, 0.0955 to
+  **0.0770**, kept; it407 the four low-nibble nodes coded from the
+  order-1 slot alone, unmixed, +0.237352 (`interleaved_audio16`
+  +1.172557, `entropy_ladder_h8` +0.770123), 0.0770 to 0.0542, reverted
+  past the bound; it408 no alignment expert, **+0.024356**, 0.0769 to
+  **0.0682**, kept, +0.037258 against main. The keeper on real bitstreams,
+  `baseline_gate measure` on main's build and `delta` on the keeper's at
+  `-3`: train mean **+0.014967**, from 0.000000 (`entropy_ladder_h8`) to
+  +0.098400 (`interleaved_audio16`); sealed mean **+0.012480**,
+  `access_log` +0.005280, `gradient_image` +0.019680. Silesia, all 12
+  files at the `bench/corpus.toml` pins (SHA-256 checked), `mothergod -3
+  -c` per file, every frame decoded and compared byte for byte: main
+  52,376,950 bytes, **1.977061** b/B (`xml` 466,533 and `samba`
+  4,090,217, S2-A181's to the byte), keeper 52,595,180, **1.985299**,
+  +0.008237, from `reymont` +0.05% and `webster` +0.09% to `x-ray` +0.55%
+  and `mozilla` +0.90% (+135,612 bytes, 62% of the rise). `baseline_gate
+  speed`, three reads each: 9.95, 10.42, 10.60 to 7.97, 8.02, 8.03
+  calibration steps a byte. `baseline_gate pair <main's binary>`: `bench
+  speed pair: head/base decode time 0.7490, median of 7 pairs, range
+  0.7469 to 0.7623, margin 4.0% (PAIR_NOISE_FLOOR): head decode time
+  -25.1% on AMD EPYC 7763 64-Core Processor`. | Verdict: **accepted**, on
+  ADR-0084's trade and not on the corpus policy's ratio rule, as S2-A179:
+  train and sealed both rise, so the ratio rule is not met; the keeper
+  spends 0.008237 of Silesia's 0.020 room and holds rung 1 (zstd -19
+  1.997), for the pair's line above. The champion of each try was the
+  class's best-so-far, the rate-try clause; the keeper is read against
+  main. The 4-byte phase carried x86 and image structure (`x86_dense_code`
+  +0.128641 ideal at it408, `mozilla`, `x-ray`), not text. Per literal
+  byte the train reading, 0.093 bits ideal, came within 1.13x of
+  Silesia's 0.083 real (218,230 bytes over S2-A189's 21,096,786 literals,
+  a version-25 count, so inferred). it407 failed by its key, not the mixer: the byte
+  two back carries a 16-bit sample's high byte, and only the mix reads
+  it. | **Not measured:** the Silesia decode time and share, which the
+  next finals pass reads; `decode_profile` on either build; Canterbury;
+  `-4` (`Method::Cm` unchanged); any CPU but this one; `hostile_decode`,
+  whose dearest `Lz` frame is all literals and falls with the walk.
+  `research/progress.jsonl` it406 to it408.

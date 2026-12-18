@@ -16,7 +16,7 @@ first version a 1.0 build writes, no version is ever retired.
 ```
 offset  size  field
 0       4     magic: 0x4D 0x47 0x44 0x43 ("MGDC")
-4       1     format version (currently 25)
+4       1     format version (currently 26)
 5       1     method byte
 6       ...   payload (method-defined)
 end-4   4     check value: CRC-32 of every byte before it, u32 LE
@@ -51,7 +51,9 @@ indirect, record-position and order-8 contexts and a seen-order mixer
 selector (ADR-0083); 23 coded every `Lz` literal through the class (b) walk
 into a literal stream of its own and dropped the column expert (ADR-0085);
 24 wrote every raw bit into a raw bit stream of its own (ADR-0087); 25 coded
-the token symbols as binary decisions over the binary range coder (ADR-0088).
+the token symbols as binary decisions over the binary range coder (ADR-0088);
+26 dropped the literal walk's calibration stage and alignment expert
+(ADR-0089).
 
 ## Check value (ADR-0068)
 
@@ -124,7 +126,7 @@ payload) applied to
 the frame data, then optimal-parse LZ tokens (`src/lz.rs`), entropy-coded
 by adaptive flag/length/offset/rep-slot binary decisions (`src/model.rs`)
 over a binary range coder (`src/coder/binary.rs`); the literals are coded
-apart, by a three-expert bit-level model (`src/literal/bit_mix.rs`) over a
+apart, by a two-expert bit-level model (`src/literal/bit_mix.rs`) over a
 binary range coder of its own, and the raw bits below a length's or a
 distance's bucket are written apart, as they are (`src/coder/raw.rs`).
 
@@ -159,13 +161,12 @@ against the output length plus 8), as `Corrupt`, from the header alone: the Stor
 Each literal byte is 8 chained binary decisions over the symbol alphabet
 (`bittree`'s chain-rule decomposition), coded into the literal stream
 whatever the filter selector names. The decisions' probabilities come from
-`literal::bit_mix::BitMix`: three experts, each an adaptive probability per
-bit-tree node of its key (the previous byte; the byte two back; the output
-position's phase mod 4 with the previous byte's high nibble), mixed in the
-logit domain by a weight set chosen by node depth and by the previous
-byte's high nibble and whether a copy preceded the byte, then calibrated by
-one 33-bin interpolating APM per node and blended three parts APM to one
-part mix. The model is integer arithmetic in lpaq1's fixed point, with
+`literal::bit_mix::BitMix`: two experts, each an adaptive probability per
+bit-tree node of its key (the previous byte; the byte two back), mixed in
+the logit domain with a constant bias by a weight set chosen by node depth
+and by the previous byte's high nibble and whether a copy preceded the
+byte; the mix's squashed probability is the coded one, with no
+calibration stage (ADR-0089). The model is integer arithmetic in lpaq1's fixed point, with
 `stretch` and `squash` read from tables built from the codec's own series
 (ADR-0024), so an encoder and a decoder run the same walk bit for bit. Each
 decision's probability, a 24-bit integer clamped to `[2^-12, 1 - 2^-12]`,
