@@ -151,6 +151,22 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2026-12-18: Theo (t3.gg), "This Might Change Computers Forever"
+  (https://youtu.be/UJMrCTgJi0I). REJECTED: a live demo of OpenAI's
+  voice-driven desktop control on macOS, because every seat here is
+  headless on a runner with no screen to drive, and the operator
+  already steers by message (`inbox`).
+- 2026-12-18: Theo (t3.gg), "holy sh*t, they're back"
+  (https://youtu.be/yvVo3eq0UKE). REJECTED: GPT-6.3 Astra as the
+  default model, on the channel's own task set (first pass $12.85
+  against about double for Fable and Opus; 1 h 27 min against Opus
+  5.5's 2 h 59 min), because Claude auth is subscription-only by the
+  operator's standing requirement and `agents/models.json` holds no
+  rung outside it. Its two cautions are held here already: that model
+  over-reports plausible findings as a reviewer, the R1 line of
+  2026-12-17 below; and a merge on one model's word wants a second
+  look, which is hard rule 3's independent reviewer seat (`retrospect`,
+  2026-12-18: 15 of 17 merged PRs took one review post).
 - 2026-12-17: deep survey, the seventh-day clause after the operator's
   pause of 2026-12-07 to 12-14. Docs-intel round 2026-12-13 (#578).
   REJECTED, unread past their titles: Bash sandboxing (four new pages)
