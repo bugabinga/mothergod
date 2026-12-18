@@ -34,6 +34,7 @@ const TOP: u32 = 1 << 24;
 /// nonzero: the `1` side is at least `range >> 16`, and the `0` side,
 /// `range - bound`, is at least `(range >> 16) + (range & 0xFFFF)`.
 /// Shared by both sides so their splits cannot drift (hard rule 1).
+#[inline]
 fn split(range: u32, threshold: u32) -> u32 {
     (range >> 16) * threshold
 }
@@ -41,6 +42,7 @@ fn split(range: u32, threshold: u32) -> u32 {
 /// `probability_of_one`, in [`PROBABILITY_BITS`] fixed point, as the
 /// 16-bit threshold [`split`] multiplies by, clamped to `1..2^16` so
 /// neither bit is ever given zero width, whatever the caller passes.
+#[inline]
 fn threshold(probability_of_one: u32) -> u32 {
     (probability_of_one >> (PROBABILITY_BITS - 16)).clamp(1, 0xFFFF)
 }
@@ -175,6 +177,7 @@ impl<'a> BinaryDecoder<'a> {
     }
 
     /// The next input byte; `0` past the end.
+    #[inline]
     fn next_byte(&mut self) -> u8 {
         let byte = self.data.get(self.at).copied().unwrap_or(0);
         self.at += 1;
@@ -183,7 +186,12 @@ impl<'a> BinaryDecoder<'a> {
 
     /// Inverse of [`BinaryEncoder::encode`]: the bit whose side of the
     /// same split `code` falls on.
+    // `#[inline]` here and on `split`, `threshold` and `next_byte`: a walk
+    // instantiated in another crate, as the bench's rate driver does, sees
+    // each non-generic one as a call a bit, where the frame, built in this
+    // crate, inlines them (`research/JOURNAL.md` S2-R49).
     #[must_use]
+    #[inline]
     pub fn decode(&mut self, probability_of_one: u32) -> bool {
         let bound = split(self.range, threshold(probability_of_one));
         let bit = self.code < bound;

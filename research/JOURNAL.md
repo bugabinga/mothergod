@@ -12617,4 +12617,72 @@ record.
   **Not measured:** node lockstep; any CPU but the EPYC 7763; the
   footprint and window parts of the loss apart; Silesia's literal stream;
   segments sharing one model, which keeps the footprint and loses the
-  independence. `research/progress.jsonl` it418.
+  independence. `research/progress.jsonl` it418. Node lockstep, rejected:
+  S2-R49.
+- S2-R49 | REJECTED | Charter #2183 step 2, third candidate, lanes in
+  node lockstep, the rate try S2-A193 named: every lane's node at depth
+  `d` before any lane's at `d + 1`, so the core overlaps chains a node
+  apart where byte lockstep set them a whole walk apart. Hypothesis: node
+  lockstep walks a literal byte faster than one walk past
+  `bit_mix_rate`'s 8% floor at N=2 and N=4, the counts S2-A192 priced
+  inside the room. The bits are S2-A192's segment lanes, which the step
+  order does not touch (each lane's stream is `encode_stream`'s), so
+  every try's train delta is 0 by construction. | Mechanism of the
+  failure: the walk is bound by its work a node, not by one chain's
+  latency. Node lockstep removes byte lockstep's loss but leaves two
+  lanes inside the floor of one walk and four slower; a branch-free bit
+  takes two lanes past the floor and four not, so more lanes buy nothing
+  and the class cannot approach S2-A189's 43% (inferred: `perf` opens no
+  hardware counter on this VM, so the work a node is not counted). The
+  find on the way: the driver timed a call a bit the frame does not
+  make. `BinaryDecoder::decode` and its helper `threshold` were
+  non-generic and not `#[inline]`, so the bench crate's walk called both
+  through the GOT at every node, S2-A164's defect on the coder S2-A173
+  added; main's `baseline_gate` build, whose decode is the frame's, holds
+  neither out of line.
+  `#[inline]` on `decode`, `split`, `threshold` and `next_byte` leaves no
+  call in either pairing's node loop. The call had flattered lanes:
+  through it node lockstep read 0.9102 and 0.9948 against one walk, and
+  0.9771 and 1.0244 with `decode` alone inlined. | Measured, main at
+  `e35dc83`, version 26, rustc 1.100.1, release, AMD EPYC 7763 4 cores,
+  220,458 literal bytes, five rounds, `measure --lanes <n>` on the
+  champion's build and `verdict` on the try's. Main's driver reproduces
+  S2-A193: byte lockstep **1.1116** at N=2, **1.2251** at N=4. it419,
+  the inline patch, on its own build: byte lockstep 1.1078 and 1.2003;
+  the serial walk from 176.7 to about 191 ns a literal byte; class (b)'s
+  pairing from 0.0687 to **0.0747**, so class (b) readings compare to
+  none across the patch; `baseline_gate pair <main's binary>`: `bench
+  speed pair: head/base decode time 0.9801, median of 7 pairs, range
+  0.9736 to 0.9987, margin 4.0% (PAIR_NOISE_FLOOR): no reading (inside
+  the margin) on AMD EPYC 7763 64-Core Processor`. Tries, lanes over one
+  walk in the try's build, against the champion each was applied to:
+  it420 node lockstep, against it419's byte lockstep, **0.9489** at N=2
+  and **1.0288** at N=4, `Some(true)` both; it421 a branch-free bit
+  (`decode`'s range and code updates by mask, the walk's two training
+  targets by multiply), against it420, **0.8711** at N=2 `Some(true)`
+  and **0.9756** at N=4 `Some(false)`, 0.8807 and 0.9798 against it419's
+  file; its serial walk read 168 ns against it419's 191, and
+  `baseline_gate pair <main's binary>` on its tree: `bench speed pair:
+  head/base decode time 0.9711, median of 7 pairs, range 0.9672 to
+  0.9775, margin 4.0% (PAIR_NOISE_FLOOR): no reading (inside the margin)
+  on AMD EPYC 7763 64-Core Processor`; it422 every lane reading the first
+  lane's stretch and squash tables, one copy where four lanes held 136
+  KiB against a 32 KiB L1D, against it421, 0.9776 at N=2 and 1.0339 at
+  N=4, `Some(false)` both. | Verdict: **rejected**, every lane change
+  deleted; the inline patch stays as the driver's capability. The rate
+  rule kept it420 at both counts and it421 at N=2 against the class's
+  champion, byte lockstep. The keeper is rejected all the same, because a
+  lane form replaces the frame's one walk and is judged against it:
+  it420 reads inside the floor of one walk at N=2 and slower at N=4, and
+  it421's one reading past the floor, N=2, rests on a coder change whose
+  frame decode reads no reading, which leaves a bit-identical cut on
+  decode code out of the tree. At N=2 the best form buys about 12% of the
+  walk for S2-A192's 12% of rung 1's room, where the bar needs 43% of
+  the class. Inlining the coder slowed the driver's serial walk about 8%,
+  and the frame inlines it too; whether the frame's walk decodes faster
+  with the coder out of line is unread. Condition for a re-run: a walk
+  with less work a node, or a core wider than Zen 3's. | **Not
+  measured:** any CPU but the EPYC 7763; instruction or miss counts; any
+  count but 2 and 4; Silesia's literal stream; it421's coder change on a
+  literal-heavy frame decode apart from the gate cases.
+  `research/progress.jsonl` it419 to it422.
