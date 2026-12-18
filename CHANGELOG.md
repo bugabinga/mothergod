@@ -383,6 +383,14 @@ release.
   price guess reads the match search its rounds already run instead of a
   second search of its own. `-2` gains on both counts too (four Silesia
   files, 27 s to 18 s, 1.2% smaller); `-1` and decode are unchanged (#2192).
+- perf: `-3` compresses Canterbury about 32% faster by wall time (3.66 s to
+  2.49 s on a 4-core runner; `kennedy.xls`, a spreadsheet, 2.4 s to 1.2 s)
+  and Silesia about 9% faster (151 s to 137 s), because the match search
+  stops 40 candidates deep instead of 640 in input of many near-equal
+  records. Silesia grows 0.05% (52,572,869 bytes to 52,597,154) and
+  Canterbury shrinks 31 bytes. `-2` output changes too: Silesia grows
+  0.04% (58,153,165 bytes to 58,177,263) and compresses about 10% faster
+  in one run (51 s to 46 s). Decode is unchanged (#2200).
 
 ### Fixed
 

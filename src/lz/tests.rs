@@ -219,6 +219,27 @@ fn optimal_roundtrip_structured_repeats_at_varying_distances() {
 }
 
 #[test]
+fn optimal_roundtrip_records_whose_bucket_outgrows_the_tree_depth() {
+    // A spreadsheet's shape, the data class `MAX_TREE_DEPTH_OPTIMAL` was
+    // cut for (`research/JOURNAL.md` S2-A194): 200-byte records that share
+    // one prefix hash and differ in one byte, which rises copy by copy, so
+    // every record start sorts after all earlier ones, the bucket's tree is
+    // one chain, and each walk past the cap's count of records is cut
+    // there and unlinks the rest. The parse must still replay exactly.
+    let copies = 4 * MAX_TREE_DEPTH_OPTIMAL;
+    let template: Vec<u8> = (0..200u32)
+        .map(|i| u8::try_from(i % 251).expect("i % 251 fits u8"))
+        .collect();
+    let mut data = Vec::new();
+    for copy in 0..copies {
+        let mut block = template.clone();
+        block[100] = u8::try_from(copy % 256).expect("copy % 256 fits u8");
+        data.extend_from_slice(&block);
+    }
+    roundtrip_optimal(&data);
+}
+
+#[test]
 fn optimal_roundtrip_binary_data_with_zero_bytes() {
     let data: Vec<u8> = (0..1000u32)
         .map(|i| u8::try_from(i % 251).unwrap())
@@ -575,10 +596,12 @@ fn binary_tree_near_duplicate_blocks_benefit_from_prefix_reuse() {
     // near-duplicate records), not a pathological single-byte run.
     // Bounds bytes compared by `suffix_common_len`, not wall-clock: a
     // stopwatch failed this guard under `cargo llvm-cov` with no
-    // regression (issue #1059). With prefix reuse the walk compares about
-    // 5.0e7 bytes here; with `start` forced to 0 it compares about 2.5e8,
-    // a 5x. The budget sits 2x above the first and 2.5x below the second.
-    const SUFFIX_BYTE_BUDGET: u64 = 100_000_000;
+    // regression (issue #1059). At `MAX_TREE_DEPTH_OPTIMAL` with prefix
+    // reuse the walk compares about 8.3e6 bytes here; with `start` forced
+    // to 0 it compares about 4.1e7, a 5x. The budget sits 2x above the
+    // first and 2.5x below the second, so it moves with the depth
+    // (`research/JOURNAL.md` S2-A194).
+    const SUFFIX_BYTE_BUDGET: u64 = 16_000_000;
     let template: Vec<u8> = (0..200u32)
         .map(|i| u8::try_from(i % 251).expect("i % 251 fits u8"))
         .collect();

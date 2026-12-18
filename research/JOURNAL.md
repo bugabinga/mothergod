@@ -12686,3 +12686,86 @@ record.
   count but 2 and 4; Silesia's literal stream; it421's coder change on a
   literal-heavy frame decode apart from the gate cases.
   `research/progress.jsonl` it419 to it422.
+- S2-A194 | ACCEPTED | Charter #2147 step 2, eighth and ninth tries, the
+  first on Canterbury, whose encode share is the one M9 encode reading
+  short of the bar (0.400 in the 2026-12-18 pass, Silesia's 0.743). The
+  binary tree's depth cap, `MAX_TREE_DEPTH_OPTIMAL`, falls from 640 to
+  40. Hypothesis, stated before any try: `kennedy.xls` holds most of
+  Canterbury's encode time because its `Identity` and `Reverse` trials
+  walk to the cap where its filtered trials do not, and a cap at
+  liblzma's binary-tree default, `16 + nice_len / 2` (80 at our
+  `NICE_LEN_OPTIMAL` of 128), moves train by nothing measurable, since
+  S2-R10 found the cap at 5,000 moved no train case. | Stage reading, main at
+  `25f23cc`, release, AMD EPYC 9V74 4 cores, a temporary `eprintln!` in
+  `codec::trial_body` and in `find_matches`, deleted after the run.
+  `kennedy.xls` (1,029,744 bytes, under `lz::WINDOW`, so no screen and no
+  reach trial) runs five full trials on two workers, 4.07 s of thread
+  time for 2.24 s wall: `Identity` 1.36 s and `Reverse` 1.20 s, the
+  losers by 2.5x in bytes, against 0.47 to 0.56 s for `Delta(13)`,
+  `ReverseDelta(13)` and `Transpose(56)`. Mean walk depth a position:
+  `Identity` **274.8**, 6.9% of positions at the cap; `Reverse` 235.3;
+  the delta filters 20.4 and 24.0; `lcet10.txt` 11.0 to 14.8; `ptt5`
+  20.0 to 39.7. `perf record -e cpu-clock` over the whole encode:
+  `insert_and_find` 41.6%, `parse_rounds` 24.9%, `suffix_common_len`
+  23.8%. | Mechanism: one constant. A walk cut at the cap unlinks the
+  bucket's deeper nodes (`BinaryTreeMatchFinder`'s docs), so a deep
+  bucket of near-equal records costs 40 compares a position where it
+  cost up to 640, and a match those deeper nodes held is lost. `-2`,
+  `-3` and `-4`'s `Lz` trial share `find_matches`. | Measured, main
+  `25f23cc` (version 26) against each try, release, rustc 1.100.1, AMD
+  EPYC 9V74 4 cores. Tries, train delta against main by `baseline_gate
+  measure` then `delta` at `-3`: it423 depth 80, **+0.000000** at
+  `CASE_LEN` 50,000 and **+0.000010** at `--len 1048576`
+  (`base64_wrapped` +0.000114, the rest 0); Canterbury, the 11 files at
+  the `bench/corpus.toml` pin (SHA-256 checked), `mothergod -3 -c` per
+  file, alternating, summed wall 3.67 and 3.77 s to **2.77 and 2.77 s**,
+  kept. it424 depth 40, the keep rule stated before it ran (train within
+  +0.0005 of main at both lengths, Canterbury time past the passes'
+  spread): +0.000000 at 50,000 and **+0.000031** at 1 MiB
+  (`base64_wrapped` +0.000312, `entropy_ladder_h1` +0.000030,
+  `sqlite_like_records` -0.000007); Canterbury 2.78 and 2.76 s to **2.49
+  and 2.50 s**, kept. The loop ended there: the bar on this runner was
+  met and a deeper cut trades Silesia bytes the loop cannot read. **The
+  keeper**, depth 40: **sealed**, read once, mean **-0.005680** at
+  50,000 (`access_log` -0.011360, `gradient_image` 0) and **+0.001198**
+  at 1 MiB (`access_log` +0.002395, `gradient_image` 0); the gate's reach
+  cases `far_reach_repeat` 0.890909 to 0.890843 and `wide_reach_repeat`
+  1.184553 to 1.184524, two digests regenerated, every value held at its
+  committed best. **Canterbury**: 475,499 bytes (**1.353356** b/B, the
+  report's figure) to 475,468 (**1.353267**), `kennedy.xls` -53, `ptt5`
+  -20, `sum` +36, `lcet10.txt` +8; two more alternating passes 3.66 and
+  3.59 s to **2.49 and 2.49 s** against `xz -9e -T1` (5.8.3) at 1.40 and
+  1.42 s, a share on this runner from 0.39 to **0.57**. **Silesia**, all
+  12 files at the pins (SHA-256 checked), `-3 -c`, alternating per file,
+  every output decoded and compared: 52,572,869 bytes (**1.984457**,
+  S2-A191's) to 52,597,154 (**1.985373**, +0.000916), from `mozilla`
+  +10,706, `webster` +7,752 and `nci` +3,781 to `sao` -22; zstd -19's
+  1.996628 still above. Encode wall, main first: 151.28 to **137.38 s**
+  (-9.2%); try first: 145.51 to **132.20 s** (-9.1%); `samba` -33.8%
+  and -32.7%, `mozilla` -15.1% and -15.7%, the other ten inside about
+  +-7%. Decode time summed 6.33 to 6.28 s and 6.22 to 6.22 s, `-d` per
+  file. **`kennedy.xls` alone**, `-3 -c`, four alternating passes, second
+  session, same CPU and rustc: 2.26, 2.30, 2.51, 4.51 s to **1.14, 1.16,
+  1.25, 1.18 s**, 29,639 to 29,586 bytes. **`-2`**, same session, both
+  corpora, one pass, main first per file, every output decoded and
+  compared: Silesia 58,153,165 bytes (**2.195095**) to 58,177,263
+  (**2.196005**, +0.000910, +0.04%), from `nci` +17,445, `webster`
+  +2,618 and `mozilla` +1,377, four files unchanged; encode wall summed
+  50.89 to 45.84 s, `samba` 7.46 to 4.08 s, the rest inside about +-12%.
+  Canterbury 494,910 (1.408603) to 495,062 (1.409036), `ptt5` +138,
+  `sum` +31, `kennedy.xls` -21; wall 0.94 to 0.91 s. | Verdict: **accepted** on ADR-0084's trade, rate at rung 1, as
+  S2-A190 was, and not on the corpus policy's ratio rule: the sealed
+  mean rises by 0.001198 at 1 MiB, the length this change acts at, while
+  it falls at 50,000. The keeper spends 0.000916 of Silesia's 0.0122 room
+  left by S2-A191 and gains 0.000089 on Canterbury. The guard
+  `binary_tree_near_duplicate_blocks_benefit_from_prefix_reuse` ran at
+  the cap: at 40 it compares 8.3e6 bytes with prefix reuse and 4.1e7
+  without, both under its 1e8 budget, so the budget moves to 1.6e7 to
+  keep telling them apart. Encoder only: `decode`, `FORMAT_VERSION` and
+  the golden frames are untouched. | **Not measured:** the published
+  share, which the next finals pass reads on its own runner and xz
+  (5.4.5 there, 5.8.3 here); `-4`'s bytes and time; `-2`'s time past one
+  pass; any CPU
+  but this one; depths between 40 and 80 or under 40; whether the depth
+  or the unlinking a cut walk does costs `mozilla` its bytes.
+  `research/progress.jsonl` it423, it424.

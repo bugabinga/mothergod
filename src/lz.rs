@@ -93,9 +93,16 @@ const LAZY_MAX_LEN: usize = 256;
 /// time on pathological (highly repetitive) input.
 const MAX_CHAIN_TRIES: usize = 128;
 
-/// Tree-depth bound [`dp_round`] passes to
+/// Tree-depth bound [`find_matches`] passes to
 /// [`BinaryTreeMatchFinder::insert_and_find`] (JOURNAL S1-P2/S2-A48).
-const MAX_TREE_DEPTH_OPTIMAL: usize = 640;
+///
+/// An encode-speed bound, not a ratio one: a deeper walk found nothing on
+/// train (S2-R10), and on input whose matches mostly stop short of
+/// [`NICE_LEN_OPTIMAL`], such as a spreadsheet's records, the walk runs
+/// to this depth at most positions. liblzma's binary-tree default,
+/// `16 + nice_len / 2`, halved, set it, and a cut moves bytes only where
+/// a bucket's tree is deeper than this (`research/JOURNAL.md` S2-A194).
+const MAX_TREE_DEPTH_OPTIMAL: usize = 40;
 
 /// `nice_len` bound [`dp_round`] passes to the same call (JOURNAL S2-A46):
 /// caps both candidates visited and each candidate's own
