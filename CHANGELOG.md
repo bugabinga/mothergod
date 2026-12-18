@@ -181,6 +181,11 @@ release.
   (#1081). A truncated frame is `UnexpectedEof`, an allocator failure is
   `OutOfMemory`, every other failure is `InvalidData`; the conversion boxes
   nothing, so a decode error cannot abort under memory pressure.
+- library: `decompress`, `decompress_bounded` and `decompress_to_writer` state
+  their decode time bound beside the memory bound: output times the dearest
+  method's per-byte rate, so a few kilobytes of hostile `-4` input cost
+  minutes of CPU, and `decompress_bounded`'s `max_len` is the lever on both
+  (#2133).
 - cli: `--help` and `--version` (or `-h` and `-V`) are the rest of the
   interface beside the levels, with no tuning knobs (#1036).
   `--version` prints the frame format version the build reads, the one fact

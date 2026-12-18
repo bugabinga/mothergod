@@ -1,6 +1,6 @@
 # ADR-0079: A frame may code every byte through one model, at level 4; version 19
 
-Status: accepted · Date: 2026-10-30 · Applies ADR-0077 and ADR-0063 · Serves issue #1775 · `FORMAT_VERSION` 18 to 19
+Status: accepted · Date: 2026-10-30 · Amended by ADR-0090 (the `Cm`/`Lz` frame ordering retires) · Applies ADR-0077 and ADR-0063 · Serves issue #1775 · `FORMAT_VERSION` 18 to 19
 
 ## Context
 

@@ -847,6 +847,12 @@ fn compress_block(block: &[u8], workers: std::num::NonZeroUsize, level: Level) -
 /// been measured against. The coded frames of a stream decode to at most
 /// that much in total; a longer stream goes through [`decompress_to_writer`].
 ///
+/// Decode time is bounded by that output times the dearest method's
+/// per-byte rate, which is [`Method::Cm`]'s: a few kilobytes of hostile
+/// `Cm` frames can cost minutes of CPU. A caller who cannot spend that
+/// bounds its output with [`decompress_bounded`]. `hostile_decode` in the
+/// bench crate prints the figure for a build (ADR-0090).
+///
 /// # Errors
 ///
 /// Returns an [`Error`] when `input` is truncated, is not a mothergod
@@ -874,6 +880,10 @@ pub fn decompress(input: &[u8]) -> Result<Vec<u8>, Error> {
 /// A caller embedding mothergod under a known memory budget (well below
 /// [`codec::MAX_DECODED_LEN`]'s 256 MiB) should call this instead of
 /// [`decompress`].
+///
+/// The same `max_len` bounds decode time: output times the dearest
+/// method's per-byte rate, [`Method::Cm`]'s, so `max_len` is the lever on
+/// both costs (ADR-0090).
 ///
 /// # Errors
 ///
@@ -994,6 +1004,15 @@ impl<W: std::io::Write> Drop for TryBufWriter<'_, W> {
 /// reads the whole output so far.
 /// [`decodes_incrementally`] tells a caller which case a frame is without
 /// decoding it, though this function does not require calling it first.
+///
+/// Decode time is bounded by the output times the dearest method's
+/// per-byte rate, [`Method::Cm`]'s. A `max_len` at or above
+/// [`codec::MAX_DECODED_LEN`] caps no total of coded output, so there the
+/// bound is the input's length times the most output a byte of it can buy:
+/// a few kilobytes of hostile `Cm` frames cost minutes of CPU, as under
+/// [`decompress`], and each further 64 KiB the same again. A tighter
+/// `max_len` bounds time as [`decompress_bounded`] does. `hostile_decode`
+/// in the bench crate prints the rate for a build (ADR-0090).
 ///
 /// # Errors
 ///
