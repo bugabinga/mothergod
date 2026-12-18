@@ -1821,6 +1821,28 @@ fn a_screen_sample_joins_evenly_spaced_slices_from_the_first_byte_to_the_last() 
 }
 
 #[test]
+fn the_screen_samples_a_base64_stream_shorter_than_its_minimum_length() {
+    // The shortest input the screen reads, a quarter of it gone to the
+    // unwrap: the stream is below `SCREEN_MIN_LEN` and the sample's
+    // subtraction still has its `SCREEN_SLICE_LEN`.
+    let mut data = screened_base64_data();
+    data.truncate(SCREEN_MIN_LEN);
+    let stream = apply_filter(Candidate::Base64, &data);
+    assert!(stream.len() < SCREEN_MIN_LEN, "{} bytes", stream.len());
+    assert!(stream.len() >= SCREEN_SLICE_LEN, "{} bytes", stream.len());
+    assert_eq!(
+        screen_sample(&stream).len(),
+        SCREEN_SLICES * SCREEN_SLICE_LEN
+    );
+    let kept = screen(
+        &data,
+        &[Candidate::Identity, Candidate::Base64],
+        NonZeroUsize::MIN,
+    );
+    assert_eq!(kept.len(), 1);
+}
+
+#[test]
 fn the_screen_keeps_every_candidate_below_its_minimum_length_and_below_two_candidates() {
     let all = [Candidate::Identity, Candidate::Reverse, Candidate::Bcj];
     let short = vec![0u8; SCREEN_MIN_LEN - 1];

@@ -752,7 +752,12 @@ const SCREEN_MIN_LEN: usize = 4 * SCREEN_SLICES * SCREEN_SLICE_LEN;
 
 /// `stream`'s [`SCREEN_SLICES`] slices of [`SCREEN_SLICE_LEN`] bytes, evenly
 /// spaced with the first at byte 0 and the last at its end, joined.
-/// `stream` is at least [`SCREEN_MIN_LEN`] bytes.
+/// `stream` is at least [`SCREEN_SLICE_LEN`] bytes, or the subtraction below
+/// underflows. That holds because [`screen`] reads only input of
+/// [`SCREEN_MIN_LEN`] bytes or more, and the filters keep its length but
+/// `Candidate::Base64`, whose stream is at least three quarters of it less two
+/// bytes ([`Candidate::output_len`]): 12 slices, less two bytes, at the
+/// minimum.
 fn screen_sample(stream: &[u8]) -> Vec<u8> {
     let span = stream.len() - SCREEN_SLICE_LEN;
     (0..SCREEN_SLICES)
