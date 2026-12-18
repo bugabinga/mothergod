@@ -321,7 +321,10 @@ fn format_version_is_current_everywhere_it_is_restated() {
         "README.md claims FORMAT_VERSION {readme_claim}, src/lib.rs's FORMAT_VERSION is {true_version}"
     );
 
-    let site_claim = digits_after(&read("site/index.html"), "container format (version");
+    let site_claim = digits_after(
+        &normalize_whitespace(&read("site/index.html")),
+        "container format (version",
+    );
     assert_eq!(
         site_claim, true_version,
         "site/index.html claims container format version {site_claim}, src/lib.rs's FORMAT_VERSION is {true_version}"
@@ -1187,6 +1190,116 @@ fn extreme_level_smallest_claim_matches_its_generated_reports() {
     }
 }
 
+/// The homepage hero's bar chart and its two "N% smaller than `xz -9e`"
+/// figures restate the reports, and nothing derived them until the page
+/// became a product page (issue #2212). The bars are one preset per tool, in
+/// the chart's order: `-4`, `xz -9e`, `zstd -22`, `gzip -9`; the caption says
+/// so, because `xz -9e` is not xz's smallest level on Canterbury. Each bar's
+/// `width` is its figure over 2.6 bits per byte, times the 360 unit track.
+/// `-4`'s row is read from its own frontier section, which is
+/// timed on another runner but sizes identically. The percentage is how
+/// much smaller `-4` writes than `xz -9e`, rounded to a whole percent.
+#[test]
+fn hero_chart_and_headline_figures_match_their_generated_reports() {
+    let page = read("site/index.html");
+    let mut percents = Vec::new();
+    for (corpus, report_file) in [("Silesia", "silesia.md"), ("Canterbury", "canterbury.md")] {
+        let source = format!("docs/benchmarks/{report_file}");
+        let report = read(&source);
+        let (_, section) = report
+            .split_once("\n## Frontier of mothergod -4:")
+            .expect("the report has a -4 frontier section");
+        let four = markdown_numbers(line_containing(section, "**mothergod -4**"))[0];
+        let xz = frontier_numbers(report_file, "| xz -9e |")[0];
+        let zstd = frontier_numbers(report_file, "| zstd -22 |")[0];
+        let gzip = frontier_numbers(report_file, "| gzip -9 |")[0];
+        percents.push(format!("{:.0}", (1.0 - four / xz) * 100.0));
+
+        let truth = [four, xz, zstd, gzip].map(three_decimals);
+        let group = format!("<g data-corpus=\"{corpus}\">");
+        assert!(page.contains(&group), "no {group} in the hero chart");
+        check_figures(
+            "site/index.html",
+            &source,
+            |text| {
+                let start = text.find(&group).expect("the chart group is there");
+                let end = text[start..]
+                    .find("</g>")
+                    .map_or(text.len(), |at| start + at);
+                let mut spans = Vec::new();
+                let mut from = start;
+                while let Some(at) = text[from..end].find("class=\"val") {
+                    let open = from + at + text[from + at..].find('>').expect("a tag closes") + 1;
+                    let close = open + text[open..].find('<').expect("the text closes");
+                    // The formatter may put the figure on its own line.
+                    let lead = text[open..close].len() - text[open..close].trim_start().len();
+                    spans.push(open + lead..open + lead + text[open..close].trim().len());
+                    from = close;
+                }
+                spans
+            },
+            &truth,
+            |index| {
+                format!(
+                    "{corpus} chart bar {}",
+                    ["mothergod -4", "xz -9e", "zstd -22", "gzip -9"][index]
+                )
+            },
+        );
+        // A drifted width would contradict the printed figure silently.
+        check_figures(
+            "site/index.html",
+            &source,
+            |text| {
+                let start = text.find(&group).expect("the chart group is there");
+                let end = text[start..]
+                    .find("</g>")
+                    .map_or(text.len(), |at| start + at);
+                let mut spans = Vec::new();
+                let mut from = start;
+                while let Some(at) = text[from..end].find("class=\"bar") {
+                    let tag = from + at;
+                    let key = "width=\"";
+                    let open = tag + text[tag..].find(key).expect("a bar has a width") + key.len();
+                    let close = open + text[open..].find('"').expect("the width closes");
+                    spans.push(open..close);
+                    from = close;
+                }
+                spans
+            },
+            &[four, xz, zstd, gzip].map(|bits| format!("{:.1}", bits / 2.6 * 360.0)),
+            |index| {
+                format!(
+                    "{corpus} chart bar {} width",
+                    ["mothergod -4", "xz -9e", "zstd -22", "gzip -9"][index]
+                )
+            },
+        );
+    }
+    check_figures(
+        "site/index.html",
+        "docs/benchmarks/{silesia,canterbury}.md",
+        |text| {
+            let mut spans = Vec::new();
+            let mut from = 0;
+            while let Some(at) = text[from..].find("class=\"pct\">") {
+                let open = from + at + "class=\"pct\">".len();
+                let close = open + text[open..].find('%').expect("a percent sign");
+                spans.push(open..close);
+                from = close;
+            }
+            spans
+        },
+        &percents,
+        |index| {
+            format!(
+                "{} percent smaller than xz -9e",
+                ["Silesia", "Canterbury"][index]
+            )
+        },
+    );
+}
+
 /// README and site anchor "slow" against `xz -9e` on Silesia: they quote its
 /// rates from the same run and call it "more than a quarter faster to
 /// encode and more than twice as fast to decode". The rates are
@@ -1375,11 +1488,16 @@ fn reference_compressor_versions_match_their_generated_reports() {
         let truth = from_both_reports(&format!("the {tool} version"), |text| {
             version_span_after(text, tool)
         });
-        for file in ["README.md", "site/index.html"] {
+        // The site's headline names the tools before any version, so its
+        // marker is the code-quoted name the versions sentence uses.
+        for (file, marker) in [
+            ("README.md", tool.to_owned()),
+            ("site/index.html", format!("<code>{tool} ")),
+        ] {
             check_figures(
                 file,
                 BOTH_REPORTS,
-                |text| vec![version_span_after(text, tool)],
+                |text| vec![version_span_after(text, &marker)],
                 std::slice::from_ref(&truth),
                 |_| format!("{tool} version"),
             );
@@ -1776,7 +1894,10 @@ fn fuzz_target_count_matches_fuzz_fuzz_targets() {
             .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "rs"))
             .count();
 
-    let claim = number_after(&read("site/index.html"), "Backed by ");
+    let claim = number_after(
+        &normalize_whitespace(&read("site/index.html")),
+        "Backed by ",
+    );
     assert_eq!(
         claim as usize, true_count,
         "site/index.html claims {claim} fuzz targets, fuzz/fuzz_targets/ holds {true_count}"
@@ -1788,7 +1909,7 @@ fn pinned_corpus_archive_count_matches_bench_corpus_toml() {
     let toml = read("bench/corpus.toml");
     let true_count = toml.matches("[[file]]").count();
 
-    let claim = number_after(&read("site/index.html"), "pins the ");
+    let claim = number_after(&normalize_whitespace(&read("site/index.html")), "pins the ");
     assert_eq!(
         claim as usize, true_count,
         "site/index.html claims {claim} pinned archives, bench/corpus.toml has {true_count} [[file]] entries"

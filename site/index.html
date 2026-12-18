@@ -6,7 +6,7 @@
     <title>mothergod: general-purpose lossless compression</title>
     <meta
       name="description"
-      content="A general-purpose lossless compressor in Rust, built for compression ratio rather than speed. Beats zstd -19 and xz -9e on Canterbury; on Silesia beats zstd -19 and trails xz -9e. Pre-alpha, built in public by an autonomous AI development team."
+      content="A lossless compressor in Rust. At its top level, -4, it writes Silesia and Canterbury smaller than every level of gzip, zstd and xz, and takes far longer to do it. Pre-alpha, built in public by an autonomous AI development team."
     >
     <link rel="canonical" href="https://mothergod.dev/">
     <meta property="og:type" content="website">
@@ -18,7 +18,7 @@
     >
     <meta
       property="og:description"
-      content="A general-purpose lossless compressor in Rust, built for compression ratio rather than speed. Beats zstd -19 and xz -9e on Canterbury; on Silesia beats zstd -19 and trails xz -9e. Pre-alpha, built in public by an autonomous AI development team."
+      content="A lossless compressor in Rust. At its top level, -4, it writes Silesia and Canterbury smaller than every level of gzip, zstd and xz, and takes far longer to do it. Pre-alpha, built in public by an autonomous AI development team."
     >
     <meta name="twitter:card" content="summary">
     <link rel="icon" href="/logo.svg" type="image/svg+xml">
@@ -37,8 +37,12 @@
       --muted: #a396c9;
       --gold: #ffd76a;
       --gold-deep: #e0a12f;
+      --bar: #8574c4;
+      color-scheme: dark;
     }
     * { box-sizing: border-box; margin: 0; }
+    html { scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
     body {
       background:
         radial-gradient(120% 90% at 50% 0%, #241548 0%, var(--void) 62%) fixed,
@@ -49,7 +53,7 @@
       line-height: 1.65;
       padding: 1.6rem 1.25rem 5rem;
     }
-    main { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 3rem; }
+    main { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 5rem; }
 
     /* The frame (issue #604 item 4): the same links, in the same order,
        in the same place on every page, so "what else is here" is
@@ -74,63 +78,145 @@
       color: var(--starlight); font-weight: 500; border-bottom-color: var(--gold);
     }
 
-    header { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 1.4rem; }
-    .mark { width: min(140px, 40vw); border-radius: 24px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.8), 0 0 0 1px var(--line); }
-    h1 {
-      font-family: "Unbounded", "Albert Sans", sans-serif;
-      font-weight: 600; font-size: clamp(1.8rem, 5vw, 2.4rem);
-      letter-spacing: .02em; text-wrap: balance;
-    }
-    .tagline { color: var(--muted); max-width: 46ch; }
-
-    /* Three peer verdicts, so they read as three peers at every width: one
-       row each, judgment word in a column that sizes itself to the widest
-       word, condition beside it. Centered columns capped at 16ch were the
-       shape before, and they broke twice over: at 375px the three items
-       wrapped two-up-one-down and orphaned "Not yet" into a row of its own,
-       and at every width the Canterbury condition set as three ragged
-       centered lines. Rows fix both without a breakpoint, because a row
-       list is already the narrow layout. The items are display: contents so
-       the two columns line up across all three of them; that is safe on a
-       plain div, which carries no role for it to drop. */
-    .verdict { display: grid; grid-template-columns: auto 1fr; gap: .5rem .8rem; align-items: baseline; }
-    .verdict-item { display: contents; }
-    .verdict-figure {
-      font-family: "Unbounded", "Albert Sans", sans-serif; font-weight: 600;
-      font-size: 1.05rem; text-align: left;
-    }
-    .verdict-figure.win { color: var(--gold); }
-    .verdict-caption { color: var(--muted); font-size: .78rem; text-align: left; }
-    .verdict-link { font-size: .85rem; }
-
-    .status {
-      background: var(--nebula); border: 1px solid var(--line); border-radius: 14px;
-      padding: 1.1rem 1.3rem; display: flex; flex-direction: column; gap: .4rem;
-    }
-    .status b { color: var(--gold); font-family: "JetBrains Mono", monospace; font-size: .78rem;
-      letter-spacing: .08em; text-transform: uppercase; }
-    .status p { color: var(--starlight); font-size: .95rem; }
-
-    h2 {
-      font-family: "Unbounded", "Albert Sans", sans-serif;
-      font-weight: 400; font-size: .8rem; letter-spacing: .28em;
-      text-transform: uppercase; color: var(--gold);
-      display: flex; align-items: center; gap: 1rem;
-    }
-    h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-    section { display: flex; flex-direction: column; gap: 1rem; }
+    a { color: var(--gold); }
+    a:hover, a:focus-visible { color: var(--gold-deep); }
     p { color: var(--muted); }
     p strong { color: var(--starlight); font-weight: 500; }
     /* A command and its flag are one token to the reader: never break them.
        Same for a rate and its unit, which wrapped after "0.059" at 1440px. */
     code, .rate { white-space: nowrap; }
-    a { color: var(--gold); }
-    a:hover, a:focus-visible { color: var(--gold-deep); }
-
     .visually-hidden {
       position: absolute; width: 1px; height: 1px; overflow: hidden;
       clip-path: inset(50%); white-space: nowrap;
     }
+
+    /* Hero: the claim, the proof and the command share the first screen.
+       One column below 960px, in reading order: claim, proof, command. */
+    .hero {
+      display: grid; gap: 1.6rem 3.5rem; align-items: center;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "claim" "proof" "run";
+    }
+    @media (min-width: 960px) {
+      .hero {
+        grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+        grid-template-areas: "claim proof" "run proof";
+        align-items: start;
+      }
+      .hero-claim { align-self: end; }
+      .hero-run { align-self: start; }
+      .hero-proof { align-self: center; }
+    }
+    .hero-claim { grid-area: claim; display: flex; flex-direction: column; gap: 1.1rem; }
+    .hero-proof { grid-area: proof; }
+    .hero-run { grid-area: run; display: flex; flex-direction: column; gap: .9rem; }
+    .brand { display: flex; align-items: center; gap: .8rem; }
+    .mark { width: 44px; height: 44px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+    .brand-name {
+      font-family: "Unbounded", "Albert Sans", sans-serif; font-weight: 600;
+      letter-spacing: .02em; font-size: 1.05rem;
+    }
+    .brand-name span { color: var(--gold); }
+    .badge {
+      margin-left: .4rem; padding: .15rem .6rem; border: 1px solid var(--line);
+      border-radius: 99px; font-family: "JetBrains Mono", monospace; font-size: .72rem;
+      color: var(--muted); letter-spacing: .06em; text-transform: uppercase;
+    }
+    h1 {
+      font-family: "Unbounded", "Albert Sans", sans-serif; font-weight: 600;
+      font-size: clamp(2.1rem, 5.6vw, 3.7rem); line-height: 1.08;
+      letter-spacing: -.01em; text-wrap: balance;
+    }
+    h1 em { font-style: normal; color: var(--gold); display: inline-block; }
+    .lede { font-size: 1.12rem; color: var(--starlight); max-width: 38rem; }
+    .lede .pct { color: var(--gold); font-weight: 500; white-space: nowrap; }
+    .lede-note { max-width: 38rem; }
+    /* The one moment of delight: the word the page promises squeezes in as
+       the page loads, from loose to tight, once. Motion is opt-in. */
+    @media (prefers-reduced-motion: no-preference) {
+      h1 em { animation: squeeze 1.1s cubic-bezier(.2, .7, .2, 1) both; }
+      @keyframes squeeze { from { letter-spacing: .14em; opacity: 0; } to { letter-spacing: -.01em; opacity: 1; } }
+      .bar { animation: grow 1s cubic-bezier(.2, .7, .2, 1) both; transform-box: fill-box; transform-origin: 0 50%; }
+      @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+    }
+
+    .chart {
+      background: var(--nebula); border: 1px solid var(--line); border-radius: 18px;
+      padding: 1.4rem 1.5rem 1.2rem;
+      box-shadow: 0 40px 90px -40px rgba(224, 161, 47, .25), 0 30px 80px -30px rgba(0, 0, 0, .8);
+    }
+    .chart figcaption { font-size: .85rem; color: var(--muted); margin-bottom: 1rem; }
+    .chart figcaption strong { color: var(--starlight); font-weight: 500; }
+    .chart svg { display: block; width: 100%; max-width: 380px; height: auto; margin: 0 auto; }
+    .chart text { font-family: "Albert Sans", system-ui, sans-serif; font-size: 15px; fill: var(--muted); }
+    .chart .gt { font-family: "Unbounded", "Albert Sans", sans-serif; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; fill: var(--gold); }
+    .chart .gs { font-size: 13px; }
+    .chart .val { font-family: "JetBrains Mono", monospace; fill: var(--starlight); }
+    .chart .lab.ours, .chart .val.ours { fill: var(--gold); font-weight: 500; }
+    .chart .track { fill: rgba(255, 255, 255, .05); }
+    .chart .bar { fill: var(--bar); }
+    .chart .bar.ours { fill: var(--gold); }
+    .chart-foot { margin-top: .8rem; font-size: .8rem; }
+    @media (max-width: 480px) { .chart { padding: 1.1rem 1rem; } }
+
+    .terminal {
+      position: relative; background: #0f0820; border: 1px solid var(--line); border-radius: 12px;
+    }
+    .terminal pre { border: 0; background: none; padding-right: 4.8rem; }
+    .copy {
+      position: absolute; top: .55rem; right: .55rem;
+      font-family: "JetBrains Mono", monospace; font-size: .72rem; color: var(--starlight);
+      background: var(--raised); border: 1px solid var(--line); border-radius: 8px;
+      padding: .3rem .7rem; cursor: pointer;
+    }
+    .copy:hover { border-color: var(--gold); }
+    .copy:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    /* The button needs JavaScript; without it the block is still selectable text. */
+    .copy[hidden] { display: none; }
+    .hero-links { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; font-size: .92rem; }
+
+    /* Commands are copy-pasted, so they never wrap: the block scrolls
+       sideways instead, and carries tabindex so a keyboard can reach that
+       scroll the way a pointer can. */
+    pre {
+      background: var(--nebula); border: 1px solid var(--line); border-radius: 10px;
+      padding: 1rem 1.1rem; overflow-x: auto;
+      font-family: "JetBrains Mono", monospace; font-size: .8rem; line-height: 1.9;
+      color: var(--starlight);
+    }
+    pre:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+
+    .status {
+      background: var(--nebula); border: 1px solid var(--line); border-left: 3px solid var(--gold);
+      border-radius: 12px; padding: 1rem 1.3rem; max-width: 52rem; margin: 0 auto; width: 100%;
+    }
+    .status b { color: var(--gold); font-family: "JetBrains Mono", monospace; font-size: .78rem;
+      letter-spacing: .08em; text-transform: uppercase; margin-right: .5rem; }
+    .status p { color: var(--starlight); font-size: .95rem; display: inline; }
+
+    section { display: flex; flex-direction: column; gap: 1.4rem; }
+    h2 {
+      font-family: "Unbounded", "Albert Sans", sans-serif; font-weight: 600;
+      font-size: clamp(1.4rem, 3.4vw, 2rem); line-height: 1.2; letter-spacing: -.005em;
+      text-wrap: balance;
+    }
+    .kicker {
+      font-family: "JetBrains Mono", monospace; font-size: .75rem; letter-spacing: .2em;
+      text-transform: uppercase; color: var(--gold);
+    }
+    .section-head { display: flex; flex-direction: column; gap: .5rem; }
+    .section-head p { max-width: 44rem; }
+
+    .cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15.5rem, 1fr)); }
+    .card {
+      background: var(--nebula); border: 1px solid var(--line); border-radius: 14px;
+      padding: 1.2rem 1.3rem; display: flex; flex-direction: column; gap: .5rem;
+    }
+    .card h3 { font-family: "Unbounded", "Albert Sans", sans-serif; font-weight: 400; font-size: .95rem; color: var(--starlight); }
+    .card p { font-size: .93rem; }
+    .card .tag { font-family: "JetBrains Mono", monospace; font-size: .72rem; color: var(--gold); letter-spacing: .08em; text-transform: uppercase; }
+    .prose { display: flex; flex-direction: column; gap: 1rem; max-width: 44rem; }
+
     .scroll { overflow-x: auto; }
     .scroll:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
     .bench { width: 100%; max-width: 34rem; border-collapse: collapse; font-size: .85rem; }
@@ -144,21 +230,37 @@
     .bench td { font-family: "JetBrains Mono", monospace; color: var(--muted); }
     .bench .ours, .bench thead th.ours { color: var(--gold); font-weight: 500; }
 
-    /* Commands are copy-pasted, so they never wrap: the block scrolls
-       sideways instead, and carries tabindex so a keyboard can reach that
-       scroll the way a pointer can. */
-    pre {
-      background: var(--nebula); border: 1px solid var(--line); border-radius: 10px;
-      padding: 1rem 1.1rem; overflow-x: auto;
-      font-family: "JetBrains Mono", monospace; font-size: .8rem; line-height: 1.9;
-      color: var(--starlight);
+    /* Three peer verdicts, so they read as three peers at every width: one
+       row each, judgment word in a column that sizes itself to the widest
+       word, condition beside it. The items are display: contents so the two
+       columns line up across all three of them; that is safe on a plain
+       div, which carries no role for it to drop. */
+    .verdict { display: grid; grid-template-columns: auto 1fr; gap: .5rem .8rem; align-items: baseline; }
+    .verdict-item { display: contents; }
+    .verdict-figure {
+      font-family: "Unbounded", "Albert Sans", sans-serif; font-weight: 600;
+      font-size: 1.05rem; text-align: left;
     }
-    pre:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+    .verdict-figure.win { color: var(--gold); }
+    .verdict-caption { color: var(--muted); font-size: .85rem; text-align: left; }
 
-    .principles { list-style: none; display: flex; flex-direction: column; gap: .6rem; padding: 0; }
-    .principles li { color: var(--muted); padding-left: 1.4rem; position: relative; }
-    /* The marker is a glyph, not prose, so it is spelled as an escape. */
-    .principles li::before { content: "\2014"; position: absolute; left: 0; color: var(--gold); }
+    details.full {
+      background: var(--nebula); border: 1px solid var(--line); border-radius: 14px; padding: 0 1.3rem;
+    }
+    details.full > summary {
+      cursor: pointer; padding: 1rem 0; font-weight: 500; color: var(--starlight); list-style-position: outside;
+    }
+    details.full > summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; border-radius: 6px; }
+    details.full[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 1.2rem; }
+    details.full .inner { display: flex; flex-direction: column; gap: 1.1rem; padding-bottom: 1.4rem; max-width: 44rem; }
+    .small-print { font-size: .9rem; }
+
+    .principles { list-style: none; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); }
+    .principles li {
+      background: var(--nebula); border: 1px solid var(--line); border-radius: 14px;
+      padding: 1.1rem 1.3rem; color: var(--muted); font-size: .93rem;
+    }
+    .principles li strong { display: block; color: var(--starlight); font-weight: 500; margin-bottom: .3rem; }
 
     .links { display: flex; flex-wrap: wrap; gap: .7rem; }
     .links a {
@@ -183,329 +285,589 @@
       <a href="https://github.com/bugabinga/mothergod">Source</a>
     </nav>
     <main>
-      <header>
-        <img
-          class="mark"
-          src="/logo.svg"
-          alt="mothergod: chevrons compressing the golden byte"
-        >
-        <h1>mother<span style="color: var(--gold)">god</span></h1>
-        <p class="tagline">
-          A general-purpose lossless compressor in Rust, built for compression
-          ratio rather than speed, and meant to be judged on bits per byte
-          against <code>zstd -19</code> and <code>xz -9e</code>.
-        </p>
-        <div class="verdict" role="group" aria-label="Verdict at a glance">
-          <div class="verdict-item">
-            <span class="verdict-figure win">Wins</span>
-            <span class="verdict-caption">Canterbury, vs <code>zstd -19</code>
-              and
-              <code>xz -9e</code></span>
+      <div class="hero">
+        <div class="hero-claim">
+          <div class="brand">
+            <img
+              class="mark"
+              src="/logo.svg"
+              alt="mothergod: chevrons compressing the golden byte"
+            >
+            <span class="brand-name">mother<span>god</span></span>
+            <span class="badge">pre-alpha</span>
           </div>
-          <div class="verdict-item">
-            <span class="verdict-figure">Splits</span>
-            <span class="verdict-caption">Silesia, beats <code>zstd -19</code>,
-              trails
-              <code>xz -9e</code></span>
-          </div>
-          <div class="verdict-item">
-            <span class="verdict-figure">Not yet</span>
-            <span class="verdict-caption">pre-alpha, no release</span>
-          </div>
+          <h1><em>Smaller</em> files than gzip, zstd or xz.</h1>
+          <p class="lede">
+            A lossless compressor in Rust, built for ratio first. At its top
+            level, <code>-4</code>, it writes Silesia
+            <span class="pct">17%</span> smaller than <code>xz -9e</code>, and
+            Canterbury <span class="pct">25%</span> smaller.
+          </p>
+          <p class="lede-note">
+            The price is time: <code>-4</code> is slow, and
+            <a href="#costs">what it costs</a> is the next section, not a
+            footnote.
+          </p>
         </div>
-        <p class="verdict-link"><a href="#measured">See the numbers ↓</a></p>
-      </header>
+
+        <figure class="chart hero-proof">
+          <figcaption>
+            <strong>Compressed size in bits per byte</strong>, shorter is
+            better. One preset per tool (the labels), one run, two public
+            corpora.
+          </figcaption>
+          <svg
+            viewBox="0 0 360 386"
+            role="group"
+            aria-label="Bar chart of bits per byte on Silesia and Canterbury: mothergod -4, xz -9e, zstd -22 and gzip -9; mothergod -4 is the shortest bar on both"
+          >
+            <g data-corpus="Silesia">
+              <text class="gt" x="0" y="14">Silesia</text>
+              <text class="gs" x="360" y="14" text-anchor="end">
+                212 MB, 12 files
+              </text>
+              <text class="lab ours" x="0" y="42">mothergod -4</text>
+              <text class="val ours" x="360" y="42" text-anchor="end">
+                1.521
+              </text>
+              <rect
+                class="track"
+                x="0"
+                y="49"
+                width="360"
+                height="9"
+                rx="4.5"
+              />
+              <rect
+                class="bar ours"
+                style="animation-delay:0ms"
+                x="0"
+                y="49"
+                width="210.6"
+                height="9"
+                rx="4.5"
+              />
+              <text class="lab" x="0" y="82">xz -9e</text>
+              <text class="val" x="360" y="82" text-anchor="end">1.829</text>
+              <rect
+                class="track"
+                x="0"
+                y="89"
+                width="360"
+                height="9"
+                rx="4.5"
+              />
+              <rect
+                class="bar"
+                style="animation-delay:90ms"
+                x="0"
+                y="89"
+                width="253.3"
+                height="9"
+                rx="4.5"
+              />
+              <text class="lab" x="0" y="122">zstd -22</text>
+              <text class="val" x="360" y="122" text-anchor="end">1.977</text>
+              <rect
+                class="track"
+                x="0"
+                y="129"
+                width="360"
+                height="9"
+                rx="4.5"
+              />
+              <rect
+                class="bar"
+                style="animation-delay:180ms"
+                x="0"
+                y="129"
+                width="273.7"
+                height="9"
+                rx="4.5"
+              />
+              <text class="lab" x="0" y="162">gzip -9</text>
+              <text class="val" x="360" y="162" text-anchor="end">2.553</text>
+              <rect
+                class="track"
+                x="0"
+                y="169"
+                width="360"
+                height="9"
+                rx="4.5"
+              />
+              <rect
+                class="bar"
+                style="animation-delay:270ms"
+                x="0"
+                y="169"
+                width="353.5"
+                height="9"
+                rx="4.5"
+              />
+            </g>
+            <g data-corpus="Canterbury">
+              <text class="gt" x="0" y="218">Canterbury</text>
+              <text class="gs" x="360" y="218" text-anchor="end">
+                2.8 MB, 11 files
+              </text>
+              <text class="lab ours" x="0" y="246">mothergod -4</text>
+              <text class="val ours" x="360" y="246" text-anchor="end">
+                1.048
+              </text>
+              <rect
+                class="track"
+                x="0"
+                y="253"
+                width="360"
+                height="9"
+                rx="4.5"
+              />
+              <rect
+                class="bar ours"
+                style="animation-delay:0ms"
+                x="0"
+                y="253"
+                width="145.1"
+                height="9"
+                rx="4.5"
+              />
+              <text class="lab" x="0" y="286">xz -9e</text>
+              <text class="val" x="360" y="286" text-anchor="end">1.404</text>
+              <rect
+                class="track"
+                x="0"
+                y="293"
+                width="360"
+                height="9"
+                rx="4.5"
+              />
+              <rect
+                class="bar"
+                style="animation-delay:90ms"
+                x="0"
+                y="293"
+                width="194.4"
+                height="9"
+                rx="4.5"
+              />
+              <text class="lab" x="0" y="326">zstd -22</text>
+              <text class="val" x="360" y="326" text-anchor="end">1.469</text>
+              <rect
+                class="track"
+                x="0"
+                y="333"
+                width="360"
+                height="9"
+                rx="4.5"
+              />
+              <rect
+                class="bar"
+                style="animation-delay:180ms"
+                x="0"
+                y="333"
+                width="203.4"
+                height="9"
+                rx="4.5"
+              />
+              <text class="lab" x="0" y="366">gzip -9</text>
+              <text class="val" x="360" y="366" text-anchor="end">2.079</text>
+              <rect
+                class="track"
+                x="0"
+                y="373"
+                width="360"
+                height="9"
+                rx="4.5"
+              />
+              <rect
+                class="bar"
+                style="animation-delay:270ms"
+                x="0"
+                y="373"
+                width="287.9"
+                height="9"
+                rx="4.5"
+              />
+            </g>
+          </svg>
+          <p class="chart-foot">
+            Bars start at zero. Every level of all three tools was measured and
+            none beats <code>-4</code> on either corpus; the
+            <a
+              href="https://github.com/bugabinga/mothergod/blob/main/docs/benchmarks/README.md"
+            >benchmark reports</a> list them all, and the
+            <a href="#default-level">table below</a> has the default level.
+          </p>
+        </figure>
+
+        <div class="hero-run">
+          <div class="terminal">
+            <pre
+              tabindex="0"
+              role="region"
+              aria-label="Commands to build mothergod"
+              id="build-commands"
+            >git clone https://github.com/bugabinga/mothergod
+cd mothergod
+cargo build --release --bin mothergod</pre>
+            <button class="copy" type="button" id="copy-build" hidden>
+              Copy
+            </button>
+          </div>
+          <p class="hero-links">
+            <a href="#try-it">Run it on your own file ↓</a>
+            <a href="/status">Is it ready? Live status</a>
+          </p>
+        </div>
+      </div>
 
       <div class="status">
-        <b>Status</b>
+        <b>Pre-alpha</b>
         <p>
-          <strong>Pre-alpha: no release, no packaged binary, no version
-            tag.</strong> The first release waits on the
-          <a href="#speed-bar">speed bar</a>. The container format (version 26)
-          is specified and versioned, not frozen. Before the first release, each
-          format change retires the version before it, so the next build that
-          changes the format will not read a file you compress today. After
-          that, until 1.0 a version can still be retired; from 1.0 on, none ever
-          is. The
+          No release, no packaged binary, no version tag. The container format
+          (version 26) is specified and versioned, not frozen: until 1.0 a
+          version can still be retired, so a file you compress today may not
+          read back in a later build. The
           <a
             href="https://github.com/bugabinga/mothergod/blob/main/docs/format/SPEC.md"
-          >format spec</a> states the rules. The API, the CLI and the ratio
-          below still move too. Do not use this for data you care about yet.
+          >format spec</a> has the exact rules. Do not use this for data you
+          care about yet.
         </p>
       </div>
 
-      <section>
-        <h2>What this is</h2>
-        <p>
-          Compression runs in three stages. First, reversible transforms
-          rearrange bytes to expose patterns a plain byte-by-byte view hides.
-          Second, an LZ stage finds repeated stretches of the input and works
-          out the cheapest way to describe them, including cheap references back
-          to a handful of recently used distances. Third, an arithmetic coder
-          encodes what remains, blending predictions from several models and
-          adjusting that blend as it reads. Ratio came first, so judge it on
-          bits per byte; the speed section below says what that order cost.
-          Every design decision traces to a recorded experiment in the <a
-            href="https://github.com/bugabinga/mothergod/blob/main/research/JOURNAL.md"
-          >research journal</a>, rejections included.
-        </p>
-      </section>
-
-      <section id="measured">
-        <h2>Measured</h2>
-        <p>
-          Aggregate bits per byte on the two named corpora, lower is better.
-          Canterbury is 11 files and 2.8 MB, Silesia is 12 files and 212 MB;
-          both are pinned by URL and SHA-256, fetched at measurement time and
-          never committed. Measured 2026-12-18 against <code>gzip 1.14</code>,
-          <code>Zstandard 1.6.0</code> and <code>XZ Utils 5.8.3</code>, at the
-          flags in the header row.
-        </p>
-        <div
-          class="scroll"
-          tabindex="0"
-          role="region"
-          aria-labelledby="measured-caption"
-        >
-          <table class="bench">
-            <caption id="measured-caption" class="visually-hidden">
-              Aggregate bits per byte by corpus and compressor
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">corpus</th>
-                <th scope="col" class="ours">mothergod -3</th>
-                <th scope="col">gzip -9</th>
-                <th scope="col">zstd -19</th>
-                <th scope="col">xz -9e</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Canterbury</th>
-                <td class="ours">1.353</td>
-                <td>2.079</td>
-                <td>1.470</td>
-                <td>1.404</td>
-              </tr>
-              <tr>
-                <th scope="row">Silesia</th>
-                <td class="ours">1.985</td>
-                <td>2.553</td>
-                <td>1.997</td>
-                <td>1.829</td>
-              </tr>
-            </tbody>
-          </table>
+      <section id="costs">
+        <div class="section-head">
+          <span class="kicker">The price</span>
+          <h2>Slow, and hungry for memory</h2>
+          <p>
+            Ratio came first and speed paid for it. That is the trade, stated
+            before you build anything.
+          </p>
         </div>
-        <p>
-          Read it honestly: mothergod beats both <code>zstd -19</code> and
-          <code>xz -9e</code> in aggregate on Canterbury; on Silesia it beats
-          <code>zstd -19</code> and loses to <code>xz -9e</code>. Its slowest
-          level, <code>-4</code>, writes both corpora smaller than any level of
-          <code>gzip</code>, <code>zstd</code> or <code>xz</code> in the same
-          run, and pays for that in decode time, quoted under
-          <a href="#try-it">Try it</a>. Per file, against whichever of the two
-          is stronger on that file, it wins 3 of 11 on Canterbury and 1 of 12 on
-          Silesia. The wins are Canterbury's <code>asyoulik.txt</code> play,
-          <code>cp.html</code> page and <code>kennedy.xls</code> spreadsheet,
-          and Silesia's <code>ooffice</code> library. The widest losses are
-          Silesia's <code>sao</code> star catalog and <code>mozilla</code>
-          install archive, and Canterbury's <code>sum</code> executable. Closing
-          Silesia is open-ended research with no date attached. The per-file
-          tables and the throughput columns are in
-          <a
-            href="https://github.com/bugabinga/mothergod/blob/main/docs/benchmarks/canterbury.md"
-          ><code>docs/benchmarks/canterbury.md</code></a> and
-          <a
-            href="https://github.com/bugabinga/mothergod/blob/main/docs/benchmarks/silesia.md"
-          ><code>silesia.md</code></a>, and the commands that regenerate them
-          are in
-          <a
-            href="https://github.com/bugabinga/mothergod/blob/main/docs/benchmarks/README.md#regenerating"
-          >the benchmarks README</a>.
-        </p>
+        <div class="cards">
+          <div class="card">
+            <span class="tag">Write</span>
+            <h3>Encoding is the long wait</h3>
+            <p>
+              The optimal parse and the context-mixing model are what make files
+              small. Encoding runs on up to two cores.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag">Read</span>
+            <h3>Decoding is slow too</h3>
+            <p>
+              At <code>-4</code> every byte goes through the model again on the
+              way back. Decoding runs on one core.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag">Memory</span>
+            <h3>Memory is the second bill</h3>
+            <p>
+              Hundreds of MiB where <code>gzip</code> needs two. The numbers are
+              below.
+            </p>
+          </div>
+        </div>
+        <div class="prose">
+          <p>
+            On Silesia, <code>-4</code> writes 1.521 bits/byte at 0.033 MB/s and
+            reads it back at 0.089 MB/s, timed on another machine than the rates
+            in the table below; on that machine,
+            <code>xz -9e</code> writes at 1.858 MB/s and reads at 116.880 MB/s.
+          </p>
+          <p>
+            If speed is what keeps you from using mothergod,
+            <a href="https://github.com/bugabinga/mothergod/issues/new/choose"
+            >open an issue</a> and say so. Speed heads the
+            <a
+              href="https://github.com/bugabinga/mothergod/blob/main/ROADMAP.md#m9-speed-adr-0084"
+            >roadmap</a>, and the first release waits on it.
+          </p>
+        </div>
       </section>
 
-      <section>
-        <h2>Speed</h2>
-        <p>
-          Slow, and that is the honest headline, even with two cores helping:
-          mothergod encodes on up to two cores and decodes on one. The reports
-          time it one file at a time, with nothing else running, on one CI
-          machine (AMD EPYC 7763 64-Core Processor, 4 logical cores), so each
-          rate is comparable between files. A one-core machine encodes slower
-          than these rates.
-        </p>
-        <table class="bench" id="speed">
-          <caption class="visually-hidden">
-            Aggregate encode and decode throughput by corpus, same run as the
-            Measured table
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">corpus</th>
-              <th scope="col">encode MB/s</th>
-              <th scope="col">decode MB/s</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Canterbury</th>
-              <td>0.861</td>
-              <td>30.786</td>
-            </tr>
-            <tr>
-              <th scope="row">Silesia</th>
-              <td>1.301</td>
-              <td>29.539</td>
-            </tr>
-          </tbody>
-        </table>
-        <p>
-          Silesia's 212 MB took under five minutes to compress and about ten
-          seconds to read back. Encoding carries the optimal parse, so it runs
-          about twenty times slower than decoding. In the same run,
-          <code>xz -9e</code> encoded Silesia at 1.898 MB/s and decoded it at
-          103.326 MB/s, more than a quarter faster to encode and more than twice
-          as fast to decode. Memory is the second price: peak memory on Silesia
-          was 892.3 MiB, against 568.0 MiB for
-          <code>xz -9e</code>. The reports set every level of gzip, zstd and xz
-          beside mothergod.
-        </p>
-        <p id="speed-bar">
-          Speed heads the
-          <a
-            href="https://github.com/bugabinga/mothergod/blob/main/ROADMAP.md#m9-speed-adr-0084"
-          >roadmap</a>: the first release waits until the default level encodes
-          and decodes at half of <code>xz -9e</code>'s speed or better on both
-          corpora, in the same run, while still beating
-          <code>zstd -19</code> on each.
-        </p>
-        <p>
-          One caveat the reports state themselves: these are single-run figures
-          from one machine, not a cross-machine claim. One more worth adding: an
-          aggregate is total bytes over total time, so it is not a typical file.
-          Per-file decode rates in those reports run from
-          <span class="rate">1.4 to 92.5 MB/s</span>. If speed is what keeps you
-          from using mothergod,
-          <a href="https://github.com/bugabinga/mothergod/issues/new/choose"
-          >open an issue</a> and say so.
-        </p>
+      <section id="levels">
+        <div class="section-head">
+          <span class="kicker">Levels</span>
+          <h2>Four levels, and no tuning knobs</h2>
+          <p>
+            The default is <code>-3</code>. Pick a faster level to shorten the
+            wait, or <code>-4</code> for the smallest file. Every level writes
+            frames the one decoder reads.
+          </p>
+        </div>
+        <div class="prose">
+          <p>
+            On Silesia, <code>-2</code> writes 2.196 bits/byte at 3.920 MB/s and
+            <code>-1</code> writes 2.372 bits/byte at 5.631 MB/s, against the
+            default <code>-3</code>'s 1.985 bits/byte at 1.301 MB/s.
+            <code>zstd -6</code> still writes smaller files than <code
+            >-1</code>, and faster: the levels shorten the wait, they do not
+            make mothergod fast.
+          </p>
+        </div>
+      </section>
+
+      <section id="default-level">
+        <div class="section-head">
+          <span class="kicker">The default level</span>
+          <h2>Where <code>-3</code> stands, in full</h2>
+        </div>
+        <details class="full">
+          <summary>
+            Sizes, speeds and memory of the default level, both corpora
+          </summary>
+          <div class="inner">
+            <p>
+              Aggregate bits per byte on the two named corpora, lower is better.
+              Canterbury is 11 files and 2.8 MB, Silesia is 12 files and 212 MB;
+              both are pinned by URL and SHA-256, fetched at measurement time
+              and never committed. Measured 2026-12-18 against
+              <code>gzip 1.14</code>, <code>Zstandard 1.6.0</code> and
+              <code>XZ Utils 5.8.3</code>, at the flags in the header row.
+            </p>
+            <div
+              class="scroll"
+              tabindex="0"
+              role="region"
+              aria-labelledby="measured-caption"
+            >
+              <table class="bench">
+                <caption id="measured-caption" class="visually-hidden">
+                  Aggregate bits per byte by corpus and compressor
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">corpus</th>
+                    <th scope="col" class="ours">mothergod -3</th>
+                    <th scope="col">gzip -9</th>
+                    <th scope="col">zstd -19</th>
+                    <th scope="col">xz -9e</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Canterbury</th>
+                    <td class="ours">1.353</td>
+                    <td>2.079</td>
+                    <td>1.470</td>
+                    <td>1.404</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Silesia</th>
+                    <td class="ours">1.985</td>
+                    <td>2.553</td>
+                    <td>1.997</td>
+                    <td>1.829</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="verdict" role="group" aria-label="Verdict at a glance">
+              <div class="verdict-item">
+                <span class="verdict-figure win">Wins</span>
+                <span class="verdict-caption">Canterbury, vs <code>zstd
+                    -19</code>
+                  and
+                  <code>xz -9e</code></span>
+              </div>
+              <div class="verdict-item">
+                <span class="verdict-figure">Splits</span>
+                <span class="verdict-caption">Silesia, beats <code>zstd
+                    -19</code>, trails
+                  <code>xz -9e</code></span>
+              </div>
+              <div class="verdict-item">
+                <span class="verdict-figure">Not yet</span>
+                <span class="verdict-caption">pre-alpha, no release</span>
+              </div>
+            </div>
+            <p>
+              The reports time mothergod one file at a time, with nothing else
+              running, on one CI machine (AMD EPYC 7763 64-Core Processor, 4
+              logical cores), so each rate is comparable between files. A
+              one-core machine encodes slower than these rates. These are
+              single-run figures from one machine, not a cross-machine claim.
+            </p>
+            <table class="bench" id="speed">
+              <caption class="visually-hidden">
+                Aggregate encode and decode throughput by corpus, same run as
+                the sizes table
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">corpus</th>
+                  <th scope="col">encode MB/s</th>
+                  <th scope="col">decode MB/s</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Canterbury</th>
+                  <td>0.861</td>
+                  <td>30.786</td>
+                </tr>
+                <tr>
+                  <th scope="row">Silesia</th>
+                  <td>1.301</td>
+                  <td>29.539</td>
+                </tr>
+              </tbody>
+            </table>
+            <p>
+              Silesia's 212 MB took under five minutes to compress and about ten
+              seconds to read back. Encoding carries the optimal parse, so it
+              runs about twenty times slower than decoding. In the same run,
+              <code>xz -9e</code> encoded Silesia at 1.898 MB/s and decoded it
+              at 103.326 MB/s, more than a quarter faster to encode and more
+              than twice as fast to decode. Memory is the second price: peak
+              memory on Silesia was 892.3 MiB, against 568.0 MiB for
+              <code>xz -9e</code>.
+            </p>
+            <p>
+              Per file, against whichever of <code>zstd -19</code> and
+              <code>xz -9e</code> is stronger on that file, the default level
+              wins 3 of 11 on Canterbury and 1 of 12 on Silesia. The wins are
+              Canterbury's <code>asyoulik.txt</code> play, <code>cp.html</code>
+              page and <code>kennedy.xls</code> spreadsheet, and Silesia's
+              <code>ooffice</code> library. The widest losses are Silesia's
+              <code>sao</code> star catalog and <code>mozilla</code> install
+              archive, and Canterbury's <code>sum</code> executable. Closing
+              Silesia is open-ended research with no date attached. An aggregate
+              is total bytes over total time, so it is not a typical file:
+              per-file decode rates in the reports run from
+              <span class="rate">1.4 to 92.5 MB/s</span>.
+            </p>
+            <p class="small-print">
+              The first release waits until the default level encodes and
+              decodes at half of <code>xz -9e</code>'s speed or better on both
+              corpora, in the same run, while still beating
+              <code>zstd -19</code> on each. Per-file tables, throughput and the
+              commands that regenerate every number are in
+              <a
+                href="https://github.com/bugabinga/mothergod/blob/main/docs/benchmarks/canterbury.md"
+              ><code>docs/benchmarks/canterbury.md</code></a>,
+              <a
+                href="https://github.com/bugabinga/mothergod/blob/main/docs/benchmarks/silesia.md"
+              ><code>silesia.md</code></a> and
+              <a
+                href="https://github.com/bugabinga/mothergod/blob/main/docs/benchmarks/README.md#regenerating"
+              >the benchmarks README</a>.
+            </p>
+          </div>
+        </details>
       </section>
 
       <!-- Addressable because /status's "Can I use this yet?" card sends
            the reader here for the only way to run it (issue #692). -->
       <section id="try-it">
-        <h2>Try it</h2>
-        <p>
-          There is no download: no release, no tag, no package. Building it
-          yourself is the only way to run it, and the core crate has zero
-          runtime dependencies, so this compiles exactly one crate. The test
-          suite runs weekly on Linux, Windows and macOS, each on x64 and ARM64,
-          and on Android and FreeBSD, x64 only; the
-          <a
-            href="https://github.com/bugabinga/mothergod/blob/main/docs/TESTING.md#current-automated-cadence"
-          >lane table</a>
-          lists every one.
-        </p>
-        <pre
-          tabindex="0"
-          role="region"
-          aria-label="Commands to build mothergod"
-        >git clone https://github.com/bugabinga/mothergod
-cd mothergod
-cargo build --release --bin mothergod</pre>
-        <p>
-          The first run needs no file of yours, because the clone ships one:
-        </p>
-        <pre
-          tabindex="0"
-          role="region"
-          aria-label="A first run on the clone's LICENSE file, and what it prints"
-        >$ ./target/release/mothergod -v -c LICENSE &gt; /dev/null
+        <div class="section-head">
+          <span class="kicker">Try it</span>
+          <h2>Build it, then round-trip a file</h2>
+          <p>
+            There is no download: no release, no tag, no package. Building it
+            yourself is the only way to run it, and the core crate has zero
+            runtime dependencies, so this compiles exactly one crate. The
+            commands are the block at the top of the page. The test suite runs
+            weekly on Linux, Windows and macOS, each on x64 and ARM64, and on
+            Android and FreeBSD, x64 only; the
+            <a
+              href="https://github.com/bugabinga/mothergod/blob/main/docs/TESTING.md#current-automated-cadence"
+            >lane table</a>
+            lists every one.
+          </p>
+        </div>
+        <div class="prose">
+          <p>
+            The first run needs no file of yours, because the clone ships one:
+          </p>
+          <pre
+            tabindex="0"
+            role="region"
+            aria-label="A first run on the clone's LICENSE file, and what it prints"
+          >$ ./target/release/mothergod -v -c LICENSE &gt; /dev/null
 mothergod: LICENSE: 1074 -&gt; 681 bytes (63.4%)</pre>
-        <p>
-          <code>-v</code> asked for that line; without it, a run that worked
-          prints nothing. <code>-c</code> sent the compressed bytes to stdout,
-          which <code>/dev/null</code> swallowed, so the run writes no file and
-          repeats cleanly. One 1 KB file is a smoke test, not a benchmark; the
-          tables above are the benchmark. Then round-trip something of yours:
-        </p>
-        <pre
-          tabindex="0"
-          role="region"
-          aria-label="Commands to round-trip a file"
-        >./target/release/mothergod    &lt; FILE      &gt; FILE.mgdc
+          <p>
+            <code>-v</code> asked for that line; without it, a run that worked
+            prints nothing. <code>-c</code> sent the compressed bytes to stdout,
+            which <code>/dev/null</code> swallowed, so the run writes no file
+            and repeats cleanly. One 1 KB file is a smoke test, not a benchmark.
+            Then round-trip something of yours:
+          </p>
+          <pre
+            tabindex="0"
+            role="region"
+            aria-label="Commands to round-trip a file"
+          >./target/release/mothergod    &lt; FILE      &gt; FILE.mgdc
 ./target/release/mothergod -d &lt; FILE.mgdc &gt; FILE.out
 cmp FILE FILE.out</pre>
-        <p>
-          The CLI speaks the grammar <code>gzip</code>, <code>xz</code> and
-          <code>zstd</code> already taught you: it compresses, <code>-d</code>
-          decompresses, stdin to stdout when you name no file. That last line is
-          the point of running it at all, and <code>cmp</code> printing nothing
-          is it passing. Given a file, it writes <code>&lt;file&gt;.mgdc</code>
-          beside it, and unlike <code>gzip</code> it never deletes the input. It
-          is a compressor, not an archiver, so a folder goes through
-          <code>tar</code> first, as with <code>xz</code> and
-          <code>zstd</code>: pipe <code>tar -cf - DIR</code> into it.
-          <code>--help</code> lists the rest on one screen: flags you know from
-          <code>gzip</code>, four encoder levels, and no tuning knobs. On
-          Silesia, <code>-2</code> writes 2.196 bits/byte at 3.920 MB/s and
-          <code>-1</code> writes 2.372 bits/byte at 5.631 MB/s, against the
-          default <code>-3</code>'s 1.985 bits/byte at 1.301 MB/s.
-          <code>zstd -6</code> still writes smaller files than <code>-1</code>,
-          and faster: the levels shorten the wait, they do not make mothergod
-          fast. <code>-4</code> goes the other way: it also codes every byte
-          through one context-mixing model and keeps that file where it is
-          smaller. On Silesia, <code>-4</code> writes 1.521 bits/byte at 0.033
-          MB/s and reads it back at 0.089 MB/s, timed on another machine than
-          the rates above; on that machine,
-          <code>xz -9e</code> writes at 1.858 MB/s and reads at 116.880 MB/s.
-          Every level writes frames the one decoder reads.
-          <code>--version</code> also prints the format version the build reads;
-          put it in a bug report.
-        </p>
+          <p>
+            The CLI speaks the grammar <code>gzip</code>, <code>xz</code> and
+            <code>zstd</code> already taught you: it compresses, <code>-d</code>
+            decompresses, stdin to stdout when you name no file. <code
+            >cmp</code>
+            printing nothing is the round trip passing. Given a file, it writes
+            <code>&lt;file&gt;.mgdc</code> beside it, and unlike
+            <code>gzip</code> it never deletes the input. It is a compressor,
+            not an archiver, so a folder goes through <code>tar</code> first, as
+            with <code>xz</code> and <code>zstd</code>: pipe
+            <code>tar -cf - DIR</code> into it. <code>--help</code> lists the
+            rest on one screen: flags you know from <code>gzip</code>, four
+            encoder levels, and no tuning knobs. <code>--version</code> also
+            prints the format version the build reads; put it in a bug report.
+          </p>
+        </div>
       </section>
 
-      <section>
-        <h2>Who builds it</h2>
-        <p>
-          mothergod began as an autoresearch loop. On 2026-08-19 one Claude
-          session ran about 40 iterations of propose, score bits per byte on
-          validation data, keep or reject, record; a proposed filter had to
-          invert first. Bits per byte is also the metric
-          <a href="https://github.com/karpathy/autoresearch"
-          >karpathy/autoresearch</a> minimizes, on language models instead of
-          files. That harness is preserved at commit
-          <a
-            href="https://github.com/bugabinga/mothergod/tree/1a3b1c8/research/imports/session-1"
-          ><code>1a3b1c8</code></a>, and its findings open the research journal.
-          The loop still runs; around it grew a versioned format, a decoder
-          fuzzed against hostile input, and review by an agent that did not
-          write the change.
-        </p>
-        <p>
-          Day-to-day development is done by Claude agents running on GitHub
-          Actions: triage, implementation, adversarial code review, research,
-          releases. Slowly, in public, like a real team would. A human operator
-          holds the veto and the keys. That is the second experiment in this
-          repository, and the table above is the first one's report card. How it
-          works:
-          <a
-            href="https://github.com/bugabinga/mothergod/blob/main/agents/GOVERNANCE.md"
-          >agents/GOVERNANCE.md</a>, and the seats are listed on the
-          <a href="/agents">agents page</a>. What it has decided, and what it
-          later reversed, is on the <a href="/decisions">decisions page</a>.
-        </p>
+      <section id="who">
+        <div class="section-head">
+          <span class="kicker">Who builds it</span>
+          <h2>A compressor written and reviewed by agents, in public</h2>
+        </div>
+        <div class="prose">
+          <p>
+            mothergod began as an autoresearch loop. On 2026-08-19 one Claude
+            session ran about 40 iterations of propose, score bits per byte on
+            validation data, keep or reject, record; a proposed filter had to
+            invert first. Bits per byte is also the metric
+            <a href="https://github.com/karpathy/autoresearch"
+            >karpathy/autoresearch</a> minimizes, on language models instead of
+            files. That harness is preserved at commit
+            <a
+              href="https://github.com/bugabinga/mothergod/tree/1a3b1c8/research/imports/session-1"
+            ><code>1a3b1c8</code></a>, and its findings open the research
+            journal.
+          </p>
+          <p>
+            Day-to-day development is done by Claude agents running on GitHub
+            Actions: triage, implementation, adversarial code review, research,
+            releases. Slowly, in public, like a real team would. A human
+            operator holds the veto and the keys. How it works:
+            <a
+              href="https://github.com/bugabinga/mothergod/blob/main/agents/GOVERNANCE.md"
+            >agents/GOVERNANCE.md</a>, and the seats are listed on the
+            <a href="/agents">agents page</a>. What it has decided, and what it
+            later reversed, is on the <a href="/decisions">decisions page</a>.
+          </p>
+        </div>
       </section>
 
-      <section>
-        <h2>Principles</h2>
+      <section id="trust">
+        <div class="section-head">
+          <span class="kicker">Can you trust it</span>
+          <h2>Four rules the repository enforces on itself</h2>
+          <p>
+            Cumulative fuzz time, the crash count and the mutation score run
+            live on <a href="/status#trust-section">the status page</a>.
+          </p>
+        </div>
         <ul class="principles">
           <li>
-            Lossless is sacred: the decoder never panics on any input,
-            adversarial or not. Backed by 4 fuzz targets, including
+            <strong>Lossless is sacred.</strong>
+            The decoder never panics on any input, adversarial or not. Backed by
+            4 fuzz targets, including
             <a
               href="https://github.com/bugabinga/mothergod/blob/main/fuzz/fuzz_targets/decode_arbitrary.rs"
             ><code>decode_arbitrary</code></a>, plus an
@@ -515,17 +877,14 @@ cmp FILE FILE.out</pre>
             <a
               href="https://github.com/bugabinga/mothergod/blob/main/tests/torture.rs"
             >torture suite</a> that feed it truncated and bit-flipped input on
-            purpose. Every frame ends in a CRC-32 of its own bytes, so a file
-            damaged on disk or in transit by a flipped bit fails with an error,
-            never decodes to output that looks fine and is not. Once a month, a
-            sweep plants small bugs across the whole codec, one at a time, and
-            counts how many the tests catch. Cumulative fuzz time, the crash
-            count and that mutation score run live on
-            <a href="/status#trust-section">the status page</a>.
+            purpose. Every frame ends in a CRC-32 of its own bytes, so a damaged
+            file fails with an error and never decodes to output that looks fine
+            and is not. Once a month, a sweep plants small bugs across the whole
+            codec, one at a time, and counts how many the tests catch.
           </li>
           <li>
-            Every benchmark claim names its corpus; a ratio without a corpus is
-            not a claim.
+            <strong>Every benchmark claim names its corpus.</strong>
+            A ratio without a corpus is not a claim.
             <a
               href="https://github.com/bugabinga/mothergod/blob/main/bench/corpus.toml"
             ><code>bench/corpus.toml</code></a> pins the 13 archives behind
@@ -535,8 +894,7 @@ cmp FILE FILE.out</pre>
             >corpus policy</a>.
           </li>
           <li>
-            Every experiment, accepted or rejected, is recorded: rejections are
-            knowledge too.
+            <strong>Every experiment is recorded, rejections too.</strong>
             <a
               href="https://github.com/bugabinga/mothergod/blob/main/research/progress.jsonl"
             ><code>research/progress.jsonl</code></a> holds at least 160
@@ -544,8 +902,7 @@ cmp FILE FILE.out</pre>
             tested and why it worked or failed.
           </li>
           <li>
-            Verification is independent of the proposer: agents never grade
-            their own work.
+            <strong>Verification is independent of the proposer.</strong>
             <a href="https://github.com/bugabinga/mothergod/blob/main/CLAUDE.md"
             >CLAUDE.md</a>'s hard rules 3 and 8 forbid an agent merging its own
             pull request or grading its own claim;
@@ -557,7 +914,9 @@ cmp FILE FILE.out</pre>
       </section>
 
       <section>
-        <h2>Follow along</h2>
+        <div class="section-head">
+          <h2 class="kicker">Follow along</h2>
+        </div>
         <div class="links">
           <a href="/status">Live status</a>
           <a href="https://github.com/bugabinga/mothergod">Source</a>
@@ -581,5 +940,21 @@ cmp FILE FILE.out</pre>
         >@bugabinga</a>. MIT licensed.
       </footer>
     </main>
+    <script>
+    // Progressive enhancement: the build commands are plain selectable text
+    // without this, and the Copy button only exists once it can work.
+    (function () {
+      var button = document.getElementById("copy-build");
+      var block = document.getElementById("build-commands");
+      if (!button || !block || !navigator.clipboard) return;
+      button.hidden = false;
+      button.addEventListener("click", function () {
+        navigator.clipboard.writeText(block.textContent).then(function () {
+          button.textContent = "Copied";
+          setTimeout(function () { button.textContent = "Copy"; }, 1800);
+        });
+      });
+    })();
+    </script>
   </body>
 </html>
