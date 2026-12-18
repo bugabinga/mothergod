@@ -891,12 +891,13 @@ fn dp_round_ring_wrapped_picks_the_tokens_an_unwrapped_ring_picks() {
     }
     let seed = parse_greedy(&data);
     let prices = PriceCounts::tally(&seed, &data, Reach::Standard).prices(seed.len());
-    let wrapped = dp_round(&data, &prices, Reach::Standard, RING_LEN);
+    let matches = find_matches(&data, Reach::Standard);
+    let wrapped = dp_round(&data, &matches, &prices, RING_LEN);
     assert_eq!(replay(&wrapped), data, "roundtrip mismatch");
     let unwrapped = dp_round(
         &data,
+        &matches,
         &prices,
-        Reach::Standard,
         (data.len() + 1).next_power_of_two(),
     );
     assert_eq!(wrapped, unwrapped);
