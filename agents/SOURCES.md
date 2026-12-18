@@ -151,6 +151,42 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2026-12-18: Theo (t3.gg), "Neon Changed My Criteria for Frontier
+  Models" (https://youtu.be/eyyFQYk_mvA), a Short. REJECTED: a 3D demo
+  prompt does not predict a model's daily coding and coherence over a
+  long run does, because no seat here was ever ranked on a demo
+  ("Division of labour" above) and the model it praises is outside the
+  subscription. Seventeen judged, one adopted (#2155).
+- 2026-12-18: Theo (t3.gg), "My New Favorite Skill Is Effortless"
+  (https://youtu.be/oOSVfJ3PUIs). REJECTED: a `catch-up` skill for a
+  human returning to a stale agent thread, check the work is still
+  needed, drop it with a one-line reason or rebase and summarize,
+  because no thread here outlives its run (CLAUDE.md rule 12): each
+  wake rebuilds its state from the repo (`state`, `stalled-prs`,
+  `agent-queue`), and the still-needed check is the curator's triage
+  (run 50193947305: #2136's blocker merged and the defect stands, three
+  groomed issues unchanged on main). Its placement rule, standing
+  preferences in the always-loaded file and workflows in skills, is
+  ADR-0016.
+- 2026-12-18: Theo (t3.gg), "Neon's Performance Fixes Are Insane"
+  (https://youtu.be/jSa7wTzZ1Pg), a Short. REJECTED: Gemini 4 Neon first
+  on a bold performance prompt, because "Where was Google hiding this?"
+  below answers the seat.
+- 2026-12-18: Theo (t3.gg), "The Last Model Tier List of 2026 (I hope)"
+  (https://youtu.be/B8VvqTBBnYE). REJECTED: a personal ranking with
+  GPT-6.3 Astra and Gemini 4 Neon above Fable and Opus, which "holy
+  sh*t, they're back" and "Where was Google hiding this?" below answer
+  (ADR-0009). Its one claim that
+  reaches a seat, sonnet at high reasoning spends more tokens a task
+  than a larger model and ends up dearer, is not what the rows here
+  read: the reviewer on sonnet at effort high cost $14.85 over 68 runs,
+  $0.22 a run at 6,200 output tokens (`sessions roles --since 7d`,
+  2026-12-18), the cheapest seat a run in the fleet. Its figure is the
+  max level, which no seat in `agents/models.json` sets.
+- 2026-12-18: Theo (t3.gg), "Talking To Models Shouldn't Suck"
+  (https://youtu.be/F-gYdGez1_M), a Short. REJECTED: 92 words on one
+  unnamed model staying coherent over long runs, because it names no
+  practice to compare.
 - 2026-12-18: Theo (t3.gg), "This Might Change Computers Forever"
   (https://youtu.be/UJMrCTgJi0I). REJECTED: a live demo of OpenAI's
   voice-driven desktop control on macOS, because every seat here is
