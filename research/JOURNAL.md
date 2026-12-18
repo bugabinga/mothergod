@@ -10456,7 +10456,8 @@ record.
   sum of their shares. `research/progress.jsonl` it304. The range
   division on the bit paths: S2-A175. The table at version 23: S2-A178.
   The one-bit refill loop, batched and slower: S2-R47. The table at
-  version 25: S2-A189.
+  version 25: S2-A189. Class (a) with matched
+  literals, the stage table at version 26: S2-R52.
 - S2-A154 | ACCEPTED | Charter #1922's measurement, the capability its
   pricing lacked (issue #1930): S2-R43's stage table from one command,
   `cargo run -p mothergod-bench --release --bin decode_profile --
@@ -10677,7 +10678,8 @@ record.
   measured:** matched-literal mode, which needs rep0's byte in
   `literal_pairing`'s `Context`; decode cost, the pricer being unwired;
   Silesia's literal stream; real coder against ideal cost.
-  `research/progress.jsonl` it310 to it317.
+  `research/progress.jsonl` it310 to it317. The matched-literal mode,
+  priced against version 26: S2-R52.
 - S2-A159 | ACCEPTED, unwired | Charter #1922 question 2, class (b): an
   lpaq-class bit-level literal coder, three adaptive experts mixed in the
   logit domain and calibrated by one APM. Hypothesis: the per-byte choice
@@ -12918,3 +12920,95 @@ record.
   `sao` and `mr`; Canterbury; an input whose repeats sit 1 to 2 MiB back
   at `-4` (the train cases hold none the Cm frame loses on); any CPU but
   this one. `research/progress.jsonl` it433.
+- S2-R52 | REJECTED | Charter #2183 step 4 (the 2026-12-18 direction),
+  class (a) with LZMA's matched-literal mode: S2-R44's coder with the
+  byte at rep0, read against version 26's walk and xz 5.8.3. Hypothesis:
+  the mode, which S2-R44 lacked, brings an LZMA-class literal coder inside
+  rung 1's room and inside the time a literal byte may cost at the bar, so
+  a wiring slice for it is M9's decode route. Both bounds were stated
+  before the first try: price at or under **+0.0455** b/B on train, and
+  rate at or under step 1's allowance. The bound is the direction's
+  0.0113 b/B of Silesia's room at 84d9b30, per literal byte
+  (0.0113 x 211,938,580 / 21,096,786, S2-A189's literal count) 0.1135
+  bits, times train's 220,458 literal bytes in 550,000, as S2-A190 scaled
+  it. | Step 1, the stage table at version 26, `decode_profile` over all
+  12 Silesia files in two runs of 5 and 7 files, rows summed: **5.61 CPU
+  s** (the runs' totals, 3.08 and 2.53; the rows sum to 5.63 by rounding)
+  over 211,938,580 bytes, every decode equal. The literal walk 2.99 s
+  (53.3%; `BinaryDecoder::decode` inlines into it at version 26 and
+  reads 0.0%), the token stages 1.33 s, copy 0.36 s, libc, kernel and
+  rest 0.95 s, so the stages outside the literal class take 2.62 s. Per
+  class: 21,155,513 literal bytes at **141.3 ns**; 13,388,324 tokens and
+  190,783,067 copied bytes in 1.69 s. xz 5.8.3 `-9e -T1` over the same
+  48,456,004 bytes, `taskset -c 3`, user plus system: 1.63, 1.57, 1.58
+  CPU s, so the bar on this CPU is **3.16 s** and the share reads **0.28**
+  (the published pass reads 0.286; `perf` adds about 2% to the 5.61, so
+  the unprofiled share is inferred near 0.29). The allowance: (3.16 -
+  2.62) / 21,155,513 = **25.5 ns** a literal byte, 3.2 ns a node. Step 2,
+  the capability: a replay that hands the pricer the byte at rep0, the
+  byte a copy at the latest copy's distance writes next (0 where that
+  reaches before the output), from a mirror of `lz::RepCache`'s
+  three-slot rule, which `RepCache` being crate-private forced. A test
+  rebuilt every train case from the tracked distances and failed when the
+  promote was dropped. Deleted with this verdict. Step 3, the pricer: a
+  scratch walk of LZMA's literal coder, 11-bit probabilities clamped to
+  [31, 2017], a shift step or S2-R44's count step, the key from
+  `prev1 >> (8 - lc)`, `position mod 2^lp` and optionally the byte two
+  back's high bits, the matched mode on no literal, on a literal after a
+  copy, or on every literal; one decode-form `walk` serves the pricer and
+  the timer, and its prices were re-read to six digits after the rewrite.
+  | Measured, main at `da38631`, version 26, rustc 1.100.1, release, AMD
+  EPYC 9V45 4 cores, train mean ideal bits against main's `BitMix` walk
+  through the same replay, then each try's delta against the class's
+  best-so-far. it434 the entry point, lc 3, lp 2, shift 5, no mode,
+  **+0.165403** (+0.4126 bits a literal byte pooled, S2-R44's +0.407
+  against version 22), kept; it435 the mode after a copy only +0.167942,
+  worse than the entry by +0.002539; it436 the mode on every literal
+  **+0.141339** (-0.024064), kept. Then 28 key and rate tries, it437 to
+  it464: shift 4 and 6, lc 0 to 8, lp 0 to 3, the byte two back's high 1
+  to 3 bits, a count rate capped at 30, 60 and 300. The best, **it460**:
+  lc 0, lp 1, the byte two back's high bit, the count step capped at 60,
+  the mode on every literal, **+0.099984**, 2.2 times the bound. Its cases:
+  `interleaved_audio16` +0.518991, `markov_h8_2_trap` +0.306037,
+  `x86_dense_code` +0.156560, `sqlite_like_records` -0.012593,
+  `json_records` -0.002517. The best at a fixed step, it454, +0.101910.
+  Silesia, read once and not as a selector, all 12 files at the
+  `bench/corpus.toml` pins, ideal cost over each file's one optimal parse
+  (23,584,954 literals where `-3`'s frames hold about 21.16 million), the
+  keys of it436 and it460, both fixed by train: **+0.015696** b/B for
+  it436's key (1.39 times the room), +0.027232 for it460's, `mozilla`
+  -0.0234 and -0.0092, `x-ray` +0.1263 and +0.1076. Rate, the scratch
+  decode through `BinaryDecoder`, 220,458 train literals, best of 5 a
+  stream, three rounds: the plain walk hand-tightened (lc 3, lp 0, u16
+  probabilities, no clamp) **34.5 ns** a literal; the same loop with the
+  mode at it438's key 69 to 70 ns; main's walk 127 to 133 ns beside
+  them. | Mechanism of the failure, two legs, each enough. The rate: a
+  class (a) literal is eight loads that each wait on the previous bit
+  through the coder's compare, 4.3 ns a node at the floor, where the
+  allowance is 3.2; the mode adds the match-bit select to that chain
+  (69 ns, inferred from the loop, no instruction count read). At the
+  floor, the other stages unchanged, `-3` decodes in 2.62 + 21,155,513 x
+  34.5 ns = 3.35 s and the share reads 0.47, short of 0.5 with the price
+  at zero (inferred arithmetic). The price: one slot a node cannot choose
+  among orders per byte, which S2-R44 found and the mode only partly
+  repays: the mode on every literal returns 0.024 of train's 0.165, the
+  second key 0.019 more, and what stays is the audio, the Markov trap and
+  the x86 cases that the mix's two experts read (S2-A190). On Silesia the
+  overshoot is 1.39 times at it436's key, worst on `x-ray` +0.1263 and
+  `mr` +0.0573 b/B. Conjectures throughout, none
+  isolated: why the mode helps only on every literal, why lc 0 beats
+  larger keys at 50,000 bytes. | Verdict: **rejected**, on both of the
+  direction's legs stated first. Price: it460's +0.099984 against the
+  bound +0.0455 on train, it436's key at 1.39 times the room on Silesia
+  read directly; train overstated the overshoot, the class still misses.
+  Rate: the floor 34.5 ns against the allowance 25.5 ns, before the mode.
+  No sealed read, nothing wired, scratch pricer, replay and driver
+  deleted. Condition for a re-run: a decode chain shorter than eight
+  dependent nodes a literal byte, or a bar that moves the allowance past
+  35 ns, which is the operator's. The charter's last clause fires: with
+  S2-R44, S2-R48, S2-R49, S2-R50, S2-R51 and this entry as the evidence,
+  the bar goes to the operator under a superseding ADR. | **Not
+  measured:** Canterbury; the real frame's bytes for any class (a) key;
+  class (a) in an instruction count or on `-3`'s whole decode; a tuned
+  matched-mode walk, whose floor may sit under 69 ns; any CPU but this
+  one; sealed. `research/progress.jsonl` it434 to it467.
