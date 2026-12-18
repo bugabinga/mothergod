@@ -368,8 +368,8 @@ release.
 - perf: `-3` compresses about 41% faster by wall time (all twelve Silesia
   files, 427 s to 250 s and 417 s to 246 s in two runs on a 4-core runner),
   because its three parse rounds share one match search instead of each
-  repeating it. The output is byte for byte what it was, and peak memory
-  does not grow (#2181).
+  repeating it. The output is byte for byte what it was. `-2` encodes up to
+  4.4% slower (`samba`; 1.4% over the four Silesia files timed) (#2181).
 
 ### Fixed
 
