@@ -219,6 +219,27 @@ fn optimal_roundtrip_structured_repeats_at_varying_distances() {
 }
 
 #[test]
+fn optimal_roundtrip_records_whose_bucket_outgrows_the_tree_depth() {
+    // A spreadsheet's shape, the data class `MAX_TREE_DEPTH_OPTIMAL` was
+    // cut for (`research/JOURNAL.md` S2-A194): 200-byte records that share
+    // one prefix hash and differ in one byte, which rises copy by copy, so
+    // every record start sorts after all earlier ones, the bucket's tree is
+    // one chain, and each walk past the cap's count of records is cut
+    // there and unlinks the rest. The parse must still replay exactly.
+    let copies = 4 * MAX_TREE_DEPTH_OPTIMAL;
+    let template: Vec<u8> = (0..200u32)
+        .map(|i| u8::try_from(i % 251).expect("i % 251 fits u8"))
+        .collect();
+    let mut data = Vec::new();
+    for copy in 0..copies {
+        let mut block = template.clone();
+        block[100] = u8::try_from(copy % 256).expect("copy % 256 fits u8");
+        data.extend_from_slice(&block);
+    }
+    roundtrip_optimal(&data);
+}
+
+#[test]
 fn optimal_roundtrip_binary_data_with_zero_bytes() {
     let data: Vec<u8> = (0..1000u32)
         .map(|i| u8::try_from(i % 251).unwrap())
