@@ -12576,4 +12576,45 @@ record.
   Silesia and Canterbury, held out of the loop; any decode time; `-2`
   and `-4`; a segment form whose lanes match into earlier segments'
   finished bytes; which mechanism the three falling cases show; any CPU
-  but this one. `research/progress.jsonl` it415 to it417.
+  but this one. `research/progress.jsonl` it415 to it417. Lanes' rate
+  driver and its first reading, byte lockstep slower: S2-A193.
+- S2-A193 | ACCEPTED | Charter #2183 step 2, third candidate, lanes'
+  rate driver, the capability a rate try needs before it runs (ADR-0070;
+  S2-A192 left the decode side unread). Hypothesis, read once with the
+  driver: N `BitMix` walks decoded in lockstep, each over its own segment
+  of the literal stream, walk a literal byte faster than one walk over the
+  whole stream, because independent chains overlap in the core where one
+  walk is a serial chain. | Mechanism: `bit_mix::Pairing::Lanes` beside
+  `Pairing::SixExpert` in `mothergod_bench::bit_mix`'s rate driver. The
+  champion is one walk over each train case's literal stream, the
+  candidate the same stream cut into N contiguous segments, each coded by
+  `BinaryEncoder` from its own fresh model and decoded by its own
+  `BinaryDecoder`, one byte a lane a step in lane order. Both go through
+  one lockstep loop, the champion as one lane, so the ratio differs by the
+  lane count alone. The pairing rides in the record's first line, `verdict`
+  reads it from the file, and `falls_past_margin` answers `None` across
+  pairings. `bit_mix_rate measure --lanes <n>`, n of 2 or more. | Measured,
+  main at `8521674`, version 26, rustc 1.100.1, release, AMD EPYC 7763 4
+  cores, 220,458 literal bytes, five rounds each: N=2 ratio **1.1144**,
+  spread 2.9%, champion 176.6 to 179.7 and candidate 195.9 to 198.1 ns a
+  literal byte; N=4 ratio **1.2508**, spread 3.0%, candidate 218.6 to
+  224.8 ns. The six-expert pairing through the shared loop reads 0.0681
+  (spread 0.3%) against main's driver at 0.0687 (spread 1.6%) on the same
+  runner, inside `RATE_NOISE_FLOOR`, so timing the serial walk as one lane
+  moves class (b)'s reading by no measurable amount. | Verdict:
+  **accepted** (`kind: "patch"`, null deltas), the capability tests
+  passing. The hypothesis is **falsified for byte lockstep** on this CPU:
+  two lanes walk a literal byte 11% slower than one, four 25% slower,
+  each past the 8% floor. Inferred, not isolated: one byte's walk is
+  eight dependent nodes of mixer, coder and slot updates, more
+  instructions than Zen 3's reorder window holds, so the core never
+  reaches the next lane's byte while the current one stalls; and each lane
+  adds its own two 256-by-255 slot tables, 522,240 bytes, against 512 KiB of
+  L2 a core, so N lanes multiply the cold misses and the footprint. A
+  lane form that can overlap steps every lane's node d before any lane's
+  node d+1, which needs a walk that holds N models' state across nodes;
+  none exists, and that walk, not byte lockstep, is the next rate try. |
+  **Not measured:** node lockstep; any CPU but the EPYC 7763; the
+  footprint and window parts of the loss apart; Silesia's literal stream;
+  segments sharing one model, which keeps the footprint and loses the
+  independence. `research/progress.jsonl` it418.

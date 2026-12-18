@@ -9,6 +9,13 @@
 //! margin, so a rate try is kept on a reading a review re-runs
 //! (`research/JOURNAL.md` S2-A161). S2-A160's speed reading came from a
 //! scratch clock that left with its session.
+//!
+//! The same driver reads lanes' rate, candidate (d) of the 2026-11-07
+//! direction on #1922 ([`Pairing::Lanes`]): one [`BitMix::walk`] over a
+//! stream against several decoded in lockstep, each over its own segment
+//! of it, so the ratio says whether independent walks overlap in the core
+//! where one walk is a serial chain (`research/JOURNAL.md` S2-A192 left it
+//! unread).
 
 use crate::baseline;
 use crate::cm_path::cost_bits;
@@ -225,25 +232,44 @@ fn encode_stream<M: RateWalk>(stream: &[(Context, u8)]) -> Vec<u8> {
     M::Coder::finish(encoder)
 }
 
-/// Whether `model`, walking `stream`'s contexts with every bit from
-/// `decoder`, lands every byte of `stream`: the decode [`walk_seconds`]
-/// times.
-fn lands_stream<M: RateWalk>(
-    model: &mut M,
-    mut decoder: <M::Coder as BitCoder>::Decoder<'_>,
-    stream: &[(Context, u8)],
+/// `stream` cut into `lanes` contiguous segments of equal length, the last
+/// shorter by the remainder; fewer when `stream` holds fewer literals than
+/// `lanes`, and none when it is empty.
+fn segments(stream: &[(Context, u8)], lanes: NonZeroUsize) -> Vec<&[(Context, u8)]> {
+    stream
+        .chunks(stream.len().div_ceil(lanes.get()).max(1))
+        .collect()
+}
+
+/// Whether `models`, each walking its own segment's contexts with every
+/// bit from its own decoder, land every byte of every segment: the decode
+/// [`walk_seconds`] times. Lanes step in lockstep, each lane's next byte
+/// in lane order, then the next byte of each; a segment that ends drops
+/// out. One segment is the serial walk.
+fn lands_lockstep<M: RateWalk>(
+    models: &mut [M],
+    decoders: &mut [<M::Coder as BitCoder>::Decoder<'_>],
+    segments: &[&[(Context, u8)]],
 ) -> bool {
+    let steps = segments.iter().map(|segment| segment.len()).max();
     let mut landed = true;
-    for &(context, byte) in stream {
-        landed &= model.walk_byte(context, |_, p| M::Coder::decode_bit(&mut decoder, p)) == byte;
+    for step in 0..steps.unwrap_or(0) {
+        for ((model, decoder), segment) in models.iter_mut().zip(decoders.iter_mut()).zip(segments)
+        {
+            if let Some(&(context, byte)) = segment.get(step) {
+                landed &= model.walk_byte(context, |_, p| M::Coder::decode_bit(decoder, p)) == byte;
+            }
+        }
     }
     landed
 }
 
-/// `M`'s walk time over `streams`, each stream best of
-/// [`speed::REPEATS`] from a fresh model, summed: [`speed::decode_seconds`]'s
-/// shape. A model is built outside the timer, because the champion's
-/// construction fills tables a decoder builds once per frame, not per byte.
+/// `M`'s walk time over `streams` cut into `lanes` [`segments`] each,
+/// every segment coded and decoded from its own fresh model and coder,
+/// each stream best of [`speed::REPEATS`], summed:
+/// [`speed::decode_seconds`]'s shape. Models and decoders are built
+/// outside the timer, because the champion's construction fills tables a
+/// decoder builds once per frame, not per byte.
 ///
 /// Each node's bit is [`Decoder::decode_bit`]'s over the stream
 /// [`encode_stream`] coded under `M`, so the clock times the walk with the
@@ -252,27 +278,121 @@ fn lands_stream<M: RateWalk>(
 /// on the bit. A bit read from the literal's own byte let the core overlap
 /// neighbouring nodes (`research/JOURNAL.md` S2-A166), and S2-A166's `xor`
 /// on the probability kept the chain without the coder's work (S2-A172).
+/// Lanes keep each chain and only add chains that do not wait on each
+/// other.
 ///
 /// # Panics
 ///
 /// Panics if a walk lands a byte other than the stream's, so no time is
 /// reported for a walk that did not decode the stream.
-fn walk_seconds<M: RateWalk>(streams: &[Vec<(Context, u8)>]) -> f64 {
+fn walk_seconds<M: RateWalk>(streams: &[Vec<(Context, u8)>], lanes: NonZeroUsize) -> f64 {
     let mut seconds = 0.0;
     for stream in streams {
-        let coded = encode_stream::<M>(stream);
+        let segments = segments(stream, lanes);
+        let coded: Vec<Vec<u8>> = segments
+            .iter()
+            .map(|segment| encode_stream::<M>(segment))
+            .collect();
         let mut best = f64::MAX;
         for _ in 0..speed::REPEATS {
-            let mut model = M::fresh();
-            let decoder = M::Coder::decoder(black_box(&coded));
+            let mut models: Vec<M> = segments.iter().map(|_| M::fresh()).collect();
+            let mut decoders: Vec<_> = coded
+                .iter()
+                .map(|coded| M::Coder::decoder(black_box(coded)))
+                .collect();
             let start = Instant::now();
-            let landed = lands_stream(&mut model, decoder, black_box(stream));
+            let landed = lands_lockstep(&mut models, &mut decoders, black_box(&segments));
             best = best.min(start.elapsed().as_secs_f64());
             assert!(landed, "a timed walk must land every literal it decodes");
         }
         seconds += best;
     }
     seconds
+}
+
+/// One lane: the serial walk.
+const SERIAL: NonZeroUsize = NonZeroUsize::MIN;
+
+/// A [`Pairing::Lanes`] count: at least two, because one lane is the
+/// serial walk the lanes are timed against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LaneCount(NonZeroUsize);
+
+impl LaneCount {
+    /// `lanes` as a count, `None` below two.
+    #[must_use]
+    pub fn new(lanes: usize) -> Option<Self> {
+        NonZeroUsize::new(lanes)
+            .filter(|lanes| *lanes > SERIAL)
+            .map(Self)
+    }
+
+    /// The count.
+    #[must_use]
+    pub fn get(self) -> usize {
+        self.0.get()
+    }
+}
+
+/// The two walks a [`RateReport`] times over the same literal streams,
+/// its champion and its candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pairing {
+    /// [`Literal::walk_logit_sse`] against [`BitMix::walk`], each over the
+    /// whole stream: class (b)'s rate against the six-expert model.
+    SixExpert,
+    /// One [`BitMix::walk`] over the whole stream against as many as the
+    /// count in lockstep, each over its own contiguous segment of the
+    /// stream, equal in length but the last, from its own fresh model and
+    /// coder: lanes' rate.
+    Lanes(LaneCount),
+}
+
+impl Pairing {
+    /// The first line of a [`RateReport::record`] of this pairing.
+    fn header(self) -> String {
+        match self {
+            Self::SixExpert => RECORD_HEADER.to_string(),
+            Self::Lanes(lanes) => format!("{RECORD_HEADER}, {} {LANES_HEADER_SUFFIX}", lanes.get()),
+        }
+    }
+
+    /// The pairing whose [`Self::header`] is `line`.
+    fn from_header(line: &str) -> Option<Self> {
+        let rest = line.strip_prefix(RECORD_HEADER)?;
+        if rest.is_empty() {
+            return Some(Self::SixExpert);
+        }
+        let lanes = rest
+            .strip_prefix(", ")?
+            .strip_suffix(LANES_HEADER_SUFFIX)?
+            .strip_suffix(' ')?;
+        lanes.parse().ok().and_then(LaneCount::new).map(Self::Lanes)
+    }
+
+    /// One round: the champion's seconds over `streams`, then the
+    /// candidate's.
+    fn round(self, streams: &[Vec<(Context, u8)>]) -> RateRound {
+        match self {
+            Self::SixExpert => RateRound {
+                champion: walk_seconds::<ChampionWalk>(streams, SERIAL),
+                candidate: walk_seconds::<BitMix>(streams, SERIAL),
+            },
+            Self::Lanes(lanes) => RateRound {
+                champion: walk_seconds::<BitMix>(streams, SERIAL),
+                candidate: walk_seconds::<BitMix>(streams, lanes.0),
+            },
+        }
+    }
+}
+
+impl fmt::Display for Pairing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SixExpert => write!(f, "six-expert walk against BitMix"),
+            Self::Lanes(lanes) => write!(f, "one BitMix walk against {} in lockstep", lanes.get()),
+        }
+    }
 }
 
 /// Rounds [`rate_vs_champion`] alternates. Odd, so each median is a reading.
@@ -295,13 +415,13 @@ pub(crate) fn floored_margin(spread: f64) -> f64 {
     spread.max(RATE_NOISE_FLOOR)
 }
 
-/// One round of [`rate_over`]: each walk's summed seconds, the champion's
-/// read first.
+/// One round of [`rate_over`]: each walk of its [`Pairing`] summed over
+/// the streams, the champion's read first.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RateRound {
-    /// [`Literal::walk_logit_sse`]'s seconds.
+    /// The champion walk's seconds.
     pub champion: f64,
-    /// [`BitMix::walk`]'s seconds.
+    /// The candidate walk's seconds.
     pub candidate: f64,
 }
 
@@ -329,6 +449,8 @@ impl RateRound {
 /// prices them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RateReport {
+    /// The two walks the rounds timed.
+    pub pairing: Pairing,
     /// [`cpu_model`] where the rounds ran; `None` when unreadable, and an
     /// unread model matches no other.
     pub cpu: Option<String>,
@@ -376,12 +498,14 @@ impl RateReport {
     /// `None` unless both name the same CPU model, because a ratio moves
     /// between models by more than any margin (`research/JOURNAL.md`
     /// S2-A161), so a cross-model verdict would be the CPU's, not the
-    /// try's.
+    /// try's; and `None` unless both time the same [`Pairing`], whose
+    /// ratios measure different things.
     #[must_use]
     pub fn falls_past_margin(&self, before: &Self) -> Option<bool> {
         let same_cpu = self.cpu.is_some() && self.cpu == before.cpu;
+        let comparable = same_cpu && self.pairing == before.pairing;
         let margin = self.margin().max(before.margin());
-        same_cpu.then(|| self.ratio() < before.ratio() * (1.0 - margin))
+        comparable.then(|| self.ratio() < before.ratio() * (1.0 - margin))
     }
 
     /// A walk's median seconds in [`Kernel::Walk`] steps per literal byte,
@@ -398,14 +522,15 @@ impl RateReport {
         )
     }
 
-    /// [`Literal::walk_logit_sse`]'s median cost, calibration steps per
-    /// literal byte.
+    /// The champion walk's median cost, calibration steps per literal
+    /// byte.
     #[must_use]
     pub fn champion_cost(&self) -> f64 {
         self.cost(|round| round.champion)
     }
 
-    /// [`BitMix::walk`]'s median cost, calibration steps per literal byte.
+    /// The candidate walk's median cost, calibration steps per literal
+    /// byte.
     #[must_use]
     pub fn candidate_cost(&self) -> f64 {
         self.cost(|round| round.candidate)
@@ -414,13 +539,13 @@ impl RateReport {
     /// This reading as text [`Self::from_record`] reads back to an equal
     /// report, so a champion's reading taken in one build is a file the
     /// try's build compares against: a header naming the range-decoded
-    /// walks, then one line per field in a fixed order, the CPU line absent
+    /// walks and their [`Pairing`], then one line per field in a fixed order, the CPU line absent
     /// when the model was unread. Seconds print in `f64`'s shortest
     /// round-trip form, so no digit is lost. A CPU model holds no line
     /// break, because [`cpu_model`] reads one trimmed line.
     #[must_use]
     pub fn record(&self) -> String {
-        let mut text = format!("{RECORD_HEADER}\n");
+        let mut text = format!("{}\n", self.pairing.header());
         let mut line = |args: fmt::Arguments<'_>| {
             writeln!(text, "{args}").expect("writing to a String never fails");
         };
@@ -447,9 +572,14 @@ impl RateReport {
     /// reading, and a record of no round, which has no median.
     pub fn from_record(text: &str) -> Result<Self, String> {
         let lines: Vec<&str> = text.lines().collect();
-        if lines.first() != Some(&RECORD_HEADER) {
-            return Err(format!("line 1: expected `{RECORD_HEADER}`"));
-        }
+        let pairing = lines
+            .first()
+            .and_then(|line| Pairing::from_header(line))
+            .ok_or_else(|| {
+                format!(
+                    "line 1: expected `{RECORD_HEADER}`, or it then `, <n> {LANES_HEADER_SUFFIX}` for n of 2 or more"
+                )
+            })?;
         let mut at = 1;
         let cpu = lines
             .get(at)
@@ -479,6 +609,7 @@ impl RateReport {
             return Err("holds no `round` line".to_string());
         }
         Ok(Self {
+            pairing,
             cpu,
             literal_bytes,
             calibration_seconds,
@@ -495,6 +626,12 @@ impl RateReport {
 /// the candidate's side of a try, like its walk, so a change of it keeps
 /// the header.
 const RECORD_HEADER: &str = "bit_mix rate record, range-decoded walks";
+
+/// The end of a [`Pairing::Lanes`] record's first line, after
+/// [`RECORD_HEADER`] and the lane count: the class and pairing are part of
+/// the file's name, so a lanes reading is never compared with a
+/// six-expert one.
+const LANES_HEADER_SUFFIX: &str = "lanes in lockstep against one walk";
 
 /// The value of `lines[*at]`, which must read `<key> <value>`, advancing
 /// `at` past it, so an error's `line {at}` is the line it names.
@@ -527,7 +664,8 @@ impl fmt::Display for RateReport {
         let bytes = self.literal_bytes as f64;
         writeln!(
             f,
-            "bit_mix rate on {}: {} literal bytes, ns per literal byte",
+            "bit_mix rate, {}, on {}: {} literal bytes, ns per literal byte",
+            self.pairing,
             self.cpu.as_deref().unwrap_or("unknown CPU"),
             self.literal_bytes
         )?;
@@ -552,18 +690,19 @@ impl fmt::Display for RateReport {
     }
 }
 
-/// [`RateReport`] over `streams`: one calibration, then `rounds` rounds,
-/// each timing the champion's walk and then the candidate's.
+/// [`RateReport`] of `pairing` over `streams`: one calibration, then
+/// `rounds` rounds, each timing the champion's walk and then the
+/// candidate's.
 #[must_use]
-pub fn rate_over(streams: &[Vec<(Context, u8)>], rounds: NonZeroUsize) -> RateReport {
+pub fn rate_over(
+    streams: &[Vec<(Context, u8)>],
+    pairing: Pairing,
+    rounds: NonZeroUsize,
+) -> RateReport {
     let calibration_seconds = speed::calibration_seconds();
-    let rounds = (0..rounds.get())
-        .map(|_| RateRound {
-            champion: walk_seconds::<ChampionWalk>(streams),
-            candidate: walk_seconds::<BitMix>(streams),
-        })
-        .collect();
+    let rounds = (0..rounds.get()).map(|_| pairing.round(streams)).collect();
     RateReport {
+        pairing,
         cpu: cpu_model(),
         literal_bytes: streams.iter().map(Vec::len).sum(),
         calibration_seconds,
@@ -572,18 +711,18 @@ pub fn rate_over(streams: &[Vec<(Context, u8)>], rounds: NonZeroUsize) -> RateRe
 }
 
 /// The class's rate driver: [`rate_over`] the eleven train cases' literal
-/// streams in five rounds. Read it in a release build, once on the
-/// champion's build and once on the try's, on one CPU model, and keep the
-/// try when [`RateReport::falls_past_margin`] answers `Some(true)`. The
-/// `bit_mix_rate` binary is that procedure: `measure > <file>` on the
-/// champion's build, `verdict <file>` on the try's.
+/// streams in five rounds, `pairing`'s two walks. Read it in a release
+/// build, once on the champion's build and once on the try's, on one CPU
+/// model, and keep the try when [`RateReport::falls_past_margin`] answers
+/// `Some(true)`. The `bit_mix_rate` binary is that procedure: `measure >
+/// <file>` on the champion's build, `verdict <file>` on the try's.
 #[must_use]
-pub fn rate_vs_champion() -> RateReport {
+pub fn rate_vs_champion(pairing: Pairing) -> RateReport {
     let streams: Vec<_> = baseline::cases()
         .iter()
         .map(|case| literal_stream(&case.data))
         .collect();
-    rate_over(&streams, ROUNDS)
+    rate_over(&streams, pairing, ROUNDS)
 }
 
 #[cfg(test)]
@@ -687,14 +826,19 @@ mod tests {
         let candidate = encode_stream::<BitMix>(&stream);
 
         let by_champion = |coded| {
-            lands_stream(
-                &mut ChampionWalk::fresh(),
-                RangeCoder::decoder(coded),
-                &stream,
+            lands_lockstep(
+                &mut [ChampionWalk::fresh()],
+                &mut [RangeCoder::decoder(coded)],
+                &[&stream],
             )
         };
-        let by_candidate =
-            |coded| lands_stream(&mut BitMix::fresh(), BinaryCoder::decoder(coded), &stream);
+        let by_candidate = |coded| {
+            lands_lockstep(
+                &mut [BitMix::fresh()],
+                &mut [BinaryCoder::decoder(coded)],
+                &[&stream],
+            )
+        };
 
         assert!(by_champion(&champion));
         assert!(by_candidate(&candidate));
@@ -746,7 +890,63 @@ mod tests {
     #[test]
     #[should_panic(expected = "a timed walk must land every literal it decodes")]
     fn a_walk_that_lands_another_byte_reports_no_time() {
-        let _ = walk_seconds::<OffByOne>(&[literal_stream(&text())]);
+        let _ = walk_seconds::<OffByOne>(&[literal_stream(&text())], SERIAL);
+    }
+
+    #[test]
+    fn segments_cut_a_stream_in_order_into_at_most_the_lane_count() {
+        let stream = literal_stream(&text());
+        for lanes in [1, 2, 3, 4, 8] {
+            let lanes = NonZeroUsize::new(lanes).expect("nonzero");
+            let cut = segments(&stream, lanes);
+            assert_eq!(cut.len(), lanes.get().min(stream.len()));
+            assert_eq!(cut.concat(), stream);
+            let first = cut[0].len();
+            assert!(cut.iter().all(|segment| segment.len() <= first));
+            assert!(
+                cut[..cut.len() - 1]
+                    .iter()
+                    .all(|segment| segment.len() == first)
+            );
+        }
+        let short = &stream[..3];
+        assert_eq!(
+            segments(short, NonZeroUsize::new(8).expect("nonzero")).len(),
+            3
+        );
+        assert_eq!(
+            segments(&[], NonZeroUsize::new(4).expect("nonzero")).len(),
+            0
+        );
+    }
+
+    /// Each lane decodes its own segment's coding from its own fresh
+    /// model: lanes in lockstep land every literal, and the same codings
+    /// handed to the lanes in another order land other bytes.
+    #[test]
+    fn lanes_in_lockstep_land_each_segment_from_its_own_coding() {
+        let stream = literal_stream(&text());
+        let cut = segments(&stream, NonZeroUsize::new(3).expect("nonzero"));
+        let coded: Vec<Vec<u8>> = cut
+            .iter()
+            .map(|segment| encode_stream::<BitMix>(segment))
+            .collect();
+        let lands = |order: [usize; 3]| {
+            let mut models = [BitMix::fresh(), BitMix::fresh(), BitMix::fresh()];
+            let mut decoders = order.map(|lane| BinaryCoder::decoder(&coded[lane]));
+            lands_lockstep(&mut models, &mut decoders, &cut)
+        };
+
+        assert!(lands([0, 1, 2]));
+        assert!(!lands([1, 2, 0]));
+    }
+
+    #[test]
+    fn a_lane_count_is_two_or_more() {
+        assert_eq!(LaneCount::new(0), None);
+        assert_eq!(LaneCount::new(1), None);
+        assert_eq!(LaneCount::new(2).map(LaneCount::get), Some(2));
+        assert_eq!(LaneCount::new(64).map(LaneCount::get), Some(64));
     }
 
     #[test]
@@ -754,15 +954,20 @@ mod tests {
         let streams = [literal_stream(&text()), literal_stream(b"mother god")];
         let rounds = NonZeroUsize::new(2).expect("nonzero");
 
-        let report = rate_over(&streams, rounds);
+        let lanes = Pairing::Lanes(LaneCount::new(4).expect("two or more"));
 
-        assert_eq!(report.literal_bytes, streams[0].len() + streams[1].len());
-        assert_eq!(report.rounds.len(), 2);
-        assert!(report.calibration_seconds > 0.0);
-        for round in &report.rounds {
-            assert!(round.champion > 0.0 && round.candidate > 0.0, "{round:?}");
+        for pairing in [Pairing::SixExpert, lanes] {
+            let report = rate_over(&streams, pairing, rounds);
+
+            assert_eq!(report.pairing, pairing);
+            assert_eq!(report.literal_bytes, streams[0].len() + streams[1].len());
+            assert_eq!(report.rounds.len(), 2);
+            assert!(report.calibration_seconds > 0.0);
+            for round in &report.rounds {
+                assert!(round.champion > 0.0 && round.candidate > 0.0, "{round:?}");
+            }
+            assert!(report.ratio().is_finite() && report.ratio() > 0.0);
         }
-        assert!(report.ratio().is_finite() && report.ratio() > 0.0);
     }
 
     /// A report on one named CPU model, of 1,000 literal bytes, a
@@ -770,6 +975,7 @@ mod tests {
     /// one second against `candidates`.
     fn report(candidates: &[f64]) -> RateReport {
         RateReport {
+            pairing: Pairing::SixExpert,
             cpu: Some("Xeon 6975P-C".to_string()),
             literal_bytes: 1_000,
             calibration_seconds: 4.0,
@@ -859,6 +1065,19 @@ mod tests {
     }
 
     #[test]
+    fn readings_of_two_pairings_give_no_verdict() {
+        let before = report(&[0.30, 0.30, 0.30]);
+        let mut lanes = report(&[0.20, 0.20, 0.20]);
+        lanes.pairing = Pairing::Lanes(LaneCount::new(2).expect("two or more"));
+        let mut more_lanes = lanes.clone();
+        more_lanes.pairing = Pairing::Lanes(LaneCount::new(4).expect("two or more"));
+
+        assert_eq!(lanes.falls_past_margin(&before), None);
+        assert_eq!(more_lanes.falls_past_margin(&lanes), None);
+        assert_eq!(lanes.falls_past_margin(&lanes.clone()), Some(false));
+    }
+
+    #[test]
     fn a_cost_is_calibration_steps_per_literal_byte_at_the_median_round() {
         // One second over 1,000 bytes is 1 ms a byte; a step is 1 us.
         let reading = report(&[0.5, 0.25, 0.75]);
@@ -879,7 +1098,10 @@ mod tests {
         reading.cpu = None;
         let record = reading.record();
         assert!(!record.contains("cpu"), "{record}");
-        assert_eq!(RateReport::from_record(&record), Ok(reading));
+        assert_eq!(RateReport::from_record(&record), Ok(reading.clone()));
+
+        reading.pairing = Pairing::Lanes(LaneCount::new(4).expect("two or more"));
+        assert_eq!(RateReport::from_record(&reading.record()), Ok(reading));
     }
 
     #[test]
@@ -889,26 +1111,45 @@ mod tests {
             "bit_mix rate record, range-decoded walks\ncpu Xeon 6975P-C\nliteral_bytes 1000\n\
              calibration_seconds 4\nround 1 0.5\nround 1 0.25\n"
         );
+        let mut lanes = report(&[0.5]);
+        lanes.pairing = Pairing::Lanes(LaneCount::new(4).expect("two or more"));
+        assert!(
+            lanes.record().starts_with(
+                "bit_mix rate record, range-decoded walks, 4 lanes in lockstep against one walk\n\
+                 cpu "
+            ),
+            "{}",
+            lanes.record()
+        );
     }
 
     /// Every way a record can fail names the line, so a hand-edited or
     /// truncated champion file is refused rather than read as a reading.
     #[test]
     fn a_record_out_of_order_or_format_or_without_a_round_is_refused() {
+        const HEADER_ERROR: &str = "line 1: expected `bit_mix rate record, range-decoded walks`, \
+             or it then `, <n> lanes in lockstep against one walk` for n of 2 or more";
         let good = report(&[0.5, 0.25]).record();
+        let lanes_header = |lanes: &str| {
+            good.replace(
+                RECORD_HEADER,
+                &format!("{RECORD_HEADER}, {lanes} lanes in lockstep against one walk"),
+            )
+        };
         for (text, error) in [
+            (lanes_header("1"), HEADER_ERROR),
+            (lanes_header("0"), HEADER_ERROR),
+            (lanes_header("two"), HEADER_ERROR),
             (
-                String::new(),
-                "line 1: expected `bit_mix rate record, range-decoded walks`",
+                good.replace(RECORD_HEADER, &format!("{RECORD_HEADER}, 4 lanes")),
+                HEADER_ERROR,
             ),
+            (String::new(), HEADER_ERROR),
             (
                 good.replace(RECORD_HEADER, "bit_mix rate record"),
-                "line 1: expected `bit_mix rate record, range-decoded walks`",
+                HEADER_ERROR,
             ),
-            (
-                good.replace(RECORD_HEADER, "{\"cases\": {}}"),
-                "line 1: expected `bit_mix rate record, range-decoded walks`",
-            ),
+            (good.replace(RECORD_HEADER, "{\"cases\": {}}"), HEADER_ERROR),
             (
                 "bit_mix rate record, range-decoded walks\ncpu Xeon 6975P-C\n".to_string(),
                 "ends before its `literal_bytes` line",
@@ -954,7 +1195,7 @@ mod tests {
     fn a_report_prints_every_round_then_the_reading() {
         assert_eq!(
             report(&[0.5, 0.25]).to_string(),
-            "bit_mix rate on Xeon 6975P-C: 1000 literal bytes, ns per literal byte\n  \
+            "bit_mix rate, six-expert walk against BitMix, on Xeon 6975P-C: 1000 literal bytes, ns per literal byte\n  \
              champion 1000000.0  candidate 500000.0  ratio 0.5000\n  \
              champion 1000000.0  candidate 250000.0  ratio 0.2500\n\
              ratio 0.3750, spread 100.0%, margin 100.0%; calibration steps per literal byte: \
