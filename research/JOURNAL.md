@@ -12964,7 +12964,7 @@ record.
   **+0.165403** (+0.4126 bits a literal byte pooled, S2-R44's +0.407
   against version 22), kept; it435 the mode after a copy only +0.167942,
   worse than the entry by +0.002539; it436 the mode on every literal
-  **+0.141339** (-0.024064), kept. Then 29 key and rate tries, it437 to
+  **+0.141339** (-0.024064), kept. Then 28 key and rate tries, it437 to
   it464: shift 4 and 6, lc 0 to 8, lp 0 to 3, the byte two back's high 1
   to 3 bits, a count rate capped at 30, 60 and 300. The best, **it460**:
   lc 0, lp 1, the byte two back's high bit, the count step capped at 60,
@@ -12981,7 +12981,7 @@ record.
   decode through `BinaryDecoder`, 220,458 train literals, best of 5 a
   stream, three rounds: the plain walk hand-tightened (lc 3, lp 0, u16
   probabilities, no clamp) **34.5 ns** a literal; the same loop with the
-  mode at it436's key 69 to 70 ns; main's walk 127 to 133 ns beside
+  mode at it438's key 69 to 70 ns; main's walk 127 to 133 ns beside
   them. | Mechanism of the failure, two legs, each enough. The rate: a
   class (a) literal is eight loads that each wait on the previous bit
   through the coder's compare, 4.3 ns a node at the floor, where the
