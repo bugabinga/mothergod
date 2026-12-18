@@ -355,14 +355,12 @@
       // because it is the number the mission is judged on; the gate cases
       // only say a PR did not regress.
       //
-      // No "stood still since" line: bench/baseline.json's commit date is
-      // not when this number last moved. That file also moves on a format
-      // bump that changes no ratio (d6cd022, 2026-11-07, digests only),
-      // and it measures the synthetic gate cases, not these reports, whose
-      // ratio figures last moved 2026-10-29 (Silesia) and 2026-10-16
-      // (Canterbury). A date returns once the data carries one per corpus,
-      // read from the ratio columns alone: the aggregate rows also carry
-      // speed columns, which moved 2026-12-06 with no ratio change.
+      // The date column answers "gained this week, or flat since October?",
+      // the question this card exists for. It is `c.moved`, the date the
+      // row's own figures last changed (status-data.py `figure_moved`),
+      // never bench/baseline.json's date: that file moves on a format bump
+      // that changes no ratio, and a speed-only regeneration rewrites the
+      // row without moving these figures (#2109, #2115).
       const ratio = document.getElementById('ratio-card');
       ratio.removeAttribute('data-loading');
       if (data.ratio?.corpora?.length) {
@@ -373,6 +371,7 @@
             <td>${Math.abs(c.gap).toFixed(3)}
               ${c.gap > 0 ? 'behind' : c.gap < 0 ? 'ahead of' : 'level with'}
               ${escapeHtml(c.best_reference)}</td>
+            <td>${escapeHtml(c.moved)}</td>
           </tr>
         `).join('');
         ratio.innerHTML = `
@@ -388,6 +387,7 @@
               <th scope="col">corpus</th>
               <th scope="col">bits/byte</th>
               <th scope="col">vs the strongest reference</th>
+              <th scope="col">figures last moved</th>
             </tr></thead>
             <tbody>${rows}</tbody>
           </table>
