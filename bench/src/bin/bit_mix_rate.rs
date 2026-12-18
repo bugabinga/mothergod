@@ -1,13 +1,15 @@
 //! Entry point for [`mothergod_bench::bit_mix::rate_vs_champion`], charter
-//! #1922's class (b) rate driver (issue #2035): the champion's reading and
-//! the try's come from two builds, so two processes, and this binary
-//! carries the first to the second as a file.
+//! #1922's class (b) rate driver (issue #2035) and lanes' (charter #2183):
+//! the champion's reading and the try's come from two builds, so two
+//! processes, and this binary carries the first to the second as a file.
 //!
 //! `measure` reads the rate once and prints its
 //! [`RateReport::record`] on stdout, the human report on stderr, so
-//! `measure > <file>` on the champion's build keeps the reading.
-//! `verdict <file>` reads the rate on the try's build, prints its report,
-//! both ratios with their margins, and
+//! `measure > <file>` on the champion's build keeps the reading. It times
+//! [`Pairing::SixExpert`], or with `--lanes <n>` [`Pairing::Lanes`] of
+//! `n` lanes, `n` at least 2.
+//! `verdict <file>` reads the file's pairing on the try's build, prints
+//! its report, both ratios with their margins, and
 //! [`RateReport::falls_past_margin`] against the file's reading:
 //! `Some(true)` keeps the try, `Some(false)` does not, `None` is two CPU
 //! models and no verdict. It exits 0 whatever the verdict, because it
@@ -17,13 +19,39 @@
 //! measurement.
 //!
 //! Usage, in a release build, both on one CPU model: `cargo run -p
-//! mothergod-bench --release --bin bit_mix_rate -- measure > <file>` on
-//! the champion, then `... -- verdict <file>` on the try.
+//! mothergod-bench --release --bin bit_mix_rate -- measure [--lanes <n>] >
+//! <file>` on the champion, then `... -- verdict <file>` on the try.
 
-use mothergod_bench::bit_mix::{RateReport, rate_vs_champion};
+use mothergod_bench::bit_mix::{LaneCount, Pairing, RateReport, rate_vs_champion};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: bit_mix_rate measure > <file> | bit_mix_rate verdict <file>";
+const USAGE: &str =
+    "usage: bit_mix_rate measure [--lanes <n>] > <file> | bit_mix_rate verdict <file>";
+
+/// What the arguments ask for.
+#[derive(Debug, PartialEq)]
+enum Mode<'a> {
+    /// Read the rate of a pairing and print its record.
+    Measure(Pairing),
+    /// Read the rate of the record at the path's pairing and compare.
+    Verdict(&'a str),
+}
+
+/// The mode `args` name, or `None` for any argument list [`USAGE`] does
+/// not show: `measure` bare is [`Pairing::SixExpert`], `measure --lanes
+/// <n>` with `n` of 2 or more is [`Pairing::Lanes`].
+fn mode<'a>(args: &[&'a str]) -> Option<Mode<'a>> {
+    match *args {
+        ["measure"] => Some(Mode::Measure(Pairing::SixExpert)),
+        ["measure", "--lanes", lanes] => lanes
+            .parse()
+            .ok()
+            .and_then(LaneCount::new)
+            .map(|lanes| Mode::Measure(Pairing::Lanes(lanes))),
+        ["verdict", path] => Some(Mode::Verdict(path)),
+        _ => None,
+    }
+}
 
 /// The `verdict` mode's report: the try's reading, then both ratios and
 /// the keep rule's answer, or `Err` when the two readings walked
@@ -50,18 +78,20 @@ fn verdict(before: &RateReport, after: &RateReport) -> Result<String, String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["measure"] => {
-            let reading = rate_vs_champion();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match mode(&args) {
+        Some(Mode::Measure(pairing)) => {
+            let reading = rate_vs_champion(pairing);
             eprintln!("{reading}");
             print!("{}", reading.record());
             ExitCode::SUCCESS
         }
-        ["verdict", path] => {
+        Some(Mode::Verdict(path)) => {
             let before = std::fs::read_to_string(path)
                 .map_err(|err| err.to_string())
                 .and_then(|text| RateReport::from_record(&text));
-            let report = before.and_then(|before| verdict(&before, &rate_vs_champion()));
+            let report =
+                before.and_then(|before| verdict(&before, &rate_vs_champion(before.pairing)));
             match report {
                 Ok(report) => {
                     println!("{report}");
@@ -73,7 +103,7 @@ fn main() -> ExitCode {
                 }
             }
         }
-        _ => {
+        None => {
             eprintln!("{USAGE}");
             ExitCode::FAILURE
         }
@@ -87,6 +117,7 @@ mod tests {
 
     fn reading(literal_bytes: usize, candidate: f64) -> RateReport {
         RateReport {
+            pairing: Pairing::SixExpert,
             cpu: Some("Xeon 6975P-C".to_string()),
             literal_bytes,
             calibration_seconds: 4.0,
@@ -120,5 +151,27 @@ mod tests {
                     .to_string()
             )
         );
+    }
+
+    #[test]
+    fn measure_times_six_experts_bare_and_lanes_from_two_up() {
+        assert_eq!(mode(&["measure"]), Some(Mode::Measure(Pairing::SixExpert)));
+        assert_eq!(
+            mode(&["measure", "--lanes", "4"]),
+            LaneCount::new(4).map(|lanes| Mode::Measure(Pairing::Lanes(lanes)))
+        );
+        assert_eq!(mode(&["verdict", "f"]), Some(Mode::Verdict("f")));
+        for args in [
+            &["measure", "--lanes", "1"][..],
+            &["measure", "--lanes", "x"],
+            &["measure", "--lanes"],
+            &["measure", "--lanes", "2", "3"],
+            &["measure", "4"],
+            &["verdict"],
+            &["verdict", "f", "--lanes", "2"],
+            &[],
+        ] {
+            assert_eq!(mode(args), None, "{args:?}");
+        }
     }
 }
