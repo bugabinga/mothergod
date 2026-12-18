@@ -62,8 +62,20 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The image is the reference field's version pin: the pass installs no
+  # gzip, zstd or xz and times the ones the image ships, so all three
+  # jobs name the newest Ubuntu LTS image, the releases a user has
+  # installed. `ubuntu-24.04` carried xz 5.4.5 until 2026-12-18. On one
+  # Xeon 6975P-C, a 120 MB tar of shared libraries and docs at `xz -9e`,
+  # three alternating runs each, xz 5.8.3 decoded it in 0.80 CPU s and
+  # 5.4.5 in 1.11, 1.39x, with encode time within 4% and the same output
+  # bytes: M9's decode share was read against a decoder the field had
+  # replaced. Not a corpus reading; the pass is. The image moves when a
+  # newer LTS image is generally available, in a PR that says what each
+  # tool's version became; every report's header records the versions
+  # run, and `tests/claims.rs` holds README and the site to that line.
   regenerate:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # The whole pass, competitor matrix (#1340) and the `-4` row (#1824)
     # included, took 170, 171, 178 and 261 minutes on the four passes
     # that finished between 2026-11-05 and 2026-11-07 (runs 41994577267,
@@ -108,7 +120,7 @@ jobs:
   # longest row, timed beside `regenerate` instead of after it, so neither
   # job waits on the other's clock.
   apart:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -130,7 +142,7 @@ jobs:
   # `.github/scripts/bench-report` downloads, under the name it reads.
   assemble:
     needs: [regenerate, apart]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

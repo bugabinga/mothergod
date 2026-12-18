@@ -134,7 +134,9 @@ compression speeds are in the realm of the competition. The bar that makes
 it countable: the default level holds rung 1 (aggregate under zstd -19 on
 each finals corpus) and its encode and decode MB/s are each at least half
 of xz -9e's in the same report pass, on both finals. xz -9e is the
-reference because it is the slowest level the field ships; half, because
+reference because it is the slowest level the field ships, read at the
+release the newest Ubuntu LTS runner image carries (`bench-report.yml`
+holds the pin and its reason); half, because
 a user weighing the field's slowest level against a smaller output accepts
 a factor of two and not an order of magnitude. The bar is the operator's
 to move, and its reading is the two share lines each finals report's
