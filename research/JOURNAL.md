@@ -12778,15 +12778,20 @@ record.
   no change to a decision's decode work. That adds to rung 1's room,
   which the next literal cut spends. The rule was stated before the
   first reading: kept only if train falls at both 50,000 bytes and 4 MiB,
-  because 4 MiB is Silesia's block length, where the room is spent. |
-  Mechanism of the failure: the train sources are stationary over a
-  block, so a floor of `1 / 31.5` buys early tracking and then pays
-  noise on every later decision. At 50,000 bytes the early part
-  dominates and the floor wins: `x86_dense_code` -0.024320, the iid
+  because `--len 4194304` is the longer of the gate's two lengths, a
+  stand-in for a block with more stationary tail than 50,000 bytes.
+  A block is 16 MiB (`BLOCK_LEN`, `src/lib.rs`); inferred, not read:
+  16 MiB only lengthens that tail, so the verdict stands there too. |
+  Mechanism of the failure, a conjecture throughout: no run counted the
+  token mix or a rate per length. The train sources would be stationary
+  over a block, so a floor of `1 / 31.5` buys early tracking and then
+  pays noise on every later decision. At 50,000 bytes the early part
+  would dominate and the floor win: `x86_dense_code` -0.024320, the iid
   `entropy_ladder_h1` -0.012960 and `markov_h8_2_trap` -0.011040, whose
-  sparse spurious matches arrive at a changing rate while the window
-  fills (inferred: the token mix over a block's length was not counted).
-  At 4 MiB the stationary tail dominates, and ten cases rise. The
+  sparse spurious matches would arrive at a changing rate while the
+  window fills. The conjecture does not explain the rises at 50,000
+  bytes, `interleaved_audio16` +0.016000 and `entropy_ladder_h6`
+  +0.015360. At 4 MiB the tail would dominate, and ten cases rise. The
   scratch code made `Slots`' limit a const parameter, 1023 for
   `BitMix` and 30 for `model::Decisions`, and touched no decode
   instruction. | Measured, main at `84d9b30`, version 26, rustc
