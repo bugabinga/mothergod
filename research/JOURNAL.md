@@ -12886,3 +12886,35 @@ record.
   decode time on Silesia past one run; any CPU but this one; the share on
   the published runner; the per-file split of decode time.
   `research/progress.jsonl` it426 to it432.
+- S2-A195 | ACCEPTED | Issue #2176's reading, `-4` across #2175 to #2200,
+  which S2-A184 left unmeasured: `Level::Extreme`'s `Method::Lz` trial
+  takes the same `search` as `-3`, so #2175's one-reach rule and the
+  five encoder commits after it reach `-4` too. Hypothesis: `-4`'s output
+  does not move, because its kept frame is `Method::Cm`, and its encode
+  time falls with the Lz trial's. | Mechanism: none changed; a reading.
+  `compress_block` trials `Method::Cm` beside `Method::Lz` at `-4` and keeps
+  the smaller, and on the three Silesia files read the kept frame is
+  `Method::Cm` (method byte 2), so the Lz body, the only thing #2175 to
+  #2200 touch, is dropped and only its trial time shows. Train's frame
+  methods were not read. | Measured, main `a64e7e6` (version 25) against
+  main `3040141` (version 26), release, rustc 1.100.1, Intel Xeon 6975P-C
+  4 cores. **Train**, `baseline_gate measure` then `delta --level 4 --len
+  4194304`: all 11 cases 0.000000 b/B to six digits, mean **-0.000000**,
+  `x86_dense_code` 1.805895 on both (+180 bytes at `-3`, S2-A184). **Sealed**
+  not read, no codec change. **Silesia**, three files at the
+  `bench/corpus.toml` pins (SHA-256 checked), `mothergod -4 -c`, champion
+  first in pass 1, main first in pass 2. Bytes, equal in every run:
+  `xml` 356,244, `sao` 3,827,269, `mr` 2,163,130; each pair differs in
+  exactly five bytes, the version byte and the last four, the frame's check
+  value, and main's `xml` frame decodes to its input. Wall, champion to
+  main: `xml` 130.6 to 122.2 s (-6.5%) and 128.2 to 120.2 s (-6.2%); `sao`
+  296.9 to 260.2 s (-12.3%) and 313.4 to 276.7 s (-11.7%); `mr`, pass 2
+  only, 378.8 to 355.0 s (-6.3%). | Verdict: **accepted**, the null held:
+  `-4` pays none of #2175's growth on these inputs and encodes 6% to 12%
+  faster. The changelog carries the line #2175 to #2200 left out. The
+  per-PR split #2176 offered for a regression is not owed. | **Not
+  measured:** the nine other Silesia files (`-4` runs about 0.023 MB/s, a
+  full pass about 2.5 hours a binary); `mr` in both orders; decode of
+  `sao` and `mr`; Canterbury; an input whose repeats sit 1 to 2 MiB back
+  at `-4` (the train cases hold none the Cm frame loses on); any CPU but
+  this one. `research/progress.jsonl` it433.
