@@ -154,11 +154,11 @@ and S2-A88/S2-A90 open to a re-run under the changed objective, rate at
 rung 1 rather than ratio alone. Rung 1 is the floor the bar may spend
 into, never below.
 
-Items, in [milestone M9](https://github.com/bugabinga/mothergod/milestone/5),
-in order: the token path, which S2-A178 read at 1.18x the whole decode
-budget alone at version 23 (#2125); and the default level's encode
-(#2147), the half of the bar no item worked before 2026-12-17. Closed
-items are the milestone's to list (ADR-0047); the one that set the route
+Items are the open issues of
+[milestone M9](https://github.com/bugabinga/mothergod/milestone/5),
+decode before encode;
+the tracker lists them, open and closed (ADR-0047).
+The one that set the route
 is the charter (#1922), whose question 2 left the train driver on
 2026-12-16 because five weeks of cuts there never moved the published
 share, and whose class (b) literals are wired as version 23 (#2124). A
