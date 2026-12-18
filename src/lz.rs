@@ -759,26 +759,62 @@ impl<'d> BinaryTreeMatchFinder<'d> {
 /// 16 MiB blocks, well under this bound, rather than lift it.
 #[must_use]
 pub fn parse_greedy(data: &[u8]) -> Vec<Token> {
-    let n = data.len();
     assert!(
-        u32::try_from(n).is_ok(),
+        u32::try_from(data.len()).is_ok(),
         "lz::parse_greedy: input longer than u32::MAX is not supported yet"
     );
+    greedy(data, &mut MatchFinder::new(data))
+}
+
+/// Where [`greedy`] finds each position's normal match.
+trait GreedySource {
+    /// Records `i` as a candidate for later positions. [`greedy`] calls it
+    /// once a position, in increasing order, before any [`Self::find`] at
+    /// `i`.
+    fn insert(&mut self, i: usize);
+
+    /// The longest match at `i`, read-only, so [`greedy`]'s lazy probe can
+    /// ask one position ahead before inserting it.
+    fn find(&self, i: usize) -> Option<(usize, Distance)>;
+}
+
+impl GreedySource for MatchFinder<'_> {
+    fn insert(&mut self, i: usize) {
+        MatchFinder::insert(self, i);
+    }
+
+    fn find(&self, i: usize) -> Option<(usize, Distance)> {
+        self.find_best(i)
+    }
+}
+
+/// [`find_matches`]'s record: every position's match is already found, so
+/// inserting is a no-op.
+impl GreedySource for &[MatchCandidate] {
+    fn insert(&mut self, _: usize) {}
+
+    fn find(&self, i: usize) -> Option<(usize, Distance)> {
+        self[i].map(|(len, distance)| (len as usize, distance))
+    }
+}
+
+/// [`parse_greedy`]'s token choice, its matches from `source`.
+fn greedy(data: &[u8], source: &mut impl GreedySource) -> Vec<Token> {
+    let n = data.len();
     let mut tokens = Vec::new();
     let mut reps = RepCache::initial();
-    let mut finder = MatchFinder::new(data);
     let mut i = 0usize;
     while i < n {
-        finder.insert(i);
+        source.insert(i);
         let (rep_len, rep_slot) = best_rep(data, reps, i);
-        let found = finder.find_best(i);
+        let found = source.find(i);
         let match_len = found.map_or(0, |(len, _)| len);
 
         if (MIN_MATCH_LEN..LAZY_MAX_LEN).contains(&match_len)
             && rep_len + 1 < match_len
             && i + 1 < n
         {
-            let next_len = finder.find_best(i + 1).map_or(0, |(len, _)| len);
+            let next_len = source.find(i + 1).map_or(0, |(len, _)| len);
             if next_len > match_len {
                 tokens.push(Token::Literal(data[i]));
                 i += 1;
@@ -807,7 +843,7 @@ pub fn parse_greedy(data: &[u8]) -> Vec<Token> {
         // The token's covered positions, after `i` (already inserted), become
         // match candidates; a literal covers none.
         for k in i + 1..i + advance {
-            finder.insert(k);
+            source.insert(k);
         }
         i += advance;
     }
@@ -1430,11 +1466,17 @@ pub fn parse_optimal(data: &[u8]) -> Vec<Token> {
 /// Same as [`parse_optimal`].
 #[must_use]
 pub fn parse_rounds(data: &[u8], reach: Reach, rounds: usize) -> Vec<Token> {
-    if data.len() < OPTIMAL_MIN_LEN {
+    if data.len() < OPTIMAL_MIN_LEN || rounds == 0 {
         return parse_greedy(data);
     }
-    let mut round = parse_greedy(data);
-    let mut matches = None;
+    // Found before the seed, with the finder dropped on return: the finder
+    // and the candidates are 8 bytes a position each and never live beside
+    // `parent` both, so the peak is the one a round walking its own finder
+    // had. The seed takes its matches from the same record, so the parse
+    // runs one match search where it ran two (`research/JOURNAL.md`
+    // S2-A191).
+    let matches = find_matches(data, reach);
+    let mut round = greedy(data, &mut matches.as_slice());
     for _ in 0..rounds {
         let prices = PriceCounts::tally(&round, data, reach).prices(round.len());
         // The prices are all the next round takes from these tokens, and a
@@ -1442,13 +1484,7 @@ pub fn parse_rounds(data: &[u8], reach: Reach, rounds: usize) -> Vec<Token> {
         // capacity for a 16 MiB block: kept, it is live beside `parent` and
         // the match candidates, the peak (`research/JOURNAL.md` S2-A124).
         drop(round);
-        // Found after the seed's list is freed and before `parent` exists,
-        // with the finder dropped on return: the finder and the candidates
-        // are 8 bytes a position each and never live beside `parent` both,
-        // so the peak is the one a round walking its own finder had. Zero
-        // rounds never pay the walk.
-        let matches = matches.get_or_insert_with(|| find_matches(data, reach));
-        round = dp_round(data, matches, &prices, RING_LEN);
+        round = dp_round(data, &matches, &prices, RING_LEN);
     }
     round
 }
