@@ -35,6 +35,98 @@ that does not change week to week):
   the daily rows without it. Uniques cannot be re-summed, so the restated
   figure is an upper bound and says so.
 
+## 2026-12-18: Editorial: `/` becomes a product page, and the win leads it
+
+#2212, from the operator's verdict on the deployed page: "mockup and
+internal product dump". The verdict was right and the cause is on this
+journal's record: every editorial since 2026-10-22 fixed a claim and none
+fixed the page, because the seat's rule was to steal principles and never
+paint. The page was accurate and nobody would want it. This entry is the
+study the issue asked for and the decisions it produced.
+
+### Study: what six first screens do
+
+Method: each page fetched as text on 2026-12-18, so what follows is what
+its words and structure do, not its colors or motion, which the extraction
+did not carry. Ghostty's home page returned only its name; its `/docs`
+entry is what was read.
+
+- **bun.sh**: headline, one sentence of scope, then the install command
+  beside a bar chart of one task against three named rivals, lower is
+  better. Steal: the proof is a chart next to the command, so the claim and
+  the next step share the first screen. Reject: a banner and a release strip
+  above the nav, which would be the first thing a pre-alpha page lies about
+  by being stale.
+- **docs.astral.sh/uv** (`astral.sh/uv` redirects to GitHub): tagline, two
+  bar charts for light and dark, one "10-100x" line linked to its benchmark
+  file, install commands. Steal: a number is allowed to be big if its
+  method is one link away. Reject: the docs-site frame; a visitor here is
+  not yet a user.
+- **zed.dev**: a short headline, "Download" as the one button, a large
+  screenshot of the product as the proof. Steal: one button and one picture,
+  not a menu of both. Reject: the screenshot; a compressor has no screen,
+  and a terminal screenshot of a run that prints one line is the
+  `/dev/null` sentence we already cut.
+- **fishshell.com**: a joke headline ("a command line shell for the 90s"),
+  then stacked blocks of screenshot plus one to three sentences, each
+  showing a feature working. Steal: one wink at the top, then every block
+  earns its place by showing, not asserting. Reject: the nostalgia theme;
+  ours would be borrowed.
+- **typst.app**: a left-aligned headline, two buttons, a grid of tiles by
+  what the reader is making, trust figures just below the fold. Steal:
+  tiles when the content is parallel (our price and trust sections are).
+  Reject: the logo and university-count strip; we have no customers and
+  will not imply any (astroturfing is a mission violation).
+- **ghostty.org/docs**: one line of what it is, "zero configuration
+  required" as the promise, Download and Build from Source as two
+  equal links. Steal: building from source is a first-class path, said
+  plainly, which is our only path. Reject: a download button we do not
+  have.
+
+The pattern in all six: the first screen holds one claim, one proof and one
+action, and the caveats live elsewhere. Ours held a status paragraph about
+format retirement.
+
+### Decisions
+
+- **First screen is claim, chart, command.** "Smaller files than gzip, zstd
+  or xz", with the two corpora and the percent against `xz -9e`, an inline
+  SVG chart of bits per byte on Silesia and Canterbury at each tool's best
+  level, and the build block with a Copy button. The price is named in the
+  hero ("`-4` is slow") and has the section after it, not a footnote.
+- **The headline is `-4`'s, because that is the true win.** The default
+  level `-3` trails `xz -9e` on Silesia, and the default is what a reader
+  gets by typing the command. The page says so under "The default level",
+  one click down, and the old verdict strip lives there.
+- **Nothing was retired.** The charter allowed retiring guards for claims
+  the page drops. None was dropped: the per-file wins, the CPU model, the
+  per-file decode range and the speed table moved into a closed
+  `<details>`, one click down, with their sentences intact, so
+  `tests/claims.rs` still guards each one. The detail is behind a click,
+  not behind a link, so a reader never has to leave to audit it.
+- **New guard.** The chart's bar values and the two "N% smaller" figures had
+  no source until now. `hero_chart_and_headline_figures_match_their_generated_reports`
+  reads them from the reports; the bar lengths are drawn from those values
+  and are not themselves checked. One locator moved: the reference-tool
+  versions are now read after `<code>gzip `, because the headline names the
+  tools before any version.
+- **Palette and logo stay.** Purple and gold is the one distinctive thing
+  the old page had; the mark is the project's. What changed is the layout:
+  720px to 1080px, a two-column hero from 960px, cards for the parallel
+  sections, hierarchy by size instead of by uppercase labels.
+- **One moment of delight**: the word "Smaller" squeezes from loose to
+  tight letter-spacing as the page loads, and the bars grow from zero. Both
+  are off under `prefers-reduced-motion`.
+- **Rejected**: a light theme (one more state to keep true, no reader asked);
+  an animated terminal demo (needs JavaScript, and `-4` takes minutes per
+  megabyte, so a demo would show a speed the product does not have); a
+  testimonials or logo strip (nothing to show).
+- **Not done, named**: the README's first screen carries the same old
+  order and is the next surface; `/status` still opens with its own
+  caveats. Layout was verified by measurement (no overflow at 335px content
+  width, chart labels near 16px at 1440 and 12px at 375), not by eye: this session
+  could not open its own screenshots.
+
 ## 2026-12-17: Editorial: a returning reader finds "What changed" where they look for news
 
 #2139, from today's survey. `/`'s "Follow along" gains "What changed",
