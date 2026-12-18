@@ -12744,7 +12744,16 @@ record.
   (-9.2%); try first: 145.51 to **132.20 s** (-9.1%); `samba` -33.8%
   and -32.7%, `mozilla` -15.1% and -15.7%, the other ten inside about
   +-7%. Decode time summed 6.33 to 6.28 s and 6.22 to 6.22 s, `-d` per
-  file. | Verdict: **accepted** on ADR-0084's trade, rate at rung 1, as
+  file. **`kennedy.xls` alone**, `-3 -c`, four alternating passes, second
+  session, same CPU and rustc: 2.26, 2.30, 2.51, 4.51 s to **1.14, 1.16,
+  1.25, 1.18 s**, 29,639 to 29,586 bytes. **`-2`**, same session, both
+  corpora, one pass, main first per file, every output decoded and
+  compared: Silesia 58,153,165 bytes (**2.195095**) to 58,177,263
+  (**2.196005**, +0.000910, +0.04%), from `nci` +17,445, `webster`
+  +2,618 and `mozilla` +1,377, four files unchanged; encode wall summed
+  50.89 to 45.84 s, `samba` 7.46 to 4.08 s, the rest inside about +-12%.
+  Canterbury 494,910 (1.408603) to 495,062 (1.409036), `ptt5` +138,
+  `sum` +31, `kennedy.xls` -21; wall 0.94 to 0.91 s. | Verdict: **accepted** on ADR-0084's trade, rate at rung 1, as
   S2-A190 was, and not on the corpus policy's ratio rule: the sealed
   mean rises by 0.001198 at 1 MiB, the length this change acts at, while
   it falls at 50,000. The keeper spends 0.000916 of Silesia's 0.0122 room
@@ -12755,7 +12764,8 @@ record.
   keep telling them apart. Encoder only: `decode`, `FORMAT_VERSION` and
   the golden frames are untouched. | **Not measured:** the published
   share, which the next finals pass reads on its own runner and xz
-  (5.4.5 there, 5.8.3 here); `-2`'s and `-4`'s bytes and time; any CPU
+  (5.4.5 there, 5.8.3 here); `-4`'s bytes and time; `-2`'s time past one
+  pass; any CPU
   but this one; depths between 40 and 80 or under 40; whether the depth
   or the unlinking a cut walk does costs `mozilla` its bytes.
   `research/progress.jsonl` it423, it424.
