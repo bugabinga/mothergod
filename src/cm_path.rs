@@ -1129,13 +1129,20 @@ pub(crate) fn declared_extent(bytes: &[u8]) -> Result<Extent, Error> {
 /// its filtered copy and one model's constant tables, not the block-sized
 /// working set of a `Method::Lz` trial.
 ///
+/// On input long enough for [`codec::screen`], only the candidate whose
+/// sample [`encode`] codes shortest is trialled whole, so the search costs
+/// one whole coding plus a fixed sample a candidate where it cost one whole
+/// coding a candidate (`research/JOURNAL.md` S2-A188).
+///
 /// # Panics
 ///
 /// If `data.len()` exceeds `u32::MAX`: [`crate::compress`] stores such input
 /// before any trial.
 #[must_use]
 pub fn encode_payload(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
-    let candidates = filters::select::pick(data);
+    let candidates = codec::screen(data, &filters::select::pick(data), workers, |sample| {
+        encode(sample).len()
+    });
     let next = AtomicUsize::new(0);
     let (_, candidate, declared_len, stream) = thread::scope(|scope| {
         let work = || {
