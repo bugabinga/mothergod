@@ -675,11 +675,7 @@ pub fn encode_level(data: &[u8], workers: NonZeroUsize, level: Level) -> Vec<u8>
         // `Extreme` is `Best`'s search without the screen, so its `Method::Lz`
         // candidate is the one the full search finds; `crate::compress_block`
         // trials `Method::Cm` beside it.
-        Level::Best => search(
-            data,
-            &screen(data, &candidates, workers, screen_body_len),
-            workers,
-        ),
+        Level::Best => search(data, &screen(data, &candidates, workers), workers),
         Level::Extreme => search(data, &candidates, workers),
         Level::Fast => first.map(|candidate| {
             let reach = if data.len() > lz::WINDOW {
@@ -767,40 +763,28 @@ fn screen_sample(stream: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// What a `Method::Lz` sample costs [`screen`]: its body at
-/// [`Reach::Standard`].
-fn screen_body_len(sample: &[u8]) -> usize {
-    encode_tokens(sample, Reach::Standard).len()
-}
-
-/// `candidate`'s [`screen`] score on `data`: `code`'s length for its
-/// [`screen_sample`], scaled to the whole filtered stream. A filter that
+/// `candidate`'s [`screen`] score on `data`: the body of its [`screen_sample`]
+/// at [`Reach::Standard`], scaled to the whole filtered stream. A filter that
 /// changes the length (`Candidate::Base64`) leaves a sample that covers a
 /// different share of the input, and unscaled it would lose to a candidate
 /// whose stream is longer. Both factors are below 2^33, so the product is
 /// exact.
-fn screen_score(data: &[u8], candidate: Candidate, code: impl Fn(&[u8]) -> usize) -> u64 {
+fn screen_score(data: &[u8], candidate: Candidate) -> u64 {
     let filtered = apply_filter(candidate, data);
-    code(&screen_sample(&filtered)) as u64 * filtered.len() as u64
+    let body = encode_tokens(&screen_sample(&filtered), Reach::Standard);
+    body.len() as u64 * filtered.len() as u64
 }
 
-/// The candidates worth a full trial: all of `candidates` on input shorter
-/// than [`SCREEN_MIN_LEN`], else the one whose sample codes smallest under
-/// `code`, the first of equals. `Method::Lz` passes [`screen_body_len`] for
-/// [`search`] (`research/JOURNAL.md` S2-A182), `Method::Cm` its own coded
-/// length (`crate::cm_path::encode_payload`, S2-A188).
+/// The candidates worth a full [`search`]: all of `candidates` on input
+/// shorter than [`SCREEN_MIN_LEN`], else the one whose sample codes
+/// smallest, the first of equals.
 ///
-/// A candidate's sample is [`screen_sample`] of its filtered stream, coded
+/// A candidate's sample is [`screen_sample`] of its filtered stream, parsed
 /// as one input and scored by [`screen_score`], so a candidate costs a fixed
-/// [`SCREEN_SLICES`] times [`SCREEN_SLICE_LEN`] bytes of coding where a
-/// trial costs the whole input. The payload still comes from full trials of
-/// the winner, so every frame decodes as it did.
-pub(crate) fn screen(
-    data: &[u8],
-    candidates: &[Candidate],
-    workers: NonZeroUsize,
-    code: impl Fn(&[u8]) -> usize + Sync,
-) -> Vec<Candidate> {
+/// [`SCREEN_SLICES`] times [`SCREEN_SLICE_LEN`] bytes of parse where a trial
+/// costs the whole input. The payload still comes from full trials of the
+/// winner, so every frame decodes as it did.
+fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<Candidate> {
     if data.len() < SCREEN_MIN_LEN || candidates.len() < 2 {
         return candidates.to_vec();
     }
@@ -814,7 +798,7 @@ pub(crate) fn screen(
             let Some(&candidate) = candidates.get(index) else {
                 break;
             };
-            scored.push((screen_score(data, candidate, &code), index));
+            scored.push((screen_score(data, candidate), index));
         }
         scored
     };

@@ -11697,8 +11697,8 @@ record.
   `fastest level at least as good as mothergod -4: none`. Silesia at 0.023
   MB/s encodes in about 2.5 hours. A context-mixing decoder runs at its
   encoder's rate, so decode, not encode, is where the bar is hard; that is
-  an argument, not a measurement. Candidates, priced in #2131 and none
-  run: a prefix trial of the real model to pick the filter (S1-A1
+  an argument, not a measurement. Candidates, priced in #2131: a prefix
+  trial of the real model to pick the filter (S1-A1
   falsified histogram and order-1 proxies, not this); block-split streams
   decoded in parallel (S1-A6 read about 2.3% on the hybrid at 2 MB blocks,
   the tax at 16 MiB and up unmeasured); an integer mixer and calibration
@@ -11706,7 +11706,9 @@ record.
   bits saved per nanosecond per input, dropping the tail of the 22; a BWT
   front end with a CM back end, which the journal has no entry for. | Each
   candidate tried gets its own entry with its finals reading; this bullet
-  keeps one pointer sentence per slice. Ranked behind M9's #2124 and
+  keeps one pointer sentence per slice. The filter picked on a sample of
+  the real model is rejected in S2-A188, because near-equal filters rank
+  the other way on 1 MiB. Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
 - S2-A178 | ACCEPTED | Charter #2125 step 1, S2-R43's stage table re-read
@@ -12254,3 +12256,51 @@ record.
   token ran out first; `tests/encode_memory.rs`' two bounds pass); any CPU
   but this one; a stage profile after the change.
   `research/progress.jsonl` it403.
+- S2-A188 | REJECTED | Charter #2131 candidate 1, the filter chosen on a
+  sample of the real model: on a block of 4 MiB or more,
+  `cm_path::encode_payload` ranks the shortlist by `codec::screen`, its
+  four 256 KiB slices coded through a fresh `CmPath` and scaled to the
+  filtered length, and codes only the winner whole. Hypothesis: `-4`'s
+  `Method::Cm` search pays one whole coding a shortlisted filter, three
+  to seven, and a sample of the real model ranks them as S2-A182's sample
+  parse ranks `Method::Lz`'s, so `-4`'s encode CPU falls by about the
+  losers' share while ratio moves only by a rare mispick. S1-A1
+  falsified histogram and order-1 proxies, not this. | Mechanism:
+  `codec::screen` took the sample coder as an argument, so both methods
+  shared one screen; its parameters (four slices, 256 KiB, the 4 MiB
+  threshold) are S2-A182's, not tuned here. Every candidate the screen
+  keeps is coded whole and decodes as before, so a size that moves is a
+  candidate whose whole coding is larger than the full search's winner.
+  | Measured, release, rustc 1.100.1, Intel Xeon 6975P-C 4 cores.
+  **Train**, `baseline_gate measure` on main `59be3a4` then `delta` on
+  the try, `--level 4 --len 4194304`: mean **+0.000008** b/B over 11
+  cases, all of it `entropy_ladder_h4` +0.000084, the other ten 0.
+  (`59be3a4` against main `949af05`, whose one change between them,
+  #2181, is byte-identical.) **Sealed**, read once, main `949af05` against
+  the try, `--level 4 --len 4194304 --sealed`: `access_log` 0.000000,
+  **`gradient_image` +0.000756**, mean +0.000378; the gate's run time
+  251.85 s to 171.61 s wall (-31.9%), 407.00 to 220.14 s user (-45.9%).
+  **Silesia**, `xml` and `ooffice` at the `bench/corpus.toml` pins
+  (SHA-256 checked), `mothergod -4 -c`, one run each, main first on
+  `xml` and second on `ooffice`, every output decoded to its input:
+  `xml` 119.85 to 84.90 s wall (-29.2%), 183.11 to 99.67 s user, output
+  356,244 to **358,849 bytes (+0.73%)**, a `Method::Cm` frame in both,
+  the selector `Identity` on main and `Reverse` on the try; `ooffice`
+  229.05 to 121.14 s wall (-47.1%), 453.68 to 169.57 s user, output
+  1,854,803 bytes in both. | Verdict: **rejected** on the corpus policy's
+  accept rule: train rises and sealed regresses, and "no validation
+  regression" is binary (S2-R3, S2-R4, S2-R7), whatever the encode time
+  bought. The mechanism of failure is resolution: a context-mixing
+  coding of 1 MiB is mostly the model's warm-up, where candidates that
+  differ only in order or by a small transform code alike, and the
+  whole-block gap between them is below what the sample can rank;
+  `xml`'s `Identity` and `Reverse` are 0.73% apart whole and ranked the
+  other way on the sample. The code is deleted whole; this entry is its
+  trace. The wall times bound what a mispick-free variant of the
+  candidate could buy on these two files, 29% to 47%; a screen that keeps
+  every candidate within a margin of the best sample, the margin set on
+  train alone, is the unrun variant S2-A182's ranked try (1) also names.
+  | **Not measured:** the other ten Silesia files, Canterbury (no file
+  reaches 4 MiB, so byte-identical by construction), any CPU but this
+  one, spread beyond one run, which candidate the sealed and train
+  mispicks kept. `research/progress.jsonl` it404.

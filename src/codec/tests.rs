@@ -1824,13 +1824,10 @@ fn a_screen_sample_joins_evenly_spaced_slices_from_the_first_byte_to_the_last() 
 fn the_screen_keeps_every_candidate_below_its_minimum_length_and_below_two_candidates() {
     let all = [Candidate::Identity, Candidate::Reverse, Candidate::Bcj];
     let short = vec![0u8; SCREEN_MIN_LEN - 1];
-    assert_eq!(
-        screen(&short, &all, NonZeroUsize::MIN, screen_body_len),
-        all
-    );
+    assert_eq!(screen(&short, &all, NonZeroUsize::MIN), all);
     let long = vec![0u8; SCREEN_MIN_LEN];
     assert_eq!(
-        screen(&long, &all[..1], NonZeroUsize::MIN, screen_body_len),
+        screen(&long, &all[..1], NonZeroUsize::MIN),
         [Candidate::Identity]
     );
 }
@@ -1843,21 +1840,11 @@ fn the_screen_keeps_the_first_of_candidates_that_sample_equal_at_any_workers() {
     for workers in 1..=3 {
         let workers = crate::test_support::nz(workers);
         assert_eq!(
-            screen(
-                &data,
-                &[Candidate::Identity, Candidate::Reverse],
-                workers,
-                screen_body_len
-            ),
+            screen(&data, &[Candidate::Identity, Candidate::Reverse], workers),
             [Candidate::Identity]
         );
         assert_eq!(
-            screen(
-                &data,
-                &[Candidate::Reverse, Candidate::Identity],
-                workers,
-                screen_body_len
-            ),
+            screen(&data, &[Candidate::Reverse, Candidate::Identity], workers),
             [Candidate::Reverse]
         );
     }
@@ -1873,11 +1860,7 @@ fn a_screen_score_is_the_sample_body_scaled_to_the_whole_filtered_stream() {
         let filtered = apply_filter(candidate, &data);
         let body = encode_tokens(&screen_sample(&filtered), Reach::Standard);
         let score = u64::try_from(body.len() * filtered.len()).expect("below 2^64");
-        assert_eq!(
-            screen_score(&data, candidate, screen_body_len),
-            score,
-            "{candidate:?}"
-        );
+        assert_eq!(screen_score(&data, candidate), score, "{candidate:?}");
     }
     let unwrapped = apply_filter(Candidate::Base64, &data).len();
     assert!(
@@ -1888,29 +1871,15 @@ fn a_screen_score_is_the_sample_body_scaled_to_the_whole_filtered_stream() {
 }
 
 #[test]
-fn the_screen_keeps_the_candidate_with_the_smallest_score_under_its_coder() {
+fn the_screen_keeps_the_candidate_with_the_smallest_score() {
     let data = screened_base64_data();
     let candidates = [Candidate::Identity, Candidate::Base64];
-    let coders: [fn(&[u8]) -> usize; 2] = [screen_body_len, <[u8]>::len];
-    for code in coders {
-        let smaller = if screen_score(&data, candidates[0], code)
-            <= screen_score(&data, candidates[1], code)
-        {
-            candidates[0]
-        } else {
-            candidates[1]
-        };
-        assert_eq!(
-            screen(&data, &candidates, NonZeroUsize::MIN, code),
-            [smaller]
-        );
-    }
-    // Every sample is the same length, so a coder that charges its length
-    // ranks by the filtered stream's alone: the shorter Base64 stream wins.
-    assert_eq!(
-        screen(&data, &candidates, NonZeroUsize::MIN, <[u8]>::len),
-        [Candidate::Base64]
-    );
+    let smaller = if screen_score(&data, candidates[0]) <= screen_score(&data, candidates[1]) {
+        candidates[0]
+    } else {
+        candidates[1]
+    };
+    assert_eq!(screen(&data, &candidates, NonZeroUsize::MIN), [smaller]);
 }
 
 #[test]

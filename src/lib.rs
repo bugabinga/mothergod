@@ -122,10 +122,7 @@ pub enum Level {
     Best,
     /// [`Level::Best`]'s frame, or a [`Method::Cm`] frame when that is
     /// strictly smaller: the slowest encode, and on `bench/`'s train and
-    /// sealed cases the smallest frame. The `Method::Lz` search trials every
-    /// filter the shortlist offers; the `Method::Cm` one, on a block of 4 MiB
-    /// or more, codes whole only the filter whose sample codes smallest
-    /// (`research/JOURNAL.md` S2-A188). Its output decodes about an order
+    /// sealed cases the smallest frame. Its output decodes about an order
     /// of magnitude slower than the hybrid's on the held-out finals,
     /// Silesia and Canterbury, whose frontier tables in `docs/benchmarks/`
     /// carry the measured figures (ADR-0079).
