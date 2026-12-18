@@ -12361,7 +12361,8 @@ record.
   per-file split; Canterbury; any CPU but this one; xz 5.4.5 on this CPU,
   the one run that would split xz's version from the CPU.
   `research/progress.jsonl` it405. Parse pricing for decode time,
-  rejected: S2-R48.
+  rejected: S2-R48. Lanes priced as independent segments, accepted:
+  S2-A192.
 - S2-A190 | ACCEPTED | Charter #2183 step 2, first candidate, fewer mixed
   decisions a byte, priced and wired (`FORMAT_VERSION` 26, ADR-0089).
   Hypothesis: the walk's per-node work beyond two experts and the mixer,
@@ -12526,3 +12527,53 @@ record.
   `-4`, whose `Lz` trial runs the same seed; any CPU but this one;
   `.github/scripts/memory-check`'s two inputs; a stage profile after
   the change. `research/progress.jsonl` it414.
+- S2-A192 | ACCEPTED | Charter #2183 step 2, third candidate, lanes
+  (candidate (d) of the 2026-11-07 direction on #1922), priced in b/B
+  before any rate work. The form priced: each lane an independent
+  segment of the block, with its own models, coder streams and window,
+  so a lane keeps every context it has today and loses only what
+  crosses a segment boundary, model warm-up and matches into a sibling.
+  A split of the literal stream instead (literal `i` to lane `i mod N`)
+  keeps lockstep only by dropping `prev1`, because a literal's order-1
+  key is the byte the neighbouring lane decodes; the segment form is the
+  one whose lanes share no chain. Hypothesis: segment lanes at N=2 and
+  N=4 cost train at most half of rung 1's remaining Silesia room,
+  **0.0061** b/B (zstd -19's 1.996628 less S2-A191's 1.984457, halved
+  so the walk's own slices keep the other half). The bound was set
+  after the three train readings, from the room alone; it moves which
+  count is carried and no reading. | Mechanism: a measurement, no code
+  kept. A segment is a `compress` block, so `BLOCK_LEN` cut to the
+  segment length prices N lanes of a 4 MiB block, encoder-only; the cut
+  pays a frame header a segment where a lane would pay its stream
+  lengths. `baseline_gate measure --len 4194304` on main, then `delta`
+  on each cut, `-3`, real bitstreams. | Measured, main at `c964a15`,
+  version 26, rustc 1.100.1, release, AMD EPYC 9V74 4 cores. Tries,
+  train delta against main: it415 N=2 (2 MiB), **+0.001473**, from
+  `x86_dense_code` +0.018040 to `interleaved_audio16` -0.015028; it416
+  N=4 (1 MiB), **+0.002516**, from `x86_dense_code` +0.047106 to
+  `interleaved_audio16` -0.045822; it417 N=8 (512 KiB), **+0.007957**,
+  from `x86_dense_code` +0.088908 to `entropy_ladder_h6` -0.074550,
+  past the bound. Sealed, read once on the keeper N=4: mean
+  **-0.035604**, `access_log` +0.014641, `gradient_image` -0.085848. |
+  Verdict: **accepted**, the premise holds: N=2 costs 12% of the room
+  by train and N=4 21%; N=8 costs 65%, past the bound. The iid ladder
+  and the Markov trap pay a near-constant warm-up a restart
+  (`entropy_ladder_h1`, `h2`, `markov_h8_2_trap` about +0.0145 at N=4);
+  `x86_dense_code` and `access_log` lose repeats across the cut. Three
+  cases fall as segments shrink, `entropy_ladder_h6`,
+  `interleaved_audio16` and `gradient_image`: a restart gains on them
+  (`entropy_ladder_h6` reads 6.205236 at 4 MiB against
+  `bench/baseline.json`'s 6.1576 at 50,000 bytes, an iid source priced
+  worse the longer it runs). Whether the models' adaptation or the
+  parse's spurious matches in a wider window loses it is not isolated.
+  That gain is not lanes' to claim, since a fix inside one segment takes
+  it without lanes, so the train and sealed means understate the price
+  by it. Train holds no long-range repeats like Silesia's, and S2-A116
+  read one 16 MiB cut at +0.44% on `webster`, so Silesia's price a cut
+  is expected above train's (inferred, not read). The decode side is
+  unread: no lane decoder exists and class (d) has no rate driver, which
+  ADR-0070's loop requires before a rate try. | **Not measured:**
+  Silesia and Canterbury, held out of the loop; any decode time; `-2`
+  and `-4`; a segment form whose lanes match into earlier segments'
+  finished bytes; which mechanism the three falling cases show; any CPU
+  but this one. `research/progress.jsonl` it415 to it417.
