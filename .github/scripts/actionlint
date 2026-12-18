@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # actionlint, pinned once: ci.yml's `workflows` job and a session about to
-# push a workflow both run this, so the version, its checksum and the one
-# message ignored by name live here and nowhere else (#1656: three sessions
+# push a workflow both run this, so the version, its checksum and the
+# messages ignored by name live here and nowhere else (#1656: three sessions
 # in two days copied the download out of ci.yml by hand). The binary lands
 # in ~/.actionlint/<version>, the path ci.yml restores from actions/cache
 # keyed on this file's hash, so GitHub's release CDN is read once per pin
@@ -16,6 +16,10 @@ SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
 # scope. GitHub grants it: `.github/scripts/security-alerts` reads Dependabot
 # alerts on the job token with it and gets 403 without (measured 2026-10-25).
 IGNORE='unknown permission scope "vulnerability-alerts"'
+# Nor the `ubuntu-26.04` runner label, which bench-report.yml pins. GitHub's
+# runner-images table lists it beside `ubuntu-latest` (read 2026-12-18).
+# Both lines leave with the VERSION that knows them.
+IGNORE_LABEL='label "ubuntu-26.04" is unknown'
 
 dir="$HOME/.actionlint/$VERSION"
 bin="$dir/actionlint"
@@ -29,4 +33,4 @@ if [ ! -x "$bin" ]; then
   tar -xzf "$dir/actionlint.tar.gz" -C "$dir" actionlint
   rm "$dir/actionlint.tar.gz"
 fi
-exec "$bin" -ignore "$IGNORE" "$@"
+exec "$bin" -ignore "$IGNORE" -ignore "$IGNORE_LABEL" "$@"
