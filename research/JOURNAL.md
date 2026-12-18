@@ -12360,7 +12360,8 @@ record.
   CPU, or the timing method is not isolated. | **Not measured:** the
   per-file split; Canterbury; any CPU but this one; xz 5.4.5 on this CPU,
   the one run that would split xz's version from the CPU.
-  `research/progress.jsonl` it405.
+  `research/progress.jsonl` it405. Parse pricing for decode time,
+  rejected: S2-R48.
 - S2-A190 | ACCEPTED | Charter #2183 step 2, first candidate, fewer mixed
   decisions a byte, priced and wired (`FORMAT_VERSION` 26, ADR-0089).
   Hypothesis: the walk's per-node work beyond two experts and the mixer,
@@ -12416,3 +12417,47 @@ record.
   `-4` (`Method::Cm` unchanged); any CPU but this one; `hostile_decode`,
   whose dearest `Lz` frame is all literals and falls with the walk.
   `research/progress.jsonl` it406 to it408.
+- S2-R48 | REJECTED | Charter #2183 step 2, second candidate, fewer
+  literals reaching the walk: a parse price that knows a literal byte
+  decodes slower than a copied one. Hypothesis: a constant surcharge in
+  bits on `dp_round`'s literal transition, encoder-only (rule 5, no
+  bump), turns enough literals into matches that `-3` decodes past
+  `baseline_gate pair`'s margin faster, at a train cost inside
+  **+0.0106** b/B of main: half of Silesia's 0.0117 room left after
+  S2-A190, scaled by S2-A190's Silesia over train ratio of 0.55. The
+  bound was stated after it409's reading and derives from S2-A190's
+  figures alone. | Mechanism of the failure: the trade is 6x to 7x
+  dearer than S2-A190's. it409 and it412 bought -5.7% decode for
+  +0.004 b/B of train a percent, where S2-A190 bought -25.1% for
+  +0.0006 a percent. Inside the bound the decode change stays under
+  `PAIR_NOISE_FLOOR`'s 4%, so no try meets both readings. The literals
+  the parse leaves are, by its own prices, cheaper than any match
+  covering them; the surcharge buys short matches and reps whose bits
+  exceed the literals' (inferred: the token mix was not counted). The
+  iid cases pay most of it (`entropy_ladder_h2` +0.047680 and
+  `markov_h8_2_trap` +0.048000 at it409), where any match is spurious;
+  `entropy_ladder_h8` stays 0 and `interleaved_audio16` near 0. A token
+  surcharge in S2-A189's per-class time ratio (it412) took 13% off
+  it409's cost for the same decode cut, so the shape helps but does not
+  close the gap. | Measured, main at `71f6a82`, version 26, rustc
+  1.100.1, release build, AMD EPYC 7763 4 cores, `baseline_gate measure`
+  on main and `delta` on each try at `-3`, then `baseline_gate pair
+  <main's binary>`, 7 pairs. Tries, train delta against main, then
+  pair's head/base median and range: it409 literal 1.0 bit,
+  **+0.024684**, `0.9427, range 0.9167 to 0.9444 ... head decode time
+  -5.7%`; it410 literal 0.5, +0.014531, 0.9613, range 0.9355 to 0.9683,
+  no reading; it411 literal 0.25, **+0.008000**, 0.9752, range 0.9637
+  to 0.9801, no reading; it412 literal 1.0 and 0.7 on every match and
+  rep, **+0.021513**, `0.9427, range 0.9410 to 0.9462 ... head decode
+  time -5.7%`; it413 literal 0.5 and token 0.35, +0.011375, 0.9613,
+  range 0.9539 to 0.9748, no reading. | Verdict: **rejected**, every
+  try reverted, no sealed read, code deleted. Condition for a re-run:
+  Silesia's own cost of a parse change, which the finals rule keeps out
+  of the loop, so its Silesia over train ratio is unknown and S2-A190's
+  0.55 belongs to a walk change; or a decode gap under 4% after version
+  26's finals pass, which only a reading under the floor could close. |
+  **Not measured:** Silesia and Canterbury; the token and literal counts
+  of any try; `-2` and `-4`, whose `Method::Lz` parse shares
+  `dp_round`; a surcharge that scales with the literal's price rather
+  than a constant; any CPU but this one. `research/progress.jsonl` it409
+  to it413.
