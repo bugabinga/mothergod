@@ -11982,7 +11982,8 @@ record.
   report pass; `-4`; `hostile_decode`, whose dearest frame is all
   literals (a flag is now one decision); encode time; any CPU but this
   one; `cargo mutants` on `src/model.rs` (cut off by the session's
-  time at 1 of 43). `research/progress.jsonl` it395.
+  time at 1 of 43). `research/progress.jsonl` it395. Token slot limit
+  at 30, rejected: S2-R50.
 - S2-A182 | ACCEPTED | Charter #2147 step 2, second try, the first of
   S2-A180's ranked cuts: on a block of 4 MiB or more `-3` scores each
   shortlisted filter on a sample and runs the narrow, wide and far trials
@@ -12769,3 +12770,44 @@ record.
   but this one; depths between 40 and 80 or under 40; whether the depth
   or the unlinking a cut walk does costs `mozilla` its bytes.
   `research/progress.jsonl` it423, it424.
+- S2-R50 | REJECTED | Charter #2183's token rider, S2-A181's lead: the
+  token decisions' slot rate, the literal walk's, was never tuned for
+  tokens. Hypothesis: a token slot that stops counting at 30, so it
+  moves at least `1 / 31.5` of the way a decision, near LZMA's fixed
+  `1 / 32` for the same decisions, codes the token stream smaller with
+  no change to a decision's decode work. That adds to rung 1's room,
+  which the next literal cut spends. The rule was stated before the
+  first reading: kept only if train falls at both 50,000 bytes and 4 MiB,
+  because `--len 4194304` is the longer of the gate's two lengths, a
+  stand-in for a block with more stationary tail than 50,000 bytes.
+  A block is 16 MiB (`BLOCK_LEN`, `src/lib.rs`); inferred, not read:
+  16 MiB only lengthens that tail, so the verdict stands there too. |
+  Mechanism of the failure, a conjecture throughout: no run counted the
+  token mix or a rate per length. The train sources would be stationary
+  over a block, so a floor of `1 / 31.5` buys early tracking and then
+  pays noise on every later decision. At 50,000 bytes the early part
+  would dominate and the floor win: `x86_dense_code` -0.024320, the iid
+  `entropy_ladder_h1` -0.012960 and `markov_h8_2_trap` -0.011040, whose
+  sparse spurious matches would arrive at a changing rate while the
+  window fills. The conjecture does not explain the rises at 50,000
+  bytes, `interleaved_audio16` +0.016000 and `entropy_ladder_h6`
+  +0.015360. At 4 MiB the tail would dominate, and ten cases rise. The
+  scratch code made `Slots`' limit a const parameter, 1023 for
+  `BitMix` and 30 for `model::Decisions`, and touched no decode
+  instruction. | Measured, main at `84d9b30`, version 26, rustc
+  1.100.1, release, AMD EPYC 7763 4 cores, `-3`, real bitstreams,
+  `baseline_gate measure` on main's build, then `delta` on the try's.
+  it425 train at `CASE_LEN` 50,000: **-0.003055**, from `x86_dense_code`
+  -0.024320 to `interleaved_audio16` +0.016000 and `entropy_ladder_h6`
+  +0.015360. Train at `--len 4194304`: **+0.007737**, from
+  `entropy_ladder_h6` +0.013630 and `interleaved_audio16` +0.014252
+  to `base64_wrapped` +0.001900, `entropy_ladder_h8` 0. | Verdict:
+  **rejected** by the rule stated first, no sealed read, code deleted.
+  The two lengths want opposite rates, so no one fixed limit is shown to
+  win both. A limit between 30 and 1023, or two rates mixed, is a new
+  candidate, and the second adds decode work a decision. Condition for a
+  re-run: a token limit read at both lengths, or a corpus whose 4 MiB
+  token statistics drift, which train lacks. | **Not measured:** sealed;
+  Silesia and Canterbury; limits other than 30; `-2` and `-4`, whose
+  `Method::Lz` frames share `Decisions`; decode time, unchanged by
+  construction. `research/progress.jsonl` it425.
