@@ -12204,3 +12204,53 @@ record.
   same tree; Canterbury; any CPU but this one; spread beyond the two
   passes; whether the run order, which moved the gain from 8.7% to 4.7%,
   is the runner or the cache. `research/progress.jsonl` it401, it402.
+- S2-A187 | ACCEPTED | Charter #2147 step 2, sixth try, from S2-A180's
+  stage reading (binary-tree match finding 54% to 68% of `-3`'s encode
+  CPU): the DP rounds share one match search. Hypothesis:
+  `BinaryTreeMatchFinder::insert_and_find` reads `data`, the reach's
+  window and the two per-pass constants alone, never a price, so each of
+  `lz::DP_ROUNDS`'s three `dp_round` calls rebuilt the finder and walked
+  the same tree to the same candidates; one walk recorded for all three
+  cuts about two thirds of the match finding with every output byte as it
+  was. Not S2-R2's condition: that entry is the fused walk's cost on a
+  long run, and this changes how often the walk runs, not the walk. |
+  Mechanism: `lz::find_matches` records one `MatchCandidate`,
+  `Option<(u32, Distance)>`, a position and drops the finder;
+  `dp_round` reads the slice. `parse_rounds` calls it once, lazily, after
+  the greedy seed's list is freed and before the first round allocates
+  `parent`, so the finder's 8 bytes a position and the candidates' 8
+  never live beside `parent` together and the peak is the one a round
+  walking its own finder had; a compile-time assert holds a candidate at
+  a node's width. Zero rounds (`-1`) never pay the walk; one round (`-2`)
+  pays it once, as before, plus the slice. | Measured, main `59be3a4`
+  (version 25) against this build, release, rustc 1.100.1, AMD EPYC 9V74
+  4 logical cores runner, all twelve Silesia files at the
+  `bench/corpus.toml` pins (SHA-256 checked), `mothergod -3 -c`,
+  alternating per file, every output `cmp`-equal and every try output
+  decoded back to its input. Pass 1, champion first: wall summed 426.93 s
+  to **249.79 s** (-41.5%), user 680.26 to 401.29 s (-41.0%). Pass 2,
+  try first: wall 417.44 to **246.07 s** (-41.1%), user 663.97 to 395.08
+  s (-40.5%). Per file wall, pass 1 then pass 2, from `nci` -34.3%,
+  -33.5% and `xml` -37.8%, -36.7% to `samba` -46.2%, -45.2%; faster on
+  24 of 24 pairs. Peak RSS under glibc's default policy equal or lower
+  on eleven files in both passes (`sao` 405,312 to 357,664 KB,
+  `samba` 506,692 to 446,128 KB); `mozilla` read 850,120 to 871,276 KB in
+  pass 1 and 850,288 to 848,820 KB in pass 2, and with
+  `MALLOC_MMAP_THRESHOLD_=131072` 818,904 to 817,140 KB (`sao` 356,348 to
+  322,508 KB), so live bytes do not grow. **`-2`**, one round, two runs
+  each, outputs `cmp`-equal: `xml` 1.83 to 1.82 s, `dickens` 8.40 to
+  8.42 s, `osdb` 6.24 to 6.14 s, `samba` 10.83 to **11.31 s (+4.4%)** in
+  both runs; the four summed +1.4%. The slice is a second 8-byte array a
+  one-round parse writes and reads once, and its page faults on four
+  16 MiB parses are the likely cost, not measured. `baseline_gate check`:
+  13 cases, no regression, output unchanged; `tests/golden.rs` passes
+  unchanged. | Verdict: **accepted** as work removed by construction,
+  bytes identical on twelve Silesia files and 13 gate cases. Encoder
+  only: `decode`, `FORMAT_VERSION` and the golden frames are untouched.
+  S2-A182's ranked try (1), `osdb`'s mispick, stands unrun; `-2`'s
+  `samba` cost is the price of one code path for every round count. |
+  **Not measured:** `-4`, whose `Lz` trial runs the same three rounds;
+  Canterbury; `.github/scripts/memory-check`'s two inputs (the session's
+  token ran out first; `tests/encode_memory.rs`' two bounds pass); any CPU
+  but this one; a stage profile after the change.
+  `research/progress.jsonl` it403.
