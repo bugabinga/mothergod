@@ -23,7 +23,7 @@
 //! and their saturation were most of the walk's instructions
 //! (`research/JOURNAL.md` S2-A168), and a float hand-off cost the coder a
 //! conversion and a rounding a bit (`research/JOURNAL.md` S2-A173). [`stretch`]
-//! and [`squash`] are table lookups, built once per model from
+//! and [`squash`] are table lookups, built once per process from
 //! `crate::logistic`'s series and rounded to the fixed point
 //! (`research/JOURNAL.md` S2-A160).
 //!
@@ -39,6 +39,7 @@ use crate::bittree::{self, SSE_CONTEXTS};
 use crate::cm_path::COUNTER_LIMIT;
 use crate::logistic::{squash, stretch};
 use crate::sse::MIN_PROBABILITY;
+use std::sync::LazyLock;
 
 /// The experts, in mixer order: order 1, the byte two back.
 const EXPERTS: usize = 2;
@@ -137,44 +138,68 @@ fn from_stretch(x: i64) -> f64 {
     x as f64 / f64::from(1u32 << STRETCH_BITS)
 }
 
-/// `values` in a table the allocator may refuse (hard rule 2), where
-/// `collect` would abort: the decoder builds every [`BitMix`] table
-/// through here or [`crate::try_filled_vec`].
+/// Entries of the squash table: its span, `2 * SQUASH_HALF`.
+const SQUASH_LEN: usize = 2 * (9 << STRETCH_BITS);
+
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "SQUASH_LEN is 4608, far below i64::MAX"
+)]
+const _: () = assert!(
+    SQUASH_LEN as i64 == 2 * SQUASH_HALF,
+    "the squash table spans exactly [-SQUASH_HALF, SQUASH_HALF)"
+);
+
+/// The two lookup tables every [`BitMix`] reads. They are functions of
+/// constants alone, so one copy serves the process: building them costs
+/// two transcendental calls an entry, which a 180-byte frame paid per
+/// model, more than the rest of the model's construction
+/// (`research/JOURNAL.md` S2-A199).
 ///
-/// Invariant: `values`'s size hint is exact, as for a mapped integer
-/// range, so `extend` fills the reserved capacity and never grows it
-/// through `Vec`'s infallible path.
-fn try_table(
-    values: impl Iterator<Item = i32>,
-) -> Result<Vec<i32>, std::collections::TryReserveError> {
-    let mut table = crate::try_with_capacity(values.size_hint().0)?;
-    table.extend(values);
-    Ok(table)
+/// Invariant: held inline in [`TABLES`], never behind an allocation, so the
+/// decoder's first model build has no allocation to refuse (hard rule 2).
+#[derive(Debug)]
+struct Tables {
+    /// [`stretch`] at each multiple of `1 / STRETCH_STEPS`, clamped like every
+    /// coded probability, in fixed-point stretch units, rounded.
+    stretch: [i32; STRETCH_STEPS as usize + 1],
+    /// [`squash`] at each fixed-point stretch in `[-SQUASH_HALF,
+    /// SQUASH_HALF)`, clamped like every coded probability, in fixed-point
+    /// probability units.
+    squash: [i32; SQUASH_LEN],
 }
 
-/// [`stretch`] of `i / STRETCH_STEPS` in fixed-point stretch units,
-/// rounded, the probability clamped like every coded probability.
-fn fresh_stretch_table() -> Result<Vec<i32>, std::collections::TryReserveError> {
-    try_table((0..=STRETCH_STEPS).map(|i| {
-        let p = f64::from(i) / f64::from(STRETCH_STEPS);
-        #[allow(
-            clippy::cast_possible_truncation,
-            reason = "a clamped stretch times 2^8 is within +-2200"
-        )]
-        let value =
-            (stretch(clamp_probability(p)) * f64::from(1u32 << STRETCH_BITS)).round() as i32;
-        value
-    }))
+impl Tables {
+    #[allow(
+        clippy::large_stack_arrays,
+        reason = "two 18 KiB arrays built once into a static; heap would put an allocation the decoder cannot refuse gracefully ahead of its first model"
+    )]
+    fn build() -> Self {
+        let mut stretch_table = [0; STRETCH_STEPS as usize + 1];
+        for (i, entry) in (0..=STRETCH_STEPS).zip(&mut stretch_table) {
+            let p = f64::from(i) / f64::from(STRETCH_STEPS);
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "a clamped stretch times 2^8 is within +-2200"
+            )]
+            let value =
+                (stretch(clamp_probability(p)) * f64::from(1u32 << STRETCH_BITS)).round() as i32;
+            *entry = value;
+        }
+        let mut squash_table = [0; SQUASH_LEN];
+        for (x, entry) in (-SQUASH_HALF..SQUASH_HALF).zip(&mut squash_table) {
+            *entry = to_units(clamp_probability(squash(from_stretch(x))));
+        }
+        Self {
+            stretch: stretch_table,
+            squash: squash_table,
+        }
+    }
 }
 
-/// [`squash`] at each fixed-point stretch in `[-SQUASH_HALF,
-/// SQUASH_HALF)`, clamped like every coded probability, in fixed-point
-/// probability units.
-fn fresh_squash_table() -> Result<Vec<i32>, std::collections::TryReserveError> {
-    try_table(
-        (-SQUASH_HALF..SQUASH_HALF).map(|x| to_units(clamp_probability(squash(from_stretch(x))))),
-    )
-}
+/// The process's one [`Tables`], built by the first model to walk or be
+/// built.
+static TABLES: LazyLock<Tables> = LazyLock::new(Tables::build);
 
 /// The squash table's index of a fixed-point `dot`, clamped into the
 /// table.
@@ -315,11 +340,8 @@ pub struct BitMix {
     back2: Slots,
     /// One weight vector per depth and [`weight_index`] key.
     weights: Vec<[i32; INPUTS]>,
-    /// [`stretch`] at each multiple of `1 / STRETCH_STEPS`.
-    stretch_table: Vec<i32>,
-    /// [`squash`] at each fixed-point stretch in `[-SQUASH_HALF,
-    /// SQUASH_HALF)`.
-    squash_table: Vec<i32>,
+    /// The process's lookup tables, read at every node.
+    tables: &'static Tables,
 }
 
 impl Default for BitMix {
@@ -343,8 +365,7 @@ impl BitMix {
             order1: Slots::try_new(BYTE_KEYS * SSE_CONTEXTS)?,
             back2: Slots::try_new(BYTE_KEYS * SSE_CONTEXTS)?,
             weights: crate::try_filled_vec(DEPTHS * WEIGHT_CONTEXTS, [INITIAL_WEIGHT; INPUTS])?,
-            stretch_table: fresh_stretch_table()?,
-            squash_table: fresh_squash_table()?,
+            tables: &TABLES,
         })
     }
 
@@ -375,7 +396,7 @@ impl BitMix {
             let node = heap - 1;
             let mid = ((2 * heap + 1) << (DEPTHS - 1 - depth)) - bittree::ALPHABET;
             let slots = bases.map(|base| base + node);
-            let table = &self.stretch_table;
+            let table = &self.tables.stretch;
             let stretched = [
                 table[self.order1.stretch_index(slots[0])],
                 table[self.back2.stretch_index(slots[1])],
@@ -383,7 +404,7 @@ impl BitMix {
             ];
             let weights = &mut self.weights[depth * WEIGHT_CONTEXTS + key];
             let dot = mix(weights, &stretched);
-            let p = i64::from(self.squash_table[squash_index(dot)]);
+            let p = i64::from(self.tables.squash[squash_index(dot)]);
             let coded = p.clamp(MIN_UNITS, MAX_UNITS);
             #[allow(
                 clippy::cast_possible_truncation,
