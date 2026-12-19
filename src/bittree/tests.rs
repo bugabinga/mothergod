@@ -1,4 +1,27 @@
 use super::*;
+use crate::coder::{Decoder, Encoder};
+
+/// Codes `symbol` through `encoder` as `LEVELS` binary decisions over `cum`,
+/// each probability refined through `sse`: the real-coder side of
+/// [`walk_sse`], the reference the pricing tests compare against.
+fn encode_symbol_sse(encoder: &mut Encoder, cum: &[u64], symbol: u8, sse: &mut Sse) {
+    let symbol_index = usize::from(symbol);
+    let landed = walk_sse(cum, sse, |mid, refined_p| {
+        let bit = symbol_index >= mid;
+        encoder.encode_bit(bit, refined_p);
+        bit
+    });
+    assert_eq!(
+        landed, symbol,
+        "8 halvings of [0, 256) must land exactly on symbol"
+    );
+}
+
+/// Decodes one byte from `decoder`, the exact inverse of
+/// [`encode_symbol_sse`].
+fn decode_symbol_sse(decoder: &mut Decoder, cum: &[u64], sse: &mut Sse) -> u8 {
+    walk_sse(cum, sse, |_mid, refined_p| decoder.decode_bit(refined_p))
+}
 
 /// A uniform table: every symbol carries mass 1, a fixed 50/50 split at
 /// every level.

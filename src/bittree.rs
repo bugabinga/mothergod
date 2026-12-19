@@ -10,11 +10,12 @@
 //! The round-trip tests check the identity through the real coder.
 //!
 //! Each level's probability is refined through a [`crate::sse::Sse`] keyed by
-//! [`sse_context`], and the `Sse` is updated on the raw probability;
-//! `crate::literal::Literal::encode_column`/`decode_column` are the callers
-//! (`research/JOURNAL.md` S2-A60, ADR-0038).
+//! [`sse_context`], and the `Sse` is updated on the raw probability
+//! (`research/JOURNAL.md` S2-A60, ADR-0038). Since version 23 no frame codes
+//! through the calibrated cumulative table; the live callers are
+//! [`walk_nodes`] (the walks of `Method::Cm` and `bit_mix`) and
+//! [`ideal_cost_bits_sse`] (the benchmark harness's pricing).
 
-use crate::coder::{Decoder, Encoder};
 use crate::sse::Sse;
 
 /// Byte alphabet a cumulative table spans, and
@@ -127,9 +128,8 @@ pub(crate) fn walk_nodes(mut node: impl FnMut(u32, usize, usize, usize, usize) -
 
 /// [`walk_nodes`] over `cum`, with each level's raw probability refined
 /// through `sse` (keyed by [`sse_context`]) before `code_bit` sees it, and
-/// `sse` updated on the raw probability afterward. Shared by [`encode_symbol_sse`],
-/// [`decode_symbol_sse`] and [`ideal_cost_bits_sse`], so encode, decode and
-/// pricing cannot drift apart.
+/// `sse` updated on the raw probability afterward. [`ideal_cost_bits_sse`]
+/// prices through it, and the tests drive a real coder through it.
 ///
 /// Panics if `cum` fails `check_table_shape`.
 fn walk_sse(cum: &[u64], sse: &mut Sse, mut code_bit: impl FnMut(usize, f64) -> bool) -> u8 {
@@ -141,52 +141,15 @@ fn walk_sse(cum: &[u64], sse: &mut Sse, mut code_bit: impl FnMut(usize, f64) -> 
     })
 }
 
-/// Codes `symbol` through `encoder` as `LEVELS` binary decisions over `cum`,
-/// each probability refined through `sse`, which is then updated on the raw
-/// probability: the calibration S1-P1 exists for, applied to the mixer's
-/// compound estimate (`research/JOURNAL.md` S2-R1).
-///
-/// # Panics
-///
-/// Panics if `cum` fails `check_table_shape`.
-pub fn encode_symbol_sse(encoder: &mut Encoder, cum: &[u64], symbol: u8, sse: &mut Sse) {
-    let symbol_index = usize::from(symbol);
-    let landed = walk_sse(cum, sse, |mid, refined_p| {
-        let bit = symbol_index >= mid;
-        encoder.encode_bit(bit, refined_p);
-        bit
-    });
-    debug_assert_eq!(
-        landed, symbol,
-        "8 halvings of [0, 256) must land exactly on symbol"
-    );
-}
-
-/// Decodes one byte from `decoder`, the exact inverse of
-/// [`encode_symbol_sse`].
-///
-/// Never panics on adversarial `decoder` state: [`Decoder::decode_bit`] is
-/// total over any coded bit pattern.
-///
-/// # Panics
-///
-/// Panics if `cum` fails `check_table_shape`. `cum` and `sse` are caller
-/// state, never derived from `decoder`'s bytes.
-#[must_use]
-pub fn decode_symbol_sse(decoder: &mut Decoder, cum: &[u64], sse: &mut Sse) -> u8 {
-    walk_sse(cum, sse, |_mid, refined_p| decoder.decode_bit(refined_p))
-}
-
 /// One node's ideal cost: `-log2(p)` if it resolved to `bit`, `-log2(1 - p)`
 /// otherwise. [`ideal_cost_bits_sse`] sums it over a symbol's nodes.
 pub(crate) fn ideal_cost_bit(bit: bool, p: f64) -> f64 {
     crate::surprisal(if bit { p } else { 1.0 - p })
 }
 
-/// Prices what [`encode_symbol_sse`] would pay for `symbol`: each
+/// Prices what coding `symbol` through [`walk_sse`] would pay: each
 /// `sse`-refined decision without driving a coder, updating `sse` exactly as
-/// [`encode_symbol_sse`] does, so later prices see the same adaptation a real
-/// pass would leave.
+/// a real pass does, so later prices see the same adaptation it would leave.
 ///
 /// # Panics
 ///

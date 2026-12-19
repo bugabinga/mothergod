@@ -1,4 +1,34 @@
 use super::*;
+use crate::coder::{Decoder, Encoder};
+
+/// Codes `byte` through `encoder` with the walk `Method::Cm` frames take:
+/// the encode side of [`Literal::walk_logit_sse`].
+fn encode_logit_sse(
+    model: &mut Literal,
+    encoder: &mut Encoder,
+    context: Context,
+    byte: u8,
+    mixer: &mut SurpriseLogisticMix,
+) {
+    let symbol = usize::from(byte);
+    let landed = model.walk_logit_sse(context, mixer, |mid, p| {
+        let bit = symbol >= mid;
+        encoder.encode_bit(bit, p);
+        bit
+    });
+    assert_eq!(landed, byte, "the walk must land on the coded byte");
+}
+
+/// The decode side of [`Literal::walk_logit_sse`], the exact inverse of
+/// [`encode_logit_sse`].
+fn decode_logit_sse(
+    model: &mut Literal,
+    decoder: &mut Decoder,
+    context: Context,
+    mixer: &mut SurpriseLogisticMix,
+) -> u8 {
+    model.walk_logit_sse(context, mixer, |_mid, p| decoder.decode_bit(p))
+}
 
 #[test]
 fn copy_tokens_interleave_with_literals_round_trip() {
@@ -14,7 +44,7 @@ fn copy_tokens_interleave_with_literals_round_trip() {
     let copy_runs: &[&[u8]] = &[b"repeat repeat", b"o", b""];
     for (lits, copy) in literal_runs.iter().zip(copy_runs.iter()) {
         for &b in *lits {
-            model.encode_logit_sse(&mut enc, context, b, &mut mixer);
+            encode_logit_sse(&mut model, &mut enc, context, b, &mut mixer);
             context = context.after_literal(b);
         }
         context = context.after_copy(copy);
@@ -29,7 +59,7 @@ fn copy_tokens_interleave_with_literals_round_trip() {
     let mut got = Vec::with_capacity(total_literals);
     for (lits, copy) in literal_runs.iter().zip(copy_runs.iter()) {
         for _ in *lits {
-            let b = model.decode_logit_sse(&mut dec, context, &mut mixer);
+            let b = decode_logit_sse(&mut model, &mut dec, context, &mut mixer);
             context = context.after_literal(b);
             got.push(b);
         }
@@ -200,170 +230,6 @@ fn vendored_exp_keeps_bits_per_byte_within_one_percent_of_f64_exp() {
     );
 }
 
-#[test]
-fn column_expert_state_new_starts_at_the_laplace_floor() {
-    let state = ColumnExpertState::new(crate::test_support::nz(4));
-    assert_eq!(state.freq.len(), 4 * ALPHABET);
-    assert!(state.freq.iter().all(|&f| f == 1));
-    assert_eq!(state.total, vec![ALPHABET_U32; 4]);
-    assert_eq!(state.weight, vec![1.0; WEIGHT_CONTEXTS]);
-}
-
-/// Round-trips bytes through [`Literal::encode_column`]/`decode_column`
-/// under a fixed `column_bank` per byte (`columns` cycles through
-/// `banks`), the column counterpart of `roundtrip_bytes_logit_sse`.
-fn roundtrip_bytes_column(bytes: &[u8], banks: usize) {
-    let mut model = Literal::new();
-    let mut column_state = ColumnExpertState::new(crate::test_support::nz(banks));
-    let mut context = Context::default();
-    let mut enc = Encoder::new();
-    for (i, &b) in bytes.iter().enumerate() {
-        model.encode_column(&mut enc, context, b, i % banks, &mut column_state);
-        context = context.after_literal(b);
-    }
-    let encoded = enc.finish();
-
-    let mut model = Literal::new();
-    let mut column_state = ColumnExpertState::new(crate::test_support::nz(banks));
-    let mut context = Context::default();
-    let mut dec = Decoder::new(&encoded);
-    let mut got = Vec::with_capacity(bytes.len());
-    for i in 0..bytes.len() {
-        let b = model.decode_column(&mut dec, context, i % banks, &mut column_state);
-        context = context.after_literal(b);
-        got.push(b);
-    }
-    assert_eq!(got, bytes);
-}
-
-#[test]
-fn empty_stream_round_trips_through_column_expert() {
-    roundtrip_bytes_column(&[], 4);
-}
-
-#[test]
-fn single_byte_round_trips_through_column_expert() {
-    roundtrip_bytes_column(b"x", 4);
-}
-
-#[test]
-fn tabular_columns_round_trip_through_column_expert() {
-    // The shape this path targets (research/JOURNAL.md S1-P5): fixed-
-    // width records, each column cycling through its own small period,
-    // the same class the `tabular-columns` fixture in tests/golden/ pins.
-    let columns = 8;
-    let rows: Vec<u8> = (0..600u32)
-        .map(|i| u8::try_from((i * 7 + i / u32::try_from(columns).unwrap()) % 251).unwrap())
-        .collect();
-    roundtrip_bytes_column(&rows, columns);
-}
-
-#[test]
-fn pseudo_random_bytes_round_trip_through_column_expert() {
-    let bytes: Vec<u8> = crate::test_support::Xorshift32::new(0x1234_5678)
-        .take(5000)
-        .map(|state| u8::try_from(state % 256).unwrap())
-        .collect();
-    roundtrip_bytes_column(&bytes, 5);
-}
-
-#[test]
-fn decoding_truncated_stream_does_not_panic_through_column_expert() {
-    let bytes: Vec<u8> = (0..200).map(|i| u8::try_from(i % 5).unwrap()).collect();
-    let banks = 4;
-    let mut model = Literal::new();
-    let mut column_state = ColumnExpertState::new(crate::test_support::nz(banks));
-    let mut context = Context::default();
-    let mut enc = Encoder::new();
-    for (i, &b) in bytes.iter().enumerate() {
-        model.encode_column(&mut enc, context, b, i % banks, &mut column_state);
-        context = context.after_literal(b);
-    }
-    let encoded = enc.finish();
-    let truncated = &encoded[..encoded.len() / 2];
-
-    let mut model = Literal::new();
-    let mut column_state = ColumnExpertState::new(crate::test_support::nz(banks));
-    let mut context = Context::default();
-    let mut dec = Decoder::new(truncated);
-    for i in 0..bytes.len() {
-        let b = model.decode_column(&mut dec, context, i % banks, &mut column_state);
-        context = context.after_literal(b);
-    }
-    // No panic is the assertion, same as decoding_truncated_stream_does_not_panic.
-}
-
-/// [`Literal::encode_column`] must leave the six real experts' weights
-/// exactly where [`Literal::ideal_cost_bits_sse`] would, per the layering
-/// [`Literal::encode_column`]'s own docs claim: `update_column_expert`
-/// touches only `column_state`, never `self.weights`/`self.freq`.
-#[test]
-fn encode_column_updates_the_six_real_experts_same_as_ideal_cost_bits_sse() {
-    let bytes = b"hello world hello again";
-    let mut via_column = Literal::new();
-    let mut column_state = ColumnExpertState::new(crate::test_support::nz(4));
-    let mut context_column = Context::default();
-    let mut enc_column = Encoder::new();
-    for &b in bytes {
-        via_column.encode_column(&mut enc_column, context_column, b, 2, &mut column_state);
-        context_column = context_column.after_literal(b);
-    }
-
-    let mut via_ideal_cost = Literal::new();
-    let mut context_ideal_cost = Context::default();
-    for &b in bytes {
-        let _ = via_ideal_cost.ideal_cost_bits_sse(context_ideal_cost, b);
-        context_ideal_cost = context_ideal_cost.after_literal(b);
-    }
-
-    assert_eq!(via_column.freq, via_ideal_cost.freq);
-    assert_eq!(via_column.total, via_ideal_cost.total);
-    assert_eq!(via_column.weights, via_ideal_cost.weights);
-}
-
-/// #705: `update_column_expert`'s own probability estimate,
-/// `column_state.freq[column_bank * ALPHABET + symbol] / column_total`,
-/// read from a freq slot the `+`/`/` mutants at the `*` cannot reach:
-/// bank 2's slot for `symbol` gets a frequency no other bank's slot for
-/// `symbol` shares, so a wrong index reads back the untouched Laplace
-/// floor instead and adapts the weight to a value other than the one
-/// computed here from the intended index's estimate.
-#[test]
-fn update_column_expert_estimates_from_bank_times_alphabet_plus_symbol() {
-    let model = Literal::new();
-    let context = Context::default();
-    let (bank_indices, weight_index) = banks(context);
-    let column_bank = 2;
-    let symbol = 5;
-
-    let mut column_state = ColumnExpertState::new(crate::test_support::nz(3));
-    column_state.freq[column_bank * ALPHABET + symbol] = 100;
-    let w7 = column_state.weight[weight_index];
-    let (weights6, weight_sum) = model.weights6_and_sum(weight_index, w7);
-    let column_total = f64::from(column_state.total[column_bank]);
-    let column_estimate =
-        f64::from(column_state.freq[column_bank * ALPHABET + symbol]) / column_total;
-    let estimate6 = model.expert_estimates(&bank_indices, symbol);
-    let mixed_estimate = (weights6
-        .iter()
-        .zip(estimate6.iter())
-        .map(|(&w, &e)| w * e)
-        .sum::<f64>()
-        + w7 * column_estimate)
-        / weight_sum;
-    let expected_weight = adapt_weight(w7, column_estimate, mixed_estimate, exp);
-
-    model.update_column_expert(
-        &bank_indices,
-        weight_index,
-        symbol,
-        column_bank,
-        &mut column_state,
-    );
-
-    assert!((column_state.weight[weight_index] - expected_weight).abs() < 1e-12);
-}
-
 /// `#783`: pins the gradient step's arithmetic against hand-computed
 /// values (`error = bit - p`, `weight += rate * error * stretched`),
 /// independent of the bit-tree walk, so a mutated `-`, `+=`, or `*`
@@ -508,7 +374,7 @@ fn roundtrip_bytes_logit_sse(bytes: &[u8]) {
     let mut context = Context::default();
     let mut enc = Encoder::new();
     for &b in bytes {
-        model.encode_logit_sse(&mut enc, context, b, &mut mixer);
+        encode_logit_sse(&mut model, &mut enc, context, b, &mut mixer);
         context = context.after_literal(b);
     }
     let encoded = enc.finish();
@@ -519,7 +385,7 @@ fn roundtrip_bytes_logit_sse(bytes: &[u8]) {
     let mut dec = Decoder::new(&encoded);
     let mut got = Vec::with_capacity(bytes.len());
     for _ in bytes {
-        let b = model.decode_logit_sse(&mut dec, context, &mut mixer);
+        let b = decode_logit_sse(&mut model, &mut dec, context, &mut mixer);
         context = context.after_literal(b);
         got.push(b);
     }
@@ -570,7 +436,7 @@ fn decoding_truncated_stream_does_not_panic_through_logit_sse() {
     let mut context = Context::default();
     let mut enc = Encoder::new();
     for &b in &bytes {
-        model.encode_logit_sse(&mut enc, context, b, &mut mixer);
+        encode_logit_sse(&mut model, &mut enc, context, b, &mut mixer);
         context = context.after_literal(b);
     }
     let encoded = enc.finish();
@@ -581,18 +447,16 @@ fn decoding_truncated_stream_does_not_panic_through_logit_sse() {
     let mut context = Context::default();
     let mut dec = Decoder::new(truncated);
     for _ in &bytes {
-        let b = model.decode_logit_sse(&mut dec, context, &mut mixer);
+        let b = decode_logit_sse(&mut model, &mut dec, context, &mut mixer);
         context = context.after_literal(b);
     }
     // No panic is the assertion, same as decoding_truncated_stream_does_not_panic.
 }
 
-/// [`Literal::encode_logit_sse`] must leave the six real experts' banks
+/// [`Literal::walk_logit_sse`] must leave the six real experts' banks
 /// and linear weights exactly where [`Literal::ideal_cost_bits_sse`] would, per
-/// the layering [`Literal::encode_logit_sse`]'s mixer reads the banks but
-/// never perturbs them or `self.weights`, the same guarantee
-/// `encode_column_updates_the_six_real_experts_same_as_ideal_cost_bits_sse`
-/// checks for the seventh expert.
+/// the layering the walk's mixer reads the banks but never perturbs them
+/// or `self.weights`.
 #[test]
 fn encode_logit_sse_updates_the_six_real_experts_same_as_ideal_cost_bits_sse() {
     let bytes = b"hello world hello again";
@@ -601,7 +465,13 @@ fn encode_logit_sse_updates_the_six_real_experts_same_as_ideal_cost_bits_sse() {
     let mut context_logit_sse = Context::default();
     let mut enc_logit_sse = Encoder::new();
     for &b in bytes {
-        via_logit_sse.encode_logit_sse(&mut enc_logit_sse, context_logit_sse, b, &mut mixer);
+        encode_logit_sse(
+            &mut via_logit_sse,
+            &mut enc_logit_sse,
+            context_logit_sse,
+            b,
+            &mut mixer,
+        );
         context_logit_sse = context_logit_sse.after_literal(b);
     }
 
@@ -628,7 +498,8 @@ fn encode_logit_sse_steps_only_its_own_weight_key_once_per_node() {
     // Give the banks a skew first, so the stretches (and therefore the
     // gradient step) are nonzero.
     for _ in 0..4 {
-        model.encode_logit_sse(
+        encode_logit_sse(
+            &mut model,
             &mut Encoder::new(),
             context,
             b'x',
@@ -636,7 +507,7 @@ fn encode_logit_sse_steps_only_its_own_weight_key_once_per_node() {
         );
     }
     let (_, weight_index) = banks(context);
-    model.encode_logit_sse(&mut Encoder::new(), context, b'x', &mut mixer);
+    encode_logit_sse(&mut model, &mut Encoder::new(), context, b'x', &mut mixer);
     for key in 0..WEIGHT_CONTEXTS {
         if key == weight_index {
             assert_ne!(mixer.recent_sq_error[key].to_bits(), 0.0f64.to_bits());
