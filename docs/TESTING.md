@@ -404,8 +404,9 @@ The decoder's contract: **never panic, never overallocate, on any input.**
   release no version outside the current one is read, and a bump deletes
   its predecessor's pairs in the same PR (ADR-0063). `cargo run -p
   mothergod-bench --release --bin bump_fixtures` does that bump's fixture
-  rewrites: the golden pairs, the adversarial seeds' version byte and
-  CRC-32, `bench/baseline.json`.
+  rewrites: the golden pairs (the old one deleted before the first release,
+  kept once `CHANGELOG.md` holds a released version's heading or a version tag exists), the
+  adversarial seeds' version byte and CRC-32, `bench/baseline.json`.
 - An encoder-only change (no decode difference) is not a `FORMAT_VERSION`
   bump; it moves the current-version pair to `tests/golden/superseded/`
   (decode-only from then on) and regenerates the pair in `tests/golden/`,
