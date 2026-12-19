@@ -62,6 +62,7 @@ pub mod corpus;
 pub mod decode_profile;
 pub mod field;
 pub mod finals;
+pub mod fixtures;
 pub mod frontier;
 pub mod graph;
 pub mod hostile;
