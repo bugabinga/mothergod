@@ -11712,7 +11712,9 @@ record.
   candidate tried gets its own entry with its finals reading; this bullet
   keeps one pointer sentence per slice. The filter picked on a sample of
   the real model is rejected in S2-A188, because near-equal filters rank
-  the other way on 1 MiB. Ranked behind M9's #2124 and
+  the other way on 1 MiB. Dropping the weakest inputs, candidate 4, is
+  rejected in S2-R53: the contexts are 44% of the walk, and a 32%
+  remainder no pruning touches is 4x the bar's budget. Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
 - S2-A178 | ACCEPTED | Charter #2125 step 1, S2-R43's stage table re-read
@@ -13139,3 +13141,81 @@ record.
   Silesia files, `-1`, `-2` and `-4`, any other CPU model, the
   `frame_recipe` and `frame_mutate` targets. `research/progress.jsonl`
   it470.
+- S2-R53 | REJECTED | Charter #2131 candidate 4: price each input of
+  `-4`'s model in bits saved per nanosecond and drop the tail. Hypothesis:
+  `-4`'s walk spends its time on inputs that save few bits, so dropping the
+  weakest of the 22 (the wire literal model, the match model, the 20
+  hashed contexts) buys a large multiple of its rate inside the 8% of size
+  the bar leaves (`-4` is 16.8% under xz -9e on Silesia, the bar asks 10%).
+  | Mechanism: a scratch mask in `cm_path::CmPath`, set from an
+  environment variable, skipped a masked context's claim, read and update,
+  and the match model's `predict`; bit 0 zeroed the literal input and
+  skipped the literal bank's own walk. Each variant coded 1 MiB slices of
+  four files through `cm_path::encode`, the real range coder, no filter,
+  serially on one runner; the mask and its driver are deleted, this entry
+  is the trace. | Measured, main `402e5b3`, version 26, rustc 1.100.1, AMD
+  EPYC 9V74 4 cores, Silesia `xml`, `dickens`, `ooffice` and `mr` at the
+  `bench/corpus.toml` pins, one 1 MiB slice each from the file's midpoint
+  (rounded down to 4096), 4,194,304 bytes in all. Full model: 910,360
+  bytes, **52.4 s** (three readings, 51.8 to 52.9), 12.5 us a byte, 0.080
+  MB/s encode. Total seconds below are for the four slices.
+
+  | variant | bytes | vs full | seconds | vs full |
+  |---|---|---|---|---|
+  | literal input zeroed and its bank's walk skipped | 916,338 | +0.66% | 41.2 | -21% |
+  | the 20 contexts dropped | 1,053,714 | +15.7% | 29.3 | -44% |
+  | the 20 contexts and the match model dropped | 1,219,309 | +33.9% | 28.0 | -47% |
+  | all 22 inputs dropped (mixer, five calibration tables, hash upkeep) | 2,050,436 | +125% | 16.6 | -68% |
+  | the 3 record-position contexts | 910,281 | -0.01% | 49.6 | -5% |
+  | the 8 weakest by single drop (orders 6 and 8, word pair, sparse 2/4, indirect 3, 3 record positions) | 914,965 | +0.51% | 44.1 | -16% |
+  | the 13 weakest (those 8, orders 5, word, record column and row, indirect 2) | 930,084 | +2.2% | 39.1 | -25% |
+
+  One input dropped at a time, bytes over the full model's 910,360: match
+  +13,854 (`xml` alone +42%); the high-nibble sparse context +8,086;
+  indirect after one byte +3,883; sparse 3 and 2 back +3,880; order 2
+  +3,160, order 3 +2,523, order 4 +1,888; the literal input +5,978;
+  sparse 4 and 8 +1,434; indirect after two +1,248; word +1,133; record
+  row +1,043; order 5 +806; indirect after three +798; order 8 and record
+  column +739 each; word pair +603; order 6 +508; sparse 2 and 4 +376;
+  the three record positions +37, -192 and -57. Time of one dropped
+  context is the 20 contexts' 23.1 s over 20, **1.15 s, 2.2%** of the
+  walk; single drops read between -4% and +1% of the full time, inside the
+  runs' own spread (full model 51.8 to 52.9), so no per-input
+  bits-per-nanosecond ratio is stated. On `sao`, `osdb` and `x-ray`
+  (1 MiB midpoint slices, 1,304,922 bytes full, 44.6 s) the three record
+  positions cost +3.3% on `sao` (566,024 to 584,841) and under 0.4% on the
+  others, so their -0.01% above is the four files' lack of records, not
+  their worth. | Verdict: **rejected** as a route to the bar. The model
+  is not dominated by weak inputs: the 20 contexts are 44% of the time and
+  buy 13.6% of the size, so every one prices at about 2% of time against
+  at most 0.9% of size (the high-nibble sparse) and mostly under 0.4%.
+  The best subset measured reaches 1.34x at +2.2%; dropping every context,
+  +15.7% and past the slack, stops at 1.8x, so inside the slack the
+  ceiling lies between them, and the bar needs about 11x on decode
+  (`-4` reads 0.089 MB/s on Silesia, Intel Xeon 6975P-C, the 2026-12-18
+  snapshot of `docs/benchmarks/silesia.md`, against 1 MB/s; the ten
+  snapshots since 2026-11-07 read 0.070 to 0.109, and 0.071 as of
+  2026-12-12, AMD EPYC 7763, gives 14x, so the multiple moves with the snapshot and the rejection
+  does not). The
+  decomposition is the finding: of 52.4 s, the literal bank's walk is
+  **21%**, the 20 contexts 44%, the match model 2.5%, and a **32%**
+  remainder, 3.96 us a byte, is the outer mixer over 43 inputs, five
+  calibration tables, the hash upkeep and the walk's `f64` arithmetic,
+  which alone is 4x the bar's whole 1 us a byte and which no pruning
+  touches. Two leads, both untested: (1) the wire literal bank is one
+  input whose removal costs 0.66% of size (+1.4% on `ooffice`, +0.17% on
+  `dickens`, -0.3% on `xml`) and whose walk is the single largest
+  removable block, 21%; the integer `BitMix` walk `-3` decodes literals
+  with, S2-A177, is the unpriced replacement, so the next candidate is
+  that input swapped, not dropped. (2) The remainder is what candidate 3,
+  an integer outer mixer and calibration under ADR-0024, must cut by 4x or
+  more, and it is the only candidate of the five that addresses a part
+  larger than the bar. Candidate 5 still waits on #2148. | **Not measured:**
+  decode (this is encode; `CmPath::walk` is shared by both, so the
+  argument is symmetry, not a reading); slices past 1 MiB, where an input's
+  worth grows with the history it has seen (S2-A188's resolution caveat
+  holds here, so the keepers' sizes are lower bounds on each input's
+  worth); the other eight Silesia files, Canterbury; any CPU but this one;
+  spread beyond the full model's three readings; the remainder split
+  between mixer, calibration and hash upkeep. `research/progress.jsonl`
+  it471.
