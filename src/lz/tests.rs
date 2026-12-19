@@ -696,7 +696,7 @@ fn binary_tree_evicts_stale_positions_from_the_tree_structure() {
     let _ = finder.insert_and_find(WINDOW + 1, MAX_TREE_DEPTH_OPTIMAL, MAX_MATCH_LEN);
 
     let h = prefix_hash(&data, 0);
-    let mut stack = vec![finder.head[h]];
+    let mut stack = vec![finder.head[h].map_or(NO_POSITION, |link| link.get() - 1)];
     let mut reachable = Vec::new();
     while let Some(cur) = stack.pop() {
         if cur == NO_POSITION {

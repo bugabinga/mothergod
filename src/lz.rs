@@ -120,9 +120,10 @@ const HASH_BITS: u32 = 17;
 /// slot the cache doesn't have.
 pub(crate) const REP_SLOTS: usize = 3;
 
-/// Empty-link sentinel in [`BinaryTreeMatchFinder`]'s tables: no valid
-/// position, ever, since positions are assigned from `0`. The hash-chain
-/// [`MatchFinder`] uses [`ChainLink`] instead.
+/// Empty-link sentinel in [`BinaryTreeMatchFinder`]'s `links`: no valid
+/// position, ever, since positions are assigned from `0`. Its `head` and
+/// the hash-chain [`MatchFinder`] use [`ChainLink`] instead, because
+/// those tables are the ones whose size does not follow the input.
 const NO_POSITION: u32 = u32::MAX;
 
 /// A backward-copy distance, in bytes. Never zero: distance `0` would copy
@@ -420,11 +421,12 @@ struct MatchFinder<'d> {
 ///
 /// The offset exists so that "no position" is the all-zero bit pattern:
 /// `vec![None; n]` then allocates through `alloc_zeroed` with no fill
-/// loop. `head` is a constant 512 KiB however short the input is, and
-/// under the fuzz build's comparison tracing its `u32::MAX` fill was two
-/// thirds of an empty input's execution (issue #1862).
+/// loop. `head` is a constant 512 KiB however short the input is, in both
+/// finders, and under the fuzz build's comparison tracing its `u32::MAX`
+/// fill was two thirds of an empty input's execution (issue #1862).
 /// Position plus one never overflows: [`parse_greedy`] rejects input
-/// longer than `u32::MAX`, so a position is at most `u32::MAX - 1`.
+/// longer than `u32::MAX`, so a position is at most `u32::MAX - 1`;
+/// [`BinaryTreeMatchFinder`] reads its input through the same bound.
 type ChainLink = Option<NonZeroU32>;
 
 // The niche keeps a link at the `u32` it replaced: the tables' memory,
@@ -637,9 +639,10 @@ struct BinaryTreeMatchFinder<'d> {
     /// or keeps linked in the tree: the frame's [`Reach::window`]. Must fit
     /// `u32` ([`to_u32`]'s obligation), same as `WINDOW` itself.
     window: usize,
-    /// `head[hash]` is the current tree root for that hash bucket, or
-    /// [`NO_POSITION`].
-    head: Vec<u32>,
+    /// `head[hash]` is the current tree root for that hash bucket, as a
+    /// [`ChainLink`]: zeroed on allocation, so a short input does not
+    /// pay for the table's constant size (issue #2177).
+    head: Vec<ChainLink>,
     /// `links[i]`, indexed by [`Side`]: the subtrees of already-inserted
     /// positions whose suffix sorts before and after `i`'s, or
     /// [`NO_POSITION`]. Only meaningful once `i` has been passed to
@@ -658,7 +661,7 @@ impl<'d> BinaryTreeMatchFinder<'d> {
         Self {
             data,
             window,
-            head: vec![NO_POSITION; 1 << HASH_BITS],
+            head: vec![None; 1 << HASH_BITS],
             links: vec![[NO_POSITION; 2]; data.len().max(1)],
         }
     }
@@ -691,8 +694,8 @@ impl<'d> BinaryTreeMatchFinder<'d> {
     ) -> Option<(usize, Distance)> {
         assert!(i < self.data.len(), "position out of range");
         let h = prefix_hash(self.data, i);
-        let mut cur = self.head[h];
-        self.head[h] = to_u32(i);
+        let mut cur = self.head[h].map_or(NO_POSITION, |link| link.get() - 1);
+        self.head[h] = NonZeroU32::new(to_u32(i + 1));
 
         // The walk splits the existing tree into a "less" chain (suffixes
         // sorting before i's) and a "greater" chain (sorting after), which

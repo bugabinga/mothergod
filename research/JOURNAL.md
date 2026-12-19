@@ -13098,3 +13098,44 @@ record.
   six bytes at most, under 0.01% of any Silesia file); encode time (one
   extra round-up before the same five shifts). `research/progress.jsonl`
   it469.
+- S2-A198 | ACCEPTED | Issue #2177, the half S2-A185 left: a 180-byte
+  `roundtrip` execution under the fuzz build, through `dp_round`'s
+  `BinaryTreeMatchFinder`. Hypothesis: that finder's `head` is the same
+  512 KiB `u32::MAX` fill S2-A185 removed from `MatchFinder`, and the
+  zeroed `ChainLink` removes it here with every output byte unchanged and
+  no encode loss at `-3`. | Mechanism: `head` becomes `Vec<ChainLink>`,
+  position plus one, so `vec![None; n]` allocates through `alloc_zeroed`.
+  `links` stays `[u32; 2]` with `NO_POSITION`: it is sized by the input,
+  so its fill never was the constant, and the tree walk gains no `- 1`.
+  The cost moves to one decode and one encode of `head[h]` per
+  `insert_and_find`, once a position, outside the walk. The issue's
+  candidate applied the link to `left` and `right` too; that is the part
+  its hot-path warning priced and the part this does not need. |
+  Measured, main `6bf101a` (version 26) against this build, AMD EPYC
+  7763 4 logical cores runner (not the issue's 9V74). Fuzz build
+  (`cargo fuzz build roundtrip`, cargo-fuzz 0.13.2, rustc 1.103.0-nightly
+  2026-12-18, ASan defaults), 180 bytes of English text, `-runs=200` per
+  process, three interleaved rounds, per execution: main 26.2 to 26.8
+  ms, this build **15.2 to 15.4 ms**. Release (rustc 1.100.1),
+  `compress` then `decompress`, minimum of 200 calls, three rounds per
+  build: main 1214 to 1220 us, this build 1207 to 1221 us, inside each
+  other's spread. `mothergod -3` on Silesia's `xml` (5,345,280 bytes) and
+  `dickens` (10,192,446), five interleaved rounds, wall: `xml` 3.58 to
+  3.63 s against 3.58 to 3.62 s; `dickens` 8.05 to 8.71 s against 8.28 to
+  8.58 s, the main runs' own spread wider than the difference; output
+  bytes equal by `cmp` (468,125 and 2,883,229), peak RSS equal.
+  `baseline_gate check`: 13 cases, output unchanged. | Verdict:
+  **accepted**; encoder internals only, bit-identical output, `decode`
+  and `tests/golden.rs` untouched, so ratio deltas are 0 by
+  construction. The alternative the issue named, sizing `head` to the
+  input, was not priced: it changes which candidates a short input
+  sees, so it is not bit-identical and would owe a ratio reading, and
+  this try already meets the no-loss bar without one. | Not finished:
+  the execution is **12.6x** release (main 21.7x), still past #1862's
+  10x, so #2177's done-when is not met. The remainder is not the tree
+  finder's `head`; the runner's `perf_event_paranoid` of 4 refused
+  `perf record`, so it is unattributed, and the next step is a profile of
+  this build on a runner that allows one. **Not measured:** the other ten
+  Silesia files, `-1`, `-2` and `-4`, any other CPU model, the
+  `frame_recipe` and `frame_mutate` targets. `research/progress.jsonl`
+  it470.
