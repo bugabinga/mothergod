@@ -643,11 +643,12 @@ fn every_calibration_row_a_walk_can_name_is_in_its_table() {
         last_match_state * BYTE_NODES + last_node,
         (ORDER_CLASSES - 1) * BYTE_NODES + last_node,
     ];
-    let p = calibration.refine(rows, 0.3);
+    let at = Calibration::position(0.3);
+    let p = calibration.refine(rows, at, 0.3);
     assert!((MIN_PROBABILITY..=1.0 - MIN_PROBABILITY).contains(&p));
-    calibration.update(rows, 0.3, true);
+    calibration.update(rows, at, true);
     assert!(
-        calibration.refine(rows, 0.3) > p,
+        calibration.refine(rows, at, 0.3) > p,
         "a one moves every row up"
     );
 }
