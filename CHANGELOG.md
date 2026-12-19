@@ -242,6 +242,11 @@ release.
 
 ### Changed
 
+- perf: decompressing a small `-3` frame takes less time, a 180-byte frame
+  190 to 33 us and compressing it 1197 to 880 us on one Intel Xeon
+  Platinum 8573C, because the two lookup tables every literal model reads
+  are built once per process instead of once per model. A frame of 1.7 MB
+  decodes in the same time and every output byte is unchanged (#2233).
 - codec: a `-3` frame that codes tokens is 6 or 7 bytes smaller, `LICENSE` 681 to 675
   bytes (-0.9%), because each range-coded stream ends on the shortest tail
   that decodes the same instead of four flush bytes. `-4` frames, stored

@@ -13219,3 +13219,51 @@ record.
   spread beyond the full model's three readings; the remainder split
   between mixer, calibration and hash upkeep. `research/progress.jsonl`
   it471.
+- S2-A199 | ACCEPTED | Issue #2177, S2-A198's unattributed remainder,
+  encoder and decoder internals only. Hypothesis: `BitMix::try_new` builds
+  its stretch table (4,097 entries) and squash table (4,608 entries) per
+  model, each entry a `ln` or `exp` call, though both are functions of
+  constants; one copy per process removes about half of a model's
+  construction, which a small frame pays once per trial and once per
+  decode, with every output byte unchanged. | Mechanism: a profile was not
+  available (`perf_event_paranoid` 4 again, no `valgrind`), so the model
+  was split by a temporary timer in `try_new`, since reverted. Release, one
+  model: order-1 and back-2 slot fills 122 us, stretch table 71 us, squash
+  table 93 us, weights 1 us, so the tables are 57% of 287 us. Under the
+  fuzz build's flags: slots 313 us, tables 165 to 186 us and 214 to 216 us,
+  tables 54% of 700 us. The tables now live inline in one
+  `static TABLES: LazyLock<Tables>` (two fixed arrays, 35 KiB) and a
+  `BitMix` holds a `&'static Tables`. Inline, because a heap table would be
+  an allocation the first decode owes the torture sweep a graceful `Err`
+  for (#453); the walk reads two fixed-size arrays where it read two `Vec`s,
+  the pointer loaded once per model. | Measured, main `9e8525d` against
+  this build, Intel Xeon Platinum 8573C 4 cores, nightly 1.103.0
+  (2026-12-18), the first 180 bytes of `README.md`, three interleaved
+  rounds each. Release, mean of 100 calls: `decompress` 190.6 to 191.0 us
+  before, **32.5 to 32.7** after; `compress` 1196.5 to 1198.5 us before,
+  **876.7 to 889.2** after. Same probe built with the fuzz flags (ASan,
+  coverage, trace-compares): `decompress` 829.9 to 841.1 us before, 434.3
+  to 435.6 after; `compress` 7803 to 7920 us before, 6598 to 6784 after.
+  Fuzz `roundtrip`, `-runs=200`, wall per execution: 19.3, 20.8, 21.0 ms
+  before, **18.2, 15.7, 16.8** after (the runs are noisy; the probe rows
+  above are the steadier reading). Large input, release, 1,699,895 bytes of
+  this repository's sources and docs, minimum of 7 decodes: `-1` frame
+  37.90 to 37.96 ms before, 37.82 to 37.92 after; `-3` frame 41.60 to 41.64
+  before, 41.63 to 41.67 after; output bytes equal (465,115 and 427,397).
+  `baseline_gate check`: 13 cases, output unchanged, decode speed within
+  margin. Golden pairs, adversarial seeds and the torture sweep (874
+  allocator calls, 156 fixture and API pairs) pass. | Verdict:
+  **accepted**; no frame, `FORMAT_VERSION` or ratio moves, and a large
+  decode reads the same. | Not finished: #2177's done-when is a 180-byte
+  execution within 10x of release. This build reads about 17 ms against
+  0.91 ms of release `compress` plus `decompress`, 18.6x, worse than
+  before's 14.7x because release fell further than the fuzz build did;
+  the ratio is a bar on a moving denominator, and the absolute cost is the
+  gain. Two parts remain: the slot fills, 2 x 65,280 `u32` of `1 << 31` a
+  model, 313 us under the fuzz flags and 122 us in release, four trials and
+  two decode legs a roundtrip (a zero-niche slot representation would
+  allocate them zeroed, and puts an exclusive-or on the walk's hot path,
+  which M9 prices), and about 5.4 ms of `compress` under the fuzz flags
+  that is neither model, unattributed. **Not measured:** other CPU
+  models, `-1`, `-2`, `-4`, inputs between 180 bytes and 1.7 MB,
+  `frame_recipe` and `frame_mutate`. `research/progress.jsonl` it472.
