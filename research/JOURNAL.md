@@ -13017,44 +13017,47 @@ record.
   `baseline::cases()` the same on two models, so a speed gate could
   compare it where seconds span 33.6% on one? Hypothesis: yes, to a few
   parts per million, once the libc `memcpy` variant is the same. |
-  Mechanism: none changed; a reading. | Measured, main `0d19d5f` (version
-  26), rustc 1.100.1, valgrind 3.26.0, release with
+  Mechanism: none changed; a reading. | Measured, source tree of main
+  `0d19d5f` (version 26), rustc 1.100.1, valgrind 3.26.0, release with
   `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`, `baseline_gate
   decode-seconds` under `callgrind --cache-sim=yes
   --toggle-collect='mothergod::decompress'`, the issue thread's
-  2026-12-19 repro. Model 2 is AMD EPYC 7763 64-Core, 4 cores; model 1 is
-  the thread's AMD EPYC 9V74 reading at the same commit. Total `Ir`,
-  default dispatch: 1,465,063,886 here against 1,465,063,769 and
-  1,465,071,274 there, within 117 and 7,388 of 1.465e9 (8e-8 and 5e-6).
-  Total `Ir` with `GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2_Usable,-ERMS,-FSRM,-AVX512F_Usable`:
-  1,441,736,760 here against 1,441,737,320 there, within 560 (4e-7). On
-  this model, split by object from the callgrind file (self `Ir`, summed
-  per `ob=`): codec 1,436,440,730 in both configurations, libc 28,623,156
-  by default and 5,296,030 with the tunables; no `ld-linux` or `libm`
-  frame is collected. The thread's codec figure is 1,432,780,574, which
-  is 3,660,156 (0.255%) less than this model's, with its libc 3,667,544
-  more (32,290,700 against 28,623,156), so the thread's split and this
-  one's move the same instructions across the libc line while the total
-  agrees. | Mechanism of the mismatch, inferred, not isolated: the thread
-  takes codec `Ir` from `callgrind_annotate` rows, and in this run's
-  annotate text 171 of 216 rows (820M of 1,465M `Ir`) carry no object tag,
-  so a row sum by object has to guess those rows' object. The per-object
-  sum from the callgrind file does not guess. The 9V74's file was not kept,
-  so its per-object codec figure is unmeasured, and the thread's 3.66M
-  could equally be a real model difference that the totals hide by
-  coincidence; two totals agreeing at 4e-7 while the codec component
-  differs by 2.5e-3 and the libc component by 1.3e-1 makes that the less
-  likely reading. | Verdict: **accepted** for the
-  total: `Ir` of `decompress` over the 11 cases is equal across the two
-  models to 4e-7 with the libc variant pinned and to 5e-6 unpinned, three
-  orders under a gate margin of a few percent. The finish line's
-  comparison figure, codec `Ir` against 1,432,780,574, reads unequal by
-  0.255% on the thread's recipe, and the recipe is what is in doubt, so
-  step 2 (the gate swap) waits on one choice: define the compared figure
-  as the total under the pinned tunables, which needs no annotate parse,
-  or as the per-object codec sum, which needs the 9V74's number
-  re-read. | **Not measured:** the 9V74's per-object split; the three
-  Xeon models and the EPYC 9V45; `Ir` at another libc version; D1 misses
-  (the simulated LL is built from the host's cache, so they are not
-  comparable without `--I1`, `--D1` and `--LL` pins); a gate built on
-  `Ir`; encode. `research/progress.jsonl` it468.
+  2026-12-19 repro, on AMD EPYC 7763 64-Core (4 cores) and AMD EPYC 9V74
+  80-Core, the 9V74 read twice: the thread's first session and this
+  entry's re-read. Self `Ir` summed per `ob=` of the callgrind file,
+  skipping each `calls=` line's cost line, so no row's object is guessed.
+  Codec `Ir`: 1,436,440,730 on the 7763 and 1,436,440,730 on the 9V74
+  re-read, by default dispatch and with
+  `GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2_Usable,-ERMS,-FSRM,-AVX512F_Usable`,
+  four runs and no instruction apart. Libc `Ir`: 28,623,156 and
+  28,631,007 by default, 5,296,030 and 5,298,227 pinned. Total `Ir`:
+  four default readings (1,465,063,769 to 1,465,071,737) span 7,968
+  (5.4e-6), of which 7,505 is the thread's own 9V74 pair; three pinned
+  readings (1,441,736,760 to 1,441,738,957) span 2,197 (1.5e-6). The total's
+  variation is libc's alone; the codec's is zero. | The thread's first
+  9V74 reading, codec 1,432,780,574 and libc 32,290,700 by default, is not
+  reproduced: the re-read on the same model, commit and valgrind has codec
+  3,660,156 higher (0.255%) and libc about 3.66M lower, in both
+  configurations, with the total 463 apart. The thread's recipe, the sum of
+  `callgrind_annotate` rows whose object is not `libc.so.6`, `libm.so.6`
+  or `ld-linux` with an untagged row counted as codec (171 of 216 rows,
+  819.9M `Ir`), gives 1,436,443,175 on the re-read, 2,445 from the file's
+  sum, so the annotate parse is not the cause and neither is the model.
+  Mechanism of the first reading's 3.66M, not isolated: its file was not
+  kept, so the cause is a different parse of its output, a different
+  environment, or a real difference that the re-read does not show; the
+  re-read on the same model says it is not the model. | Verdict:
+  **accepted**: codec `Ir` of `decompress` over the 11 cases is equal across
+  the two models to the instruction, and the total to 5e-6 by default (one
+  model's own run-to-run spread) and 1.5e-6 pinned, three orders under a
+  gate margin of a few percent. The finish line's registered figure,
+  1,432,780,574, is superseded by the re-read's 1,436,440,730, which both
+  models give; the first reading stands unexplained. Step 2 (the gate
+  swap) waits on one choice: compare the per-object codec sum, which has
+  zero noise and needs a parse of the callgrind file, or the total under
+  the pinned tunables, which needs no parse and carries 1.5e-6. |
+  **Not measured:** the cause of the first reading's 3.66M; the three Xeon
+  models and the EPYC 9V45; `Ir` at another libc version; D1 misses (the
+  simulated LL is built from the host's cache, so they are not comparable
+  without `--I1`, `--D1` and `--LL` pins); a gate built on `Ir`; encode.
+  `research/progress.jsonl` it468.
