@@ -925,3 +925,24 @@ fn dp_round_ring_wrapped_picks_the_tokens_an_unwrapped_ring_picks() {
     );
     assert_eq!(wrapped, unwrapped);
 }
+
+/// `extend_prices` prices the count every entry starts at once per table;
+/// each entry must still read as `price(freq, total)` to the last bit,
+/// because `dp_round` ranks parses by these numbers and a different bit
+/// could pick a different, equally valid token sequence.
+#[test]
+fn table_prices_equal_per_entry_prices_bit_for_bit() {
+    let counts = [1, 1, 7, 1, 2, 1, 1_000, 1, 1];
+    let total: u32 = counts.iter().sum();
+    let table = to_prices(&counts);
+    assert_eq!(table.len(), counts.len());
+    for (&freq, &got) in counts.iter().zip(&table) {
+        assert_eq!(got.to_bits(), price(freq, total).to_bits(), "freq {freq}");
+    }
+
+    // A second table appended to the first keeps its own total.
+    let mut both = table;
+    extend_prices(&[3, 1], &mut both);
+    assert_eq!(both[counts.len()].to_bits(), price(3, 4).to_bits());
+    assert_eq!(both[counts.len() + 1].to_bits(), price(1, 4).to_bits());
+}

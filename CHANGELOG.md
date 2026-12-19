@@ -242,6 +242,10 @@ release.
 
 ### Changed
 
+- perf: compressing a short input takes less time, 180 bytes at the default
+  level 984 to 1002 us down to 765 to 770 us on one AMD EPYC 7763, because
+  the parse prices the count every symbol starts at once per table instead
+  of once per entry. Every output byte is unchanged (#PR).
 - perf: decompressing a small `-3` frame takes less time, a 180-byte frame
   190 to 33 us and compressing it 1197 to 880 us on one Intel Xeon
   Platinum 8573C, because the two lookup tables every literal model reads
