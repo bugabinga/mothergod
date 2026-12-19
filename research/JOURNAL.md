@@ -13012,3 +13012,48 @@ record.
   class (a) in an instruction count or on `-3`'s whole decode; a tuned
   matched-mode walk, whose floor may sit under 69 ns; any CPU but this
   one; sealed. `research/progress.jsonl` it434 to it467.
+- S2-A196 | ACCEPTED | Issue #1184 finish line step 1, second CPU model: is
+  an instruction count (`Ir`) of `mothergod::decompress` over
+  `baseline::cases()` the same on two models, so a speed gate could
+  compare it where seconds span 33.6% on one? Hypothesis: yes, to a few
+  parts per million, once the libc `memcpy` variant is the same. |
+  Mechanism: none changed; a reading. | Measured, main `0d19d5f` (version
+  26), rustc 1.100.1, valgrind 3.26.0, release with
+  `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`, `baseline_gate
+  decode-seconds` under `callgrind --cache-sim=yes
+  --toggle-collect='mothergod::decompress'`, the issue thread's
+  2026-12-19 repro. Model 2 is AMD EPYC 7763 64-Core, 4 cores; model 1 is
+  the thread's AMD EPYC 9V74 reading at the same commit. Total `Ir`,
+  default dispatch: 1,465,063,886 here against 1,465,063,769 and
+  1,465,071,274 there, within 117 and 7,388 of 1.465e9 (8e-8 and 5e-6).
+  Total `Ir` with `GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2_Usable,-ERMS,-FSRM,-AVX512F_Usable`:
+  1,441,736,760 here against 1,441,737,320 there, within 560 (4e-7). On
+  this model, split by object from the callgrind file (self `Ir`, summed
+  per `ob=`): codec 1,436,440,730 in both configurations, libc 28,623,156
+  by default and 5,296,030 with the tunables; no `ld-linux` or `libm`
+  frame is collected. The thread's codec figure is 1,432,780,574, which
+  is 3,660,156 (0.255%) less than this model's, with its libc 3,667,544
+  more (32,290,700 against 28,623,156), so the thread's split and this
+  one's move the same instructions across the libc line while the total
+  agrees. | Mechanism of the mismatch, inferred, not isolated: the thread
+  takes codec `Ir` from `callgrind_annotate` rows, and in this run's
+  annotate text 171 of 216 rows (820M of 1,465M `Ir`) carry no object tag,
+  so a row sum by object has to guess those rows' object. The per-object
+  sum from the callgrind file does not guess. The 9V74's file was not kept,
+  so its per-object codec figure is unmeasured, and the thread's 3.66M
+  could equally be a real model difference that the totals hide by
+  coincidence; two totals agreeing at 4e-7 while two components differ by
+  4e-3 makes that the less likely reading. | Verdict: **accepted** for the
+  total: `Ir` of `decompress` over the 11 cases is equal across the two
+  models to 4e-7 with the libc variant pinned and to 5e-6 unpinned, three
+  orders under a gate margin of a few percent. The finish line's
+  comparison figure, codec `Ir` against 1,432,780,574, reads unequal by
+  0.255% on the thread's recipe, and the recipe is what is in doubt, so
+  step 2 (the gate swap) waits on one choice: define the compared figure
+  as the total under the pinned tunables, which needs no annotate parse,
+  or as the per-object codec sum, which needs the 9V74's number
+  re-read. | **Not measured:** the 9V74's per-object split; the three
+  Xeon models and the EPYC 9V45; `Ir` at another libc version; D1 misses
+  (the simulated LL is built from the host's cache, so they are not
+  comparable without `--I1`, `--D1` and `--LL` pins); a gate built on
+  `Ir`; encode. `research/progress.jsonl` it468.
