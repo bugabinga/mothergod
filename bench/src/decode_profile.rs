@@ -15,7 +15,7 @@
 //! (ADR-0088): a `TOKEN_DECISION` frame later in the same chain moves
 //! its sample to [`Stage::TokenModel`]. Inlining is why the chain and
 //! not the symbol: `upper_half_masses` and the walk both compile into
-//! `decode_logit_sse`, and `ln` runs inside both `logistic_mix_node` and
+//! `walk_logit_sse`, and `ln` runs inside both `logistic_mix_node` and
 //! `Logit::position`, so the symbol alone cannot tell them apart. Callers
 //! beyond the leaf are not read: a release build omits frame pointers, so
 //! `-g`'s chain past the leaf is unreliable, and a libm function an SSE
@@ -190,7 +190,6 @@ pub const RULES: &[(&[&str], Stage)] = &[
     (&["pow2"], Stage::LiteralRest),
     (&["expert_estimates"], Stage::LiteralRest),
     (&["Literal", "update"], Stage::LiteralRest),
-    (&["decode_logit_sse"], Stage::LiteralRest),
     (&["floor"], Stage::Libm),
     (&["round"], Stage::Libm),
     (&["fma"], Stage::Libm),
@@ -950,7 +949,7 @@ mod tests {
         assert_eq!(period(&tally, Stage::Sse), 1_001_001);
         assert_eq!(period(&tally, Stage::Libc), 1_001_001);
         // The checksum's chain names no rule, and its caller is past the
-        // leaf, so `decode_logit_sse` does not claim it.
+        // leaf, so no rule claims it.
         assert_eq!(period(&tally, Stage::Rest), 1_001_001);
         assert_eq!(tally.total(), 6_004_004);
     }
@@ -1238,7 +1237,7 @@ start:
         );
         assert_eq!(
             rows[7],
-            "| literal: `exp`, `pow2`, `expert_estimates`, `Literal::update`, `decode_logit_sse` \
+            "| literal: `exp`, `pow2`, `expert_estimates`, `Literal::update` \
              | 2 | src/lib.rs:805 (2) |",
             "{table}"
         );

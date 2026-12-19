@@ -19,12 +19,6 @@
 //! key's squared error against a slower one, the result calibrated through
 //! [`SurpriseLogisticMix`]'s bins, even in `crate::logistic::stretch`-space.
 //!
-//! [`Literal::encode_logit_sse`]/[`Literal::decode_logit_sse`] and
-//! [`Literal::encode_column`]/[`Literal::decode_column`] (a seventh,
-//! column-keyed expert, [`ColumnExpertState`]) were `Lz`'s two paths until
-//! version 23 and no frame takes them now; the tests and the benchmark
-//! harness still call them.
-//!
 //! [`Literal::ideal_cost_bits_sse`] prices the blended `cum` table as 8
 //! calibrated binary decisions and is no frame's wire path; the benchmark
 //! harness keeps it as the pricing baseline.
@@ -35,11 +29,8 @@
 //! `e^x` from IEEE-754 basic operations only, and `clippy.toml` forbids the
 //! libm transcendentals crate-wide (ADR-0024).
 
-use std::num::NonZeroUsize;
-
 use crate::Rate;
 use crate::bittree;
-use crate::coder::{Decoder, Encoder};
 use crate::logistic::{squash, stretch};
 use crate::round::nearest;
 use crate::sse::{LogitSse, Sse, clamp_probability};
@@ -89,13 +80,13 @@ const WORD_BANKS: usize = 1 << 12;
 /// Total context banks across all six experts.
 const BANKS: usize = WORD_BASE + WORD_BANKS;
 
-/// Where `bank`'s [`ALPHABET`] frequencies sit in a bank-major `freq` table,
-/// [`Literal`]'s and [`ColumnExpertState`]'s alike.
+/// Where `bank`'s [`ALPHABET`] frequencies sit in [`Literal`]'s bank-major
+/// `freq` table.
 fn bank_row(bank: usize) -> std::ops::Range<usize> {
     bank * ALPHABET..(bank + 1) * ALPHABET
 }
 
-/// Where `symbol`'s frequency sits in a bank-major `freq` table.
+/// Where `symbol`'s frequency sits in [`Literal`]'s bank-major `freq` table.
 fn bank_slot(bank: usize, symbol: usize) -> usize {
     bank * ALPHABET + symbol
 }
@@ -185,9 +176,7 @@ const FIXED_POINT_SCALE: f64 = 4_294_967_296.0;
 /// `weight`'s share of `weight_sum`, scaled into [`FIXED_POINT_SCALE`]'s
 /// fixed-point space and normalized by `bank_total` so an expert's raw
 /// frequency count converts into that same fixed-point unit before
-/// summing. Shared by every blend ([`Literal::mix`], [`Literal::scale6`],
-/// [`Literal::mix7`]); only the `weight_sum` they normalize against
-/// differs (six experts' worth vs. seven).
+/// summing.
 fn fixed_point_scale(weight: f64, weight_sum: f64, bank_total: f64) -> u64 {
     let normalized = weight / weight_sum;
     #[allow(
@@ -203,7 +192,7 @@ fn fixed_point_scale(weight: f64, weight_sum: f64, bank_total: f64) -> u64 {
 /// The cumulative-frequency table over `mixed`, one [`FIXED_POINT_SCALE`]
 /// fixed-point mass per symbol: each symbol's count is its mass shifted down
 /// 16 bits, plus a Laplace floor of 1 so no symbol is impossible to code.
-/// The tail of every blend ([`Literal::mix`], [`Literal::mix7`]).
+/// The tail of [`Literal::mix`].
 fn cumulate(mixed: impl IntoIterator<Item = u64>) -> [u64; ALPHABET + 1] {
     let mut cum = [0u64; ALPHABET + 1];
     let mut acc = 0u64;
@@ -217,9 +206,7 @@ fn cumulate(mixed: impl IntoIterator<Item = u64>) -> [u64; ALPHABET + 1] {
 /// Exponentiated-gradient weight update (Mahoney 2005): how far `weight`
 /// moves given `estimate` (this expert's own prediction) versus `mixed`
 /// (the blend's prediction), clamped to `[MIN_WEIGHT, MAX_WEIGHT]`.
-/// Shared by [`Literal::update`]'s six real experts and
-/// [`Literal::update_column_expert`]'s extra one, so both adapt by the same
-/// rule.
+/// [`Literal::update`] adapts each of the six experts through it.
 fn adapt_weight(weight: f64, estimate: f64, mixed: f64, exp_fn: fn(f64) -> f64) -> f64 {
     let denominator = mixed.max(MIN_DENOMINATOR);
     let gradient = LEARNING_RATE * (estimate - mixed) / denominator;
@@ -331,60 +318,6 @@ fn banks(context: Context) -> ([usize; EXPERTS], usize) {
         ],
         weight_index(context),
     )
-}
-
-/// The seventh, column-keyed expert [`Literal::encode_column`]/
-/// `decode_column` blend into the mix for a [`Candidate::Transpose`]
-/// frame's literal sub-stream
-/// (`docs/adr/0046-wire-the-column-expert-into-the-literal-mixer.md`).
-/// Not part of [`Literal`]'s own state: `codec.rs` constructs it per trial
-/// and threads it through only the column-coding path. A column-keyed
-/// frequency bank plus its own single mixing weight per weight-context key
-/// (the key [`Literal`]'s six weight vectors are indexed by), adapting
-/// alongside, never inside, the six real experts' weights.
-///
-/// [`Candidate::Transpose`]: crate::filters::select::Candidate::Transpose
-#[derive(Debug, Clone)]
-pub struct ColumnExpertState {
-    /// `max_banks * ALPHABET` frequencies, bank-major (same convention as
-    /// [`Literal::freq`]).
-    freq: Vec<u32>,
-    /// Per-bank frequency totals, same invariant as [`Literal::total`].
-    total: Vec<u32>,
-    /// This one expert's own mixing weight, one per [`WEIGHT_CONTEXTS`]
-    /// key.
-    weight: Vec<f64>,
-    /// This expert's own SSE calibration trajectory, independent of
-    /// [`Literal::sse`]'s. [`Literal::encode_column`]/`decode_column`
-    /// calibrate the seven-expert mix through this table instead, so the
-    /// column signal's calibration never perturbs the six-expert model's.
-    sse: Sse,
-}
-
-impl ColumnExpertState {
-    /// A fresh column-expert state, started as [`Literal::new`] starts its
-    /// six experts: every bank at frequency 1 per symbol (the Laplace floor),
-    /// every weight at 1.0, the [`Sse`] table at the identity mapping.
-    #[must_use]
-    pub fn new(max_banks: NonZeroUsize) -> Self {
-        crate::abort_on_oom(Self::try_new(max_banks))
-    }
-
-    /// Fallible counterpart to [`Self::new`], as [`Literal::try_new`] is for
-    /// the six real experts: `codec::decode` builds this from a fixed,
-    /// decoder-chosen `max_banks` (never a value read off untrusted input),
-    /// but the allocation can still fail, and hard rule 2 requires
-    /// `Error::OutOfMemory` there instead of an abort.
-    pub(crate) fn try_new(
-        max_banks: NonZeroUsize,
-    ) -> Result<Self, std::collections::TryReserveError> {
-        Ok(Self {
-            freq: crate::try_filled_vec(max_banks.get() * ALPHABET, 1u32)?,
-            total: crate::try_filled_vec(max_banks.get(), ALPHABET_U32)?,
-            weight: crate::try_filled_vec(WEIGHT_CONTEXTS, 1.0)?,
-            sse: Sse::try_new(bittree::SSE_CONTEXTS)?,
-        })
-    }
 }
 
 /// [`SurpriseLogisticMix`]'s step size at maximum surprise:
@@ -539,7 +472,7 @@ fn surprise_ema_update(previous: f64, error_sq: f64, decay: f64) -> f64 {
 ///
 /// The real coding path (`research/JOURNAL.md` S2-A106, S2-A108,
 /// `docs/adr/0055-wire-logit-domain-sse-bins-into-the-literal-model.md`):
-/// [`Literal::encode_logit_sse`]/`decode_logit_sse`.
+/// [`Literal::walk_logit_sse`].
 #[derive(Debug, Clone)]
 pub struct SurpriseLogisticMix {
     /// One weight vector per [`WEIGHT_CONTEXTS`] key.
@@ -563,9 +496,7 @@ impl SurpriseLogisticMix {
         crate::abort_on_oom(Self::try_new())
     }
 
-    /// Fallible counterpart to [`Self::new`], the same shape
-    /// [`ColumnExpertState::try_new`] gives the seventh expert:
-    /// [`crate::codec::decode`]'s real decode path constructs a
+    /// Fallible counterpart to [`Self::new`]: the decode path constructs a
     /// `SurpriseLogisticMix` per frame, and the allocation can still fail,
     /// so hard rule 2 requires `Error::OutOfMemory` there instead of an
     /// abort.
@@ -650,12 +581,12 @@ impl Literal {
     fn mix(&self, bank_indices: &[usize; EXPERTS], weight_index: usize) -> [u64; ALPHABET + 1] {
         let weights = &self.weights[weight_index];
         let weight_sum: f64 = weights.iter().sum();
-        let scale = self.scale6(bank_indices, weights, weight_sum);
 
         let mut mixed = [0u64; ALPHABET];
-        for (&bank, &s) in bank_indices.iter().zip(scale.iter()) {
+        for (&bank, &weight) in bank_indices.iter().zip(weights) {
+            let scale = fixed_point_scale(weight, weight_sum, f64::from(self.total[bank]));
             for (m, &freq) in mixed.iter_mut().zip(&self.freq[bank_row(bank)]) {
-                *m += s * u64::from(freq);
+                *m += scale * u64::from(freq);
             }
         }
 
@@ -672,9 +603,7 @@ impl Literal {
     }
 
     /// Each real expert's own probability estimate for `symbol`: its bank's
-    /// frequency count over its bank's total. Shared by [`Self::update`] and
-    /// [`Self::update_column_expert`] so both weight adaptations start from
-    /// the identical six numbers.
+    /// frequency count over its bank's total.
     fn expert_estimates(&self, bank_indices: &[usize; EXPERTS], symbol: usize) -> [f64; EXPERTS] {
         let mut estimate = [0f64; EXPERTS];
         for (expert, &bank) in bank_indices.iter().enumerate() {
@@ -730,8 +659,8 @@ impl Literal {
     /// table as 8 binary decisions: sums the ideal cost of `byte`'s 8
     /// `sse`-refined decisions through [`bittree::ideal_cost_bits_sse`],
     /// including this model's own [`Sse`] table adapting call over call,
-    /// then updates every expert bank and the mixing weights. No
-    /// [`Encoder`] involved. No frame this build decodes codes this way;
+    /// then updates every expert bank and the mixing weights. No encoder
+    /// involved. No frame this build decodes codes this way;
     /// the benchmark harness prices it as a baseline.
     #[must_use]
     pub fn ideal_cost_bits_sse(&mut self, context: Context, byte: u8) -> f64 {
@@ -741,224 +670,9 @@ impl Literal {
         bits
     }
 
-    /// `weights6`, the extra expert's own weight, and their sum: the
-    /// three-number prelude [`Self::mix7`] and [`Self::update_column_expert`]
-    /// each start from, keyed by the same `weight_index` [`banks`] selected
-    /// for the six real experts.
-    fn weights6_and_sum(&self, weight_index: usize, w7: f64) -> ([f64; EXPERTS], f64) {
-        let weights6 = self.weights[weight_index];
-        let weight_sum = weights6.iter().sum::<f64>() + w7;
-        (weights6, weight_sum)
-    }
-
-    /// The six real experts' fixed-point scale factors under `weights6`
-    /// and `weight_sum`: the shared middle step [`Self::mix`] and
-    /// [`Self::mix7`] compute identically, the latter before folding in its
-    /// seventh term.
-    fn scale6(
-        &self,
-        bank_indices: &[usize; EXPERTS],
-        weights6: &[f64; EXPERTS],
-        weight_sum: f64,
-    ) -> [u64; EXPERTS] {
-        let mut scale6 = [0u64; EXPERTS];
-        for expert in 0..EXPERTS {
-            let bank_total = f64::from(self.total[bank_indices[expert]]);
-            scale6[expert] = fixed_point_scale(weights6[expert], weight_sum, bank_total);
-        }
-        scale6
-    }
-
-    /// Seven-wide counterpart of [`Self::mix`]: the same fixed-point blend
-    /// with `column_state`'s bank folded in as a seventh expert, keyed by
-    /// `column_bank`. Shared by [`Self::encode_column`] and
-    /// [`Self::decode_column`] so both code the identical seven-expert
-    /// distribution (`research/JOURNAL.md` S1-P5).
-    fn mix7(
-        &self,
-        bank_indices: &[usize; EXPERTS],
-        weight_index: usize,
-        column_bank: usize,
-        column_state: &ColumnExpertState,
-    ) -> [u64; ALPHABET + 1] {
-        let w7 = column_state.weight[weight_index];
-        let (weights6, weight_sum) = self.weights6_and_sum(weight_index, w7);
-
-        let scale6 = self.scale6(bank_indices, &weights6, weight_sum);
-        let column_total = f64::from(column_state.total[column_bank]);
-        let scale7 = fixed_point_scale(w7, weight_sum, column_total);
-
-        cumulate((0..ALPHABET).map(|symbol| {
-            let mut mixed = scale7 * u64::from(column_state.freq[bank_slot(column_bank, symbol)]);
-            for expert in 0..EXPERTS {
-                let freq = u64::from(self.freq[bank_slot(bank_indices[expert], symbol)]);
-                mixed += scale6[expert] * freq;
-            }
-            mixed
-        }))
-    }
-
-    /// Adapts `column_state`'s own weight and bank toward `symbol`, the
-    /// seventh-expert counterpart of [`Self::update`]'s six real experts,
-    /// shared by [`Self::encode_column`] and [`Self::decode_column`] so
-    /// both adapt `column_state` through the identical rule
-    /// (`research/JOURNAL.md` S1-P5). The column expert's own weight adapts
-    /// on the same continuous-probability-space rule [`Self::update`] uses
-    /// for the six real weights, restricted to this one component: how well
-    /// its own local estimate did against the seven-expert blend
-    /// ([`Self::mix7`]'s), never written back into `self.weights`.
-    fn update_column_expert(
-        &self,
-        bank_indices: &[usize; EXPERTS],
-        weight_index: usize,
-        symbol: usize,
-        column_bank: usize,
-        column_state: &mut ColumnExpertState,
-    ) {
-        let w7 = column_state.weight[weight_index];
-        let (weights6, weight_sum) = self.weights6_and_sum(weight_index, w7);
-        let column_total = f64::from(column_state.total[column_bank]);
-        let column_estimate =
-            f64::from(column_state.freq[bank_slot(column_bank, symbol)]) / column_total;
-
-        let estimate6 = self.expert_estimates(bank_indices, symbol);
-        let mixed_estimate = (weights6
-            .iter()
-            .zip(estimate6.iter())
-            .map(|(&w, &e)| w * e)
-            .sum::<f64>()
-            + w7 * column_estimate)
-            / weight_sum;
-        column_state.weight[weight_index] = adapt_weight(w7, column_estimate, mixed_estimate, exp);
-
-        crate::rescale_bank(
-            &mut column_state.freq[bank_row(column_bank)],
-            &mut column_state.total[column_bank],
-            symbol,
-            Rate::DEFAULT,
-        );
-    }
-
-    /// One byte's coding under `context`, blending `column_state`'s bank in
-    /// as a seventh expert via [`Self::mix7`] and coding the result through
-    /// the SSE-calibrated bittree decomposition against `column_state`'s own
-    /// [`Sse`] table (`research/JOURNAL.md` S1-P5's real-wiring slice,
-    /// `FORMAT_VERSION` 4). `code` takes the seven-expert `cum` table and
-    /// that [`Sse`] and returns the byte it coded or decoded, which is
-    /// returned. Shared by [`Self::encode_column`] and [`Self::decode_column`]
-    /// so the two cannot drift apart.
-    ///
-    /// The six real experts adapt exactly as [`Self::ideal_cost_bits_sse`]
-    /// leaves them, [`Self::update`] on the same six-way `mixed` estimate it
-    /// always has, unperturbed by the column expert: the same layering
-    /// [`bittree`]'s own SSE stage already uses on top of the six-expert mix,
-    /// not a new coupling. `column_state`'s own weight and bank adapt
-    /// separately via [`Self::update_column_expert`], against the seven-way
-    /// mixed estimate that was actually coded. Reproduces exactly the update
-    /// order `research/JOURNAL.md` S2-A76's before-wiring measurement found
-    /// correct: `update_column_expert` first (reading the six real experts'
-    /// pre-update state), then the six-expert `update`.
-    fn code_column(
-        &mut self,
-        context: Context,
-        column_bank: usize,
-        column_state: &mut ColumnExpertState,
-        code: impl FnOnce(&[u64; ALPHABET + 1], &mut Sse) -> u8,
-    ) -> u8 {
-        let (bank_indices, weight_index) = banks(context);
-        let cum7 = self.mix7(&bank_indices, weight_index, column_bank, column_state);
-        let byte = code(&cum7, &mut column_state.sse);
-        let symbol = usize::from(byte);
-        self.update_column_expert(
-            &bank_indices,
-            weight_index,
-            symbol,
-            column_bank,
-            column_state,
-        );
-        self.update(&bank_indices, weight_index, symbol, exp);
-        byte
-    }
-
-    /// Codes `byte` through `encoder` under `context` with `column_state`'s
-    /// bank as a seventh expert; see [`Self::code_column`] for the coding and
-    /// update shape.
-    pub fn encode_column(
-        &mut self,
-        encoder: &mut Encoder,
-        context: Context,
-        byte: u8,
-        column_bank: usize,
-        column_state: &mut ColumnExpertState,
-    ) {
-        self.code_column(context, column_bank, column_state, |cum7, sse| {
-            bittree::encode_symbol_sse(encoder, cum7, byte, sse);
-            byte
-        });
-    }
-
-    /// Decodes one byte from `decoder` under `context`, the exact inverse
-    /// of [`Self::encode_column`].
-    ///
-    /// Never panics on adversarial `decoder` state:
-    /// [`bittree::decode_symbol_sse`] is total over any coded bit pattern
-    /// (its own `Decoder::decode_bit` calls are), and [`Self::mix7`]'s `cum7` is
-    /// this model's own invariant (both banks' Laplace floors), never
-    /// derived from `decoder`'s bytes.
-    #[must_use]
-    pub fn decode_column(
-        &mut self,
-        decoder: &mut Decoder,
-        context: Context,
-        column_bank: usize,
-        column_state: &mut ColumnExpertState,
-    ) -> u8 {
-        self.code_column(context, column_bank, column_state, |cum7, sse| {
-            bittree::decode_symbol_sse(decoder, cum7, sse)
-        })
-    }
-
-    /// Codes `byte` through `encoder` under `context`, mixed by `mixer`'s
-    /// logit-domain walk and refined through [`LogitSse`]
-    /// (`research/JOURNAL.md` S2-A106, S2-A108). The six expert banks
-    /// update by `update` whichever mixer refined the probabilities.
-    pub fn encode_logit_sse(
-        &mut self,
-        encoder: &mut Encoder,
-        context: Context,
-        byte: u8,
-        mixer: &mut SurpriseLogisticMix,
-    ) {
-        let symbol = usize::from(byte);
-        let landed = self.walk_logit_sse(context, mixer, |mid, p| {
-            let bit = symbol >= mid;
-            encoder.encode_bit(bit, p);
-            bit
-        });
-        debug_assert_eq!(landed, byte, "the walk must land on the coded byte");
-    }
-
-    /// Decodes one byte from `decoder` under `context`, the exact inverse
-    /// of [`Self::encode_logit_sse`].
-    ///
-    /// Never panics on adversarial `decoder` state: [`Decoder::decode_bit`]
-    /// is total over any coded bit pattern, and every probability is this
-    /// model's and `mixer`'s own invariant, never derived from `decoder`'s
-    /// bytes.
-    #[must_use]
-    pub fn decode_logit_sse(
-        &mut self,
-        decoder: &mut Decoder,
-        context: Context,
-        mixer: &mut SurpriseLogisticMix,
-    ) -> u8 {
-        self.walk_logit_sse(context, mixer, |_mid, p| decoder.decode_bit(p))
-    }
-
-    /// One byte's walk under `context` and `mixer`, the step
-    /// [`Self::encode_logit_sse`], [`Self::decode_logit_sse`] and the
-    /// benchmark harness's whole-stream pricing share, so they cannot drift
-    /// apart: at each node it blends the six expert banks in the logit
+    /// One byte's walk under `context` and `mixer`, the step the encoder,
+    /// the decoder and the benchmark harness's whole-stream pricing share,
+    /// so they cannot drift apart: at each node it blends the six expert banks in the logit
     /// domain under `mixer`'s weight vector for `context`, refines through
     /// `mixer`'s calibration table, and takes one gradient step at
     /// [`surprise_rate`]. `code_bit` receives each node's midpoint and
