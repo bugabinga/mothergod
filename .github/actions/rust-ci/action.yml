@@ -2,9 +2,13 @@ name: rust-ci
 description: Install one declared Rust toolchain and run a repository quality-check set
 inputs:
   toolchain:
-    description: stable, nightly, or msrv to read package.rust-version from Cargo.toml
+    description: stable, nightly, or msrv to read package.rust-version from the manifest input
     required: false
     default: stable
+  manifest:
+    description: Cargo manifest whose package.rust-version the msrv selector reads; the crate's, unless a standalone workspace such as x/ declares its own floor
+    required: false
+    default: Cargo.toml
   target:
     description: Rust target triple; empty means the toolchain host
     required: false
@@ -25,6 +29,7 @@ runs:
         REQUESTED_TOOLCHAIN: ${{ inputs.toolchain }}
         TARGET: ${{ inputs.target }}
         CHECKS: ${{ inputs.checks }}
+        MANIFEST: ${{ inputs.manifest }}
       run: |
         set -euo pipefail
         REQUESTED_TOOLCHAIN=${REQUESTED_TOOLCHAIN:?}
@@ -45,11 +50,11 @@ runs:
             ;;
           msrv)
             declarations="$(
-              sed -n 's/^rust-version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml
+              sed -n 's/^rust-version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$MANIFEST"
             )"
             count="$(printf '%s\n' "$declarations" | grep -c . || true)"
             if [ "$count" -ne 1 ]; then
-              echo 'Cargo.toml must declare exactly one package rust-version' >&2
+              echo "$MANIFEST must declare exactly one package rust-version" >&2
               exit 2
             fi
             version="$declarations"
