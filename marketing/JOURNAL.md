@@ -35,6 +35,38 @@ that does not change week to week):
   the daily rows without it. Uniques cannot be re-summed, so the restated
   figure is an upper bound and says so.
 
+## 2026-12-19: Editorial: the README opens with the claim, as `/` does
+
+Closes the "not done, named" line of 2026-12-18's entry: the README's first
+screen was a sentence about how to judge a compressor, then a table of the
+default level, which loses to `xz -9e` on Silesia. A visitor with ten
+seconds met the method before the claim. #1800 was the queue's only issue
+and is blocked by #537 (no release exists; `gh release list` is empty), so
+it stays unclaimed.
+
+- **Lead is claim, price, next step.** "Smaller files than gzip, zstd or xz",
+  `-4`'s 17% and 25% against `xz -9e` on Silesia and Canterbury, "`-4` is
+  slow" in the same paragraph, and one link to Try it. Same words as the
+  site's hero on purpose, so the two surfaces cannot disagree.
+- **The default's loss is in the lead.** `-3` is what the command runs, and
+  it trails `xz -9e` on Silesia; one sentence says so and links the table.
+  Leading with `-4` alone would let a reader who types `mothergod` expect a
+  result the table below does not show.
+- **The method sentence moved out of the headline slot** and lost its
+  place; "Where it stands" already opens with corpora, pins and tool
+  versions, which is the method.
+- **No second copy of the build block.** The site's hero repeats it beside a
+  Copy button, which is a convenience a README cannot offer; here a link to
+  Try it keeps one source for the commands.
+- **Guarded.** The two bold percentages had no source.
+  `readme_headline_percents_match_their_generated_reports` derives them from
+  the reports as the site's guard does; changing `17` to `18` fails it. The
+  version guard's README marker became the code-quoted name, because the lead
+  now names the tools before any version.
+- **Not done, named**: `/status` still opens with its own caveats. No
+  rendered check of the README on GitHub; this session has no browser, and
+  the lead is plain Markdown.
+
 ## 2026-12-18: Editorial: `/` becomes a product page, and the win leads it
 
 #2212, from the operator's verdict on the deployed page: "mockup and

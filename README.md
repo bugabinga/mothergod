@@ -7,11 +7,16 @@
 [![ci](https://github.com/bugabinga/mothergod/actions/workflows/ci.yml/badge.svg)](https://github.com/bugabinga/mothergod/actions/workflows/ci.yml)
 [mothergod.dev](https://mothergod.dev)
 
-**A general-purpose lossless compressor in Rust, built for compression ratio
-rather than speed.** The way to judge it is bits per byte on the corpora
-everyone quotes, against the reference compressors at their strongest
-settings. That table is directly below. Every design decision traces to a
-recorded experiment in
+**Smaller files than gzip, zstd or xz.**
+A lossless compressor in Rust, built for ratio first.
+At its top level, `-4`, it writes Silesia **17%** smaller than `xz -9e`,
+and Canterbury **25%** smaller.
+The price is time: `-4` is slow, and [Try it](#try-it) quotes its rates.
+The default level, `-3`, is what you get by typing the command; it trails
+`xz -9e` on Silesia, and [the table below](#where-it-stands) says so.
+
+[Build it and run it on your own file](#try-it), or read the evidence first:
+every design decision traces to a recorded experiment in
 [`research/JOURNAL.md`](research/JOURNAL.md), rejections included.
 
 ## Where it stands
