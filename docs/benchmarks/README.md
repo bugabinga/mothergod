@@ -61,7 +61,8 @@ cargo run -p mothergod-bench --release --features corpus-fetch --bin silesia_rep
 Silesia's counterpart, writes `silesia.md`. `mothergod` is timed one file
 at a time (`mothergod_bench::reference::measure_all`), because the MB/s
 columns are a rate only if nothing runs beside the encode (issue #1321),
-so this takes about half an hour for ~200 MB. Each encode and decode runs
+so this is serial; its cost is Silesia's size over the aggregate row's
+encode rate in `silesia.md`, plus the decodes. Each encode and decode runs
 in a child of the binary itself under `/usr/bin/time -f %M`, the
 competitors' instrument, which is where mothergod's peak resident set in
 the frontier section comes from (issue #1340). The frontier section then
