@@ -242,6 +242,10 @@ release.
 
 ### Changed
 
+- codec: a `-3` frame that codes tokens is 6 or 7 bytes smaller, `LICENSE` 681 to 675
+  bytes (-0.9%), because each range-coded stream ends on the shortest tail
+  that decodes the same instead of four flush bytes. `-4` frames, stored
+  frames and decoding are unchanged; the format version stays 26 (#2137).
 - perf: decompressing `-3` output takes less time, `head decode time
   -25.1%` on the speed gate's cases on one AMD EPYC 7763
   (`baseline_gate pair`), because each literal bit mixes two experts with

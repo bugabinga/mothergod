@@ -1325,7 +1325,7 @@ fn streaming_propagates_the_writer_error_unwrapped() {
         }
     }
 
-    let data = b"abcdefgh".repeat(50);
+    let data = b"abcdefg ".repeat(50);
     let encoded = encode(&data);
     assert_eq!(
         encoded[0], 0,
