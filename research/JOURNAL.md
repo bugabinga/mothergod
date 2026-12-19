@@ -13042,8 +13042,9 @@ record.
   sum from the callgrind file does not guess. The 9V74's file was not kept,
   so its per-object codec figure is unmeasured, and the thread's 3.66M
   could equally be a real model difference that the totals hide by
-  coincidence; two totals agreeing at 4e-7 while two components differ by
-  4e-3 makes that the less likely reading. | Verdict: **accepted** for the
+  coincidence; two totals agreeing at 4e-7 while the codec component
+  differs by 2.5e-3 and the libc component by 1.3e-1 makes that the less
+  likely reading. | Verdict: **accepted** for the
   total: `Ir` of `decompress` over the 11 cases is equal across the two
   models to 4e-7 with the libc variant pinned and to 5e-6 unpinned, three
   orders under a gate margin of a few percent. The finish line's
