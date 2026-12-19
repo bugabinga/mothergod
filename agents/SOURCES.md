@@ -151,6 +151,19 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2026-12-19: Theo (t3.gg), "/swarm is amazing (kinda)"
+  (https://youtu.be/XR8DKGE-fMM). REJECTED: a review panel of three
+  model families that merges only on a unanimous low-risk verdict,
+  because the fleet is Claude on the subscription (ADR-0009) and the
+  one other family it reaches allows its strong model zero free tokens
+  ("Where was Google hiding this?" below); the second look is hard
+  rule 3's reviewer seat. Its other rules hold here already: work
+  fit for unbounded parallel agents is rare, and none is queued;
+  validation before a PR is the reviewer's reproduce-before-PASS;
+  win and risk scored apart is [must] or [nit] (Voice R1). Its
+  claim that agent roles are vanity misses the seats here, which are
+  permission envelopes and triggers (agents/GOVERNANCE.md "Tool
+  envelopes"), not expertise.
 - 2026-12-18: Theo (t3.gg), "Neon Changed My Criteria for Frontier
   Models" (https://youtu.be/eyyFQYk_mvA), a Short. REJECTED: a 3D demo
   prompt does not predict a model's daily coding and coherence over a
