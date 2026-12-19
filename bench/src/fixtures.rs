@@ -85,19 +85,46 @@ pub enum Predecessor {
 }
 
 impl Predecessor {
-    /// [`Self::Keep`] when `changelog` holds a released version's heading
-    /// (`## [0.1.0]`), [`Self::Delete`] when it holds only `## [Unreleased]`.
-    /// The release writes that heading, so the tree's own text is the
-    /// signal: `bump_golden` runs on a checkout that may carry no tag, and
-    /// `Cargo.toml`'s version reads the same before and after (issue #2221).
+    /// [`Self::Keep`] when [`release_sign`] finds one, [`Self::Delete`]
+    /// when it finds none.
     #[must_use]
-    pub fn of_changelog(changelog: &str) -> Self {
-        let released = changelog.lines().any(|line| {
-            line.strip_prefix("## [")
-                .is_some_and(|heading| heading.starts_with(|c: char| c.is_ascii_digit()))
-        });
-        if released { Self::Keep } else { Self::Delete }
+    pub fn of_signs(changelog: &str, tags: &str) -> Self {
+        if release_sign(changelog, tags).is_some() {
+            Self::Keep
+        } else {
+            Self::Delete
+        }
     }
+}
+
+/// The first sign that a release exists, named for the bump's output: a
+/// released version's heading in `changelog` (`## [0.1.0]` or `## [v0.1.0]`,
+/// the two forms `release.yml`'s tag check lets a heading take), or a
+/// `v<digit>...` line in `tags`, the output of `git tag --list`.
+///
+/// Two signs because nothing in the tree writes the heading: `release.yml`
+/// drafts its notes from `## [Unreleased]` and renames nothing, so the
+/// heading is a hand edit and the tag is the one thing publishing does
+/// write. A checkout may carry no tag, so neither sign is the whole answer.
+/// Keeping a pair is the harmless error, deleting one the unrecoverable
+/// one, which is why either sign alone is enough (issue #2221).
+#[must_use]
+pub fn release_sign(changelog: &str, tags: &str) -> Option<String> {
+    let versioned = |rest: &str| {
+        rest.strip_prefix('v')
+            .unwrap_or(rest)
+            .starts_with(|c: char| c.is_ascii_digit())
+    };
+    let heading = changelog
+        .lines()
+        .find(|line| line.strip_prefix("## [").is_some_and(versioned));
+    if let Some(heading) = heading {
+        return Some(format!("CHANGELOG.md holds `{}`", heading.trim_end()));
+    }
+    tags.lines()
+        .map(str::trim)
+        .find(|tag| tag.starts_with('v') && versioned(tag))
+        .map(|tag| format!("the tag `{tag}` exists"))
 }
 
 /// Re-records every pair in `dir` whose name declares a version below `to`
@@ -531,9 +558,27 @@ mod tests {
     fn a_released_changelog_keeps_the_predecessor_an_unreleased_one_deletes() {
         let unreleased = "# Changelog\n\n## [Unreleased]\n\n- a line, see [1.0.0 plans]\n";
         let released = "# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2027-01-02\n";
-        assert_eq!(Predecessor::of_changelog(unreleased), Predecessor::Delete);
-        assert_eq!(Predecessor::of_changelog(released), Predecessor::Keep);
-        assert_eq!(Predecessor::of_changelog(""), Predecessor::Delete);
+        let v_form = "## [Unreleased]\n\n## [v0.1.0]\n";
+        assert_eq!(Predecessor::of_signs(unreleased, ""), Predecessor::Delete);
+        assert_eq!(Predecessor::of_signs(released, ""), Predecessor::Keep);
+        assert_eq!(Predecessor::of_signs(v_form, ""), Predecessor::Keep);
+        assert_eq!(Predecessor::of_signs("", ""), Predecessor::Delete);
+    }
+
+    #[test]
+    fn a_release_tag_keeps_the_predecessor_when_the_changelog_was_never_renamed() {
+        let unreleased = "## [Unreleased]\n\n- a line\n";
+        let tags = "nightly\nv0.1.0\n";
+        assert_eq!(Predecessor::of_signs(unreleased, tags), Predecessor::Keep);
+        assert_eq!(
+            release_sign(unreleased, tags).as_deref(),
+            Some("the tag `v0.1.0` exists")
+        );
+        // A tag that is no version names no release.
+        assert_eq!(
+            Predecessor::of_signs(unreleased, "nightly\nvendor\n"),
+            Predecessor::Delete
+        );
     }
 
     #[test]

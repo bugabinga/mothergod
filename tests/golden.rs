@@ -47,8 +47,8 @@
 //!   release, the old pair stays in `tests/golden/` unchanged forever, since
 //!   its `declared_version` no longer equals `FORMAT_VERSION` and it drops
 //!   out of the re-encode check on its own; `bump_fixtures` keeps it once
-//!   `CHANGELOG.md` holds a released version's heading, and copies the
-//!   plaintext to the new pair.
+//!   `CHANGELOG.md` holds a released version's heading or a version tag
+//!   exists, and copies the plaintext to the new pair.
 //! - **Encoder-only** (a parse or pricing heuristic changes which valid
 //!   token sequence `compress()` picks, with `decode` byte-for-byte
 //!   unchanged): move the current pair into `tests/golden/superseded/`

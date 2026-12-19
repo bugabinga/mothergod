@@ -5,8 +5,9 @@
 //!    as `v<FORMAT_VERSION>-<name>` from its plaintext, each with its old
 //!    and new `.mgdc` length and CRC-32 on one line. The PR body's
 //!    declared regeneration is pasted from these lines. The old pair is
-//!    removed while `CHANGELOG.md` holds no released version's heading,
-//!    and stays unchanged once it does (`Predecessor`).
+//!    removed while neither `CHANGELOG.md` holds a released version's
+//!    heading nor a version tag exists, and stays unchanged once either
+//!    does (`Predecessor`); the line before the pairs names the sign.
 //! 2. Every `tests/adversarial/` seed at the previous version is re-stamped
 //!    to the current one, its CRC-32 recomputed where it carried a valid
 //!    one.
@@ -28,7 +29,9 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use mothergod::FORMAT_VERSION;
-use mothergod_bench::fixtures::{Predecessor, bump_golden, bump_seeds, seed_failures};
+use mothergod_bench::fixtures::{
+    Predecessor, bump_golden, bump_seeds, release_sign, seed_failures,
+};
 use mothergod_bench::repo_root;
 
 fn main() -> ExitCode {
@@ -46,14 +49,34 @@ fn main() -> ExitCode {
     }
 }
 
+/// What a bump does with the old golden pairs, said on stdout with the sign
+/// it read, so the PR body's pasted lines show which branch ran.
+fn predecessor(root: &Path) -> std::io::Result<Predecessor> {
+    let changelog = std::fs::read_to_string(root.join("CHANGELOG.md"))?;
+    let tags = Command::new("git")
+        .current_dir(root)
+        .args(["tag", "--list"])
+        .output()?;
+    if !tags.status.success() {
+        return Err(std::io::Error::other("git tag --list failed"));
+    }
+    let tags = String::from_utf8_lossy(&tags.stdout);
+    match release_sign(&changelog, &tags) {
+        Some(sign) => println!("a release exists ({sign}): old golden pairs are kept"),
+        None => {
+            println!("no release sign in CHANGELOG.md or the tags: old golden pairs are deleted");
+        }
+    }
+    Ok(Predecessor::of_signs(&changelog, &tags))
+}
+
 /// The four steps over the repository at `root`; `Ok(false)` when a seed no
 /// longer bites or the baseline write failed.
 fn run(root: &Path) -> std::io::Result<bool> {
     let Some(previous) = FORMAT_VERSION.checked_sub(1) else {
         return Ok(true);
     };
-    let predecessor =
-        Predecessor::of_changelog(&std::fs::read_to_string(root.join("CHANGELOG.md"))?);
+    let predecessor = predecessor(root)?;
     let golden = bump_golden(&root.join("tests/golden"), FORMAT_VERSION, predecessor)?;
     for pair in &golden {
         println!(
