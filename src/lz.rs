@@ -1015,11 +1015,30 @@ fn price(freq: u32, total: u32) -> f64 {
     crate::surprisal(f64::from(freq) / f64::from(total))
 }
 
-/// Converts a flat frequency table (already Laplace-smoothed, every entry
-/// >= 1) into its per-entry price table.
-fn to_prices(counts: &[u32]) -> Vec<f64> {
+/// Appends the per-entry price table of a flat frequency table (already
+/// Laplace-smoothed, every entry >= 1) to `out`.
+///
+/// A price is a function of `(freq, total)` alone, so the count every
+/// entry starts at is priced once per table, not once per entry: on a
+/// short input nearly the whole table still holds it, and the `log2`
+/// behind each price was a third of a 180-byte `compress` (issue #2177).
+fn extend_prices(counts: &[u32], out: &mut Vec<f64>) {
     let total: u32 = counts.iter().sum();
-    counts.iter().map(|&freq| price(freq, total)).collect()
+    let unseen = price(1, total);
+    out.extend(counts.iter().map(|&freq| {
+        if freq == 1 {
+            unseen
+        } else {
+            price(freq, total)
+        }
+    }));
+}
+
+/// [`extend_prices`] into a fresh table.
+fn to_prices(counts: &[u32]) -> Vec<f64> {
+    let mut prices = Vec::with_capacity(counts.len());
+    extend_prices(counts, &mut prices);
+    prices
 }
 
 /// Per-symbol coding price estimate (bits, via `-log2(p)`) [`dp_round`]
@@ -1102,8 +1121,12 @@ impl PriceCounts {
     /// matching the `+1` folded into every frequency entry.
     fn prices(&self, total_tokens: usize) -> PriceTable {
         let total_tokens = to_u32(total_tokens);
+        let mut literal = Vec::with_capacity(self.literal.len());
+        for context in self.literal.chunks(ALPHABET) {
+            extend_prices(context, &mut literal);
+        }
         PriceTable {
-            literal: self.literal.chunks(ALPHABET).flat_map(to_prices).collect(),
+            literal,
             length: to_prices(&self.length),
             offset: to_prices(&self.offset),
             rep: price(self.rep, total_tokens + 2) + EXTRA_HEADER_BITS_PRICE,

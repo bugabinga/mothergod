@@ -13267,3 +13267,36 @@ record.
   that is neither model, unattributed. **Not measured:** other CPU
   models, `-1`, `-2`, `-4`, inputs between 180 bytes and 1.7 MB,
   `frame_recipe` and `frame_mutate`. `research/progress.jsonl` it472.
+
+- S2-A200 | ACCEPTED | Issue #2177, S2-A199's unattributed remainder,
+  the parse's price tables. Hypothesis: `PriceCounts::prices` runs one
+  `log2` per entry of a 4,096-entry literal table (16 contexts of 256) on
+  every call, and a short input leaves nearly every entry at its Laplace
+  count of 1, a price that depends on `(1, total)` alone; pricing that
+  count once per table removes most of those calls with every output byte
+  unchanged. | Mechanism: callgrind over `compress` plus `decompress` of the
+  first 180 bytes of `README.md` at `-3`, release with line tables, 17,143,740
+  `Ir`: `parse_rounds` 7.76M inclusive, of which the `to_prices` flat-map
+  collect 5.09M (30%) and its `log2` calls 2.6M; `select::pick` 4.27M, all
+  in `Order1::entropy` (33,195 `log2` calls, 1.3M); `Models::try_new`
+  3.54M, `try_filled_vec::<u32>` 2.49M of it. `extend_prices` prices the
+  count 1 once per table and appends into one `Vec` where the flat-map built
+  a `Vec` per context. | Measured, main `0124e78` against this build, AMD
+  EPYC 7763 4 cores, same input. `Ir`: 17,143,740 before, **12,582,985**
+  after (-26.6%); `parse_rounds` 7.76M to 3.20M inclusive. Wall, release,
+  `compress` of 180 bytes, mean of 100 calls, three interleaved rounds:
+  988.5, 1002.3, 983.8 us before, **768.1, 764.7, 770.1** after. Output:
+  30 frames byte-equal (empty, 9, 180, 4,096, 60,000 and a 70,000-byte
+  mixed input, at `-1`, `-2`, `-3`, `-4` and the default), each decoded
+  back to its input.
+  Verdict: **accepted**; no frame or ratio moves, and `FORMAT_VERSION`
+  stays. | Not finished: #2177's done-when is a 180-byte fuzz execution
+  within 10x of release; the fuzz-flag build was **not** measured here (no
+  nightly, no `cargo-fuzz`), so the effect on it is inferred from `Ir`.
+  Remaining by the same profile, in share of the new 12.58M:
+  `select::pick` 34% (an `Order1::entropy` `log2` per context cell, zero
+  cells included), `Models::try_new` 28% (the slot fills S2-A199 named),
+  `parse_rounds` 25%. **Not measured:** Silesia encode time (the change
+  adds a compare to a loop of 4,096 entries per call, against a parse of
+  millions of positions), other CPU models, `-1` to `-2` and `-4` timing.
+  `research/progress.jsonl` it473.
