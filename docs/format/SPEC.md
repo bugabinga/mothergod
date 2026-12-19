@@ -173,9 +173,14 @@ decision's probability, a 24-bit integer clamped to `[2^-12, 1 - 2^-12]`,
 splits the range of `coder::binary`: a 32-bit range, one multiply by the
 probability's top 16 bits, bytewise renormalization, a carry-propagating
 low end, the first (always zero) byte not written. A frame that codes no
-literal has a literal stream length of 0 and no literal stream; a literal
-stream shorter than its decode reads as trailing zero bytes, which can only
-decode to wrong bytes the check value has already refused. `flag` and
+literal has a literal stream length of 0 and no literal stream. The
+encoder ends each binary range coder's stream, literal and token, on the
+shortest tail whose zero-padded value lies in the coder's final interval
+and drops trailing zero bytes, so a stream shorter than its decode reads
+as trailing zero bytes, and a decoder MUST read it so: a frame with
+literals may have an empty literal stream, and no frame's token stream is
+guaranteed a byte. Padding a stream that was cut short can only decode to
+wrong bytes the check value has already refused. `flag` and
 `slot` stay in the token stream, coded identically regardless of candidate.
 
 **Token decisions (ADR-0088).** Every token symbol is a short run of
@@ -190,7 +195,8 @@ minus infinity; then `c` becomes
 `min(c + 1, 1023)`. This is the rule the literal model's slots use. The
 coder reads `p` as `p << 2`, a 24-bit integer, and splits its range as
 `coder::binary` does for literals, with the 16-bit threshold clamped to
-`[1, 65535]`. A symbol over a small alphabet is a *unary run*: symbol `k`
+`[1, 65535]`, and its stream reads as trailing zero bytes past its end,
+as the literal stream does. A symbol over a small alphabet is a *unary run*: symbol `k`
 of at most `m` is `k` decisions of `1` then one of `0`, the `0` left out
 when `k = m`, decision `i` at slot `i` of the run. A bucket symbol is a
 *tree* of five decisions, most significant bit first, decision `d` at slot

@@ -13062,3 +13062,39 @@ record.
   simulated LL is built from the host's cache, so they are not comparable
   without `--I1`, `--D1` and `--LL` pins); a gate built on `Ir`; encode.
   `research/progress.jsonl` it468.
+- S2-A197 | ACCEPTED | Issue #2137, S2-A177's "Not measured" trimmed
+  flush, encoder-only (no `FORMAT_VERSION` bump, `decode` unchanged).
+  Hypothesis: `BinaryEncoder::finish` writing the shortest tail whose
+  zero-padded value lies in the final interval, and dropping trailing zero
+  bytes, returns about three bytes a coded stream, so about six a `Lz`
+  frame (the token stream moved to a `BinaryEncoder` at version 25,
+  ADR-0088, after the issue was written), and costs no bit. | Mechanism:
+  after `encode`, `range >= 2^24`, so `[low, low + range)` holds a
+  multiple of `2^24`, and a multiple of `2^32` when the interval spans one.
+  Either leaves the low word's trailing bytes zero, which `BinaryDecoder`
+  supplies past the end of its stream, so five `shift_low`s write them and
+  the stream drops them. A coder that coded no bit flushes to an empty
+  stream, which made `encode_tokens_with`'s "no literal, no literal stream"
+  branch redundant; it is deleted with identical output. The spec now
+  states the padding for the token stream too, and that a frame with
+  literals may have an empty literal stream, because the encoder's normal
+  output now depends on a decoder that pads. | Measured, main at `7a739b9`
+  against this build, release, AMD EPYC 9V74, rustc 1.100.1, `baseline_gate
+  delta` over `bench/`'s 11 train cases at `CASE_LEN` 50,000, level 3:
+  train mean **-0.000960** b/B, every case -0.000960 to -0.001280 except
+  `entropy_ladder_h8` (Stored) 0; the 2 sealed cases, read once: sealed
+  mean **-0.001040**, `access_log` -0.001120, `gradient_image` -0.000960.
+  Real file, `-3`, the repository's `LICENSE` (1074 bytes): 681 to 675
+  (-0.88%); `-4` stays 573, its `Cm` frame having its own coder. Golden
+  pairs, 14 at version 26: 11 shrink by 6 or 7 bytes, the two `extreme`
+  `Cm` pairs and the Stored pair are unchanged. A 4,000-stream test over
+  0 to 63 coded bits saves 3.2 bytes a stream on average against the full
+  flush. A codec test's `abcdefgh` x50 fixture picked `Base64` over
+  `Identity` once sizes moved, since it is valid base64; its input is now
+  `abcdefg` and a space x50, the test's subject (the writer's error)
+  unchanged. |
+  **Not measured:** Canterbury and Silesia, per file (the next finals pass
+  reads both; a frame has two streams, so a file's saving is a constant
+  six bytes at most, under 0.01% of any Silesia file); encode time (one
+  extra round-up before the same five shifts). `research/progress.jsonl`
+  it469.

@@ -133,12 +133,33 @@ impl BinaryEncoder {
         self.low = (self.low & 0x00FF_FFFF) << 8;
     }
 
-    /// Flushes `low`'s four bytes and every held byte, and returns the
-    /// coded stream.
+    /// Flushes the shortest tail that decodes to the coded bits and every
+    /// held byte, and returns the coded stream.
+    ///
+    /// Invariant: `range >= TOP` after every [`Self::encode`], so
+    /// `[low, low + range)` holds a multiple of `2^24`, and any value in
+    /// it decodes to the same bits. A multiple of `2^32` leaves four zero
+    /// bytes, a multiple of `2^24` three; the stream then ends in zeros,
+    /// and [`BinaryDecoder`] reads a stream shorter than its decode as
+    /// trailing zero bytes, so they are dropped. `low + range` stays under
+    /// `2^33`, the bound [`Self::shift_low`] carries on.
     #[must_use]
     pub fn finish(mut self) -> Vec<u8> {
+        let end = self.low + u64::from(self.range);
+        // `low` rounded up to a multiple of `2^bits`: in the interval when
+        // under `end`, which the `2^24` one always is.
+        let round_up = |bits: u32| (self.low + (1 << bits) - 1) & !((1_u64 << bits) - 1);
+        let zero_word = round_up(32);
+        self.low = if zero_word < end {
+            zero_word
+        } else {
+            round_up(24)
+        };
         for _ in 0..5 {
             self.shift_low();
+        }
+        while self.out.last() == Some(&0) {
+            self.out.pop();
         }
         self.out
     }

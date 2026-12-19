@@ -463,16 +463,9 @@ fn encode_tokens_with(data: &[u8], tokens: &[Token]) -> Vec<u8> {
     // Empty when no token had a raw bit: the writer pads only a started
     // byte.
     let raw_stream = raw.finish();
-    // A frame that codes no literal writes no literal stream: the
-    // coder's flush alone is four bytes.
-    let literal_stream = if tokens
-        .iter()
-        .any(|token| matches!(token, Token::Literal(_)))
-    {
-        literals.finish()
-    } else {
-        Vec::new()
-    };
+    // Empty when no literal was coded: a coder that coded no bit flushes
+    // to nothing.
+    let literal_stream = literals.finish();
     let raw_len = raw_stream.len() as u64;
     let literal_len = literal_stream.len() as u64;
     let coded_len = token_stream.len() as u64 + raw_len + literal_len;

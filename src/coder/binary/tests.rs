@@ -48,9 +48,48 @@ fn bits_round_trip_at_every_probability_including_the_clamped_edges() {
 }
 
 #[test]
-fn an_empty_stream_round_trips_as_four_flushed_bytes_or_fewer() {
+fn an_empty_stream_is_empty_and_round_trips() {
     assert_round_trips(&[]);
-    assert!(encode(&[]).len() <= 4);
+    assert_eq!(encode(&[]), Vec::<u8>::new());
+}
+
+/// The flush `finish` replaced: `low` as it stands through five shifts,
+/// the four bytes of its low word and no more.
+fn full_flush(bits: &[(bool, u32)]) -> Vec<u8> {
+    let mut encoder = BinaryEncoder::new();
+    for &(bit, p) in bits {
+        encoder.encode(bit, p);
+    }
+    for _ in 0..5 {
+        encoder.shift_low();
+    }
+    encoder.out
+}
+
+/// Short streams hit the flush's cases: a carry out of `low`, a held
+/// `0xFF` run behind the cache, a multiple of `2^32` inside the interval,
+/// and an interval holding only multiples of `2^24`. Each decodes to its
+/// bits, ends in no zero byte (which the decoder supplies), and is no
+/// longer than the full four-byte flush, and over 4,000 streams saves
+/// more than two bytes of it a stream.
+#[test]
+fn the_trimmed_flush_decodes_the_same_bits_in_at_most_the_full_flushs_bytes() {
+    let mut rng = Xorshift32::new(0x0F1A_5400);
+    let mut saved = 0;
+    for count in (0..64).cycle().take(4_000) {
+        let seed = rng.next().expect("endless");
+        let bits = bits_at_probabilities(seed, count);
+        let stream = encode(&bits);
+        let full = full_flush(&bits);
+        assert!(stream.last() != Some(&0), "seed {seed:#x} count {count}");
+        assert!(stream.len() <= full.len(), "seed {seed:#x} count {count}");
+        saved += full.len() - stream.len();
+        let mut decoder = BinaryDecoder::new(&stream);
+        for (i, &(bit, p)) in bits.iter().enumerate() {
+            assert_eq!(decoder.decode(p), bit, "seed {seed:#x} bit {i}");
+        }
+    }
+    assert!(saved > 4_000 * 2, "saved {saved} bytes over 4000 streams");
 }
 
 /// `shift_low`'s three cases from a set state: a carry adds one to the
