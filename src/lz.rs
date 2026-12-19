@@ -104,7 +104,7 @@ const MAX_CHAIN_TRIES: usize = 128;
 /// a bucket's tree is deeper than this (`research/JOURNAL.md` S2-A194).
 const MAX_TREE_DEPTH_OPTIMAL: usize = 40;
 
-/// `nice_len` bound [`dp_round`] passes to the same call (JOURNAL S2-A46):
+/// `nice_len` bound [`find_matches`] passes to the same call (JOURNAL S2-A46):
 /// caps both candidates visited and each candidate's own
 /// `suffix_common_len` scan, keeping the once-per-position search inside
 /// the issue #179 speed guard.
