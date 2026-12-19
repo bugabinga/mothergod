@@ -13191,9 +13191,12 @@ record.
   at most 0.9% of size (the high-nibble sparse) and mostly under 0.4%.
   The best subset measured reaches 1.34x at +2.2%; dropping every context,
   +15.7% and past the slack, stops at 1.8x, so inside the slack the
-  ceiling lies between them, and the bar needs about 14x on decode
-  (`-4` reads 0.071 MB/s on Silesia, AMD EPYC 7763, `docs/benchmarks/silesia.md`,
-  against 1 MB/s). The
+  ceiling lies between them, and the bar needs about 11x on decode
+  (`-4` reads 0.089 MB/s on Silesia, Intel Xeon 6975P-C, the 2026-12-18
+  snapshot of `docs/benchmarks/silesia.md`, against 1 MB/s; the file's
+  earlier snapshots read 0.070 to 0.087, and 0.071 on 2026-12-16 gives 14x,
+  so the multiple moves by 1.3x with the snapshot and the rejection does
+  not). The
   decomposition is the finding: of 52.4 s, the literal bank's walk is
   **21%**, the 20 contexts 44%, the match model 2.5%, and a **32%**
   remainder, 3.96 us a byte, is the outer mixer over 43 inputs, five
