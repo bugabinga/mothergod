@@ -4,7 +4,9 @@
 //! 1. Every `tests/golden/` pair that names an older version is re-recorded
 //!    as `v<FORMAT_VERSION>-<name>` from its plaintext, each with its old
 //!    and new `.mgdc` length and CRC-32 on one line. The PR body's
-//!    declared regeneration is pasted from these lines.
+//!    declared regeneration is pasted from these lines. The old pair is
+//!    removed while `CHANGELOG.md` holds no released version's heading,
+//!    and stays unchanged once it does (`Predecessor`).
 //! 2. Every `tests/adversarial/` seed at the previous version is re-stamped
 //!    to the current one, its CRC-32 recomputed where it carried a valid
 //!    one.
@@ -26,7 +28,7 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use mothergod::FORMAT_VERSION;
-use mothergod_bench::fixtures::{bump_golden, bump_seeds, seed_failures};
+use mothergod_bench::fixtures::{Predecessor, bump_golden, bump_seeds, seed_failures};
 use mothergod_bench::repo_root;
 
 fn main() -> ExitCode {
@@ -50,7 +52,9 @@ fn run(root: &Path) -> std::io::Result<bool> {
     let Some(previous) = FORMAT_VERSION.checked_sub(1) else {
         return Ok(true);
     };
-    let golden = bump_golden(&root.join("tests/golden"), FORMAT_VERSION)?;
+    let predecessor =
+        Predecessor::of_changelog(&std::fs::read_to_string(root.join("CHANGELOG.md"))?);
+    let golden = bump_golden(&root.join("tests/golden"), FORMAT_VERSION, predecessor)?;
     for pair in &golden {
         println!(
             "{} -> {}: {} -> {} bytes, crc32 {:08x} -> {:08x}",

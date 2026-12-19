@@ -12,10 +12,11 @@
 //! which pins each to the error variant it must reach; [`seed_failures`]
 //! reads the same rows so the binary fails before the suite does.
 //!
-//! [`bump_golden`] applies the pre-release rule of `tests/golden.rs`: the
-//! pair is renamed to the new version and the old one is gone
-//! (ADR-0063). From the first release the old pair stays, and this
-//! function changes with that rule.
+//! [`bump_golden`] applies the rule of `tests/golden.rs` its
+//! [`Predecessor`] names. Before the first release the pair is renamed to
+//! the new version and the old one is gone (ADR-0063). From the first
+//! release the old pair stays unchanged, because a frame a release wrote
+//! must keep decoding (ADR-0050), and the new pair is written beside it.
 
 use std::fs;
 use std::io;
@@ -73,11 +74,38 @@ pub struct Recorded {
     pub new: Digest,
 }
 
+/// What a bump does with the pair it re-records: the one rule of
+/// `tests/golden.rs` that changes at the first release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Predecessor {
+    /// Before the first release: the old pair is removed (ADR-0063).
+    Delete,
+    /// From the first release: the old pair stays unchanged (ADR-0050).
+    Keep,
+}
+
+impl Predecessor {
+    /// [`Self::Keep`] when `changelog` holds a released version's heading
+    /// (`## [0.1.0]`), [`Self::Delete`] when it holds only `## [Unreleased]`.
+    /// The release writes that heading, so the tree's own text is the
+    /// signal: `bump_golden` runs on a checkout that may carry no tag, and
+    /// `Cargo.toml`'s version reads the same before and after (issue #2221).
+    #[must_use]
+    pub fn of_changelog(changelog: &str) -> Self {
+        let released = changelog.lines().any(|line| {
+            line.strip_prefix("## [")
+                .is_some_and(|heading| heading.starts_with(|c: char| c.is_ascii_digit()))
+        });
+        if released { Self::Keep } else { Self::Delete }
+    }
+}
+
 /// Re-records every pair in `dir` whose name declares a version below `to`
 /// as `v<to>-<name>`, from the pair's plaintext at the level its name
-/// declares, and removes the old pair. Pairs at `to` and `dir`'s
-/// subdirectories (`superseded/`) are left alone, so a second run is a
-/// no-op. Returns the pairs in name order.
+/// declares, and disposes of the old pair as `predecessor` says. Pairs at
+/// `to` and `dir`'s subdirectories (`superseded/`) are left alone, and so
+/// is a kept pair whose name a later version already carries, so a second
+/// run is a no-op under either rule. Returns the pairs in name order.
 ///
 /// # Errors
 ///
@@ -85,7 +113,7 @@ pub struct Recorded {
 /// already exists under the new name, and when the new frame does not
 /// decode to its plaintext. A failure can leave `dir` half-moved; the
 /// working tree's `git checkout` is the undo.
-pub fn bump_golden(dir: &Path, to: u8) -> io::Result<Vec<Recorded>> {
+pub fn bump_golden(dir: &Path, to: u8, predecessor: Predecessor) -> io::Result<Vec<Recorded>> {
     let mut stems = Vec::new();
     for path in sorted_files(dir)? {
         if path.extension().and_then(|e| e.to_str()) != Some("mgdc") {
@@ -94,16 +122,37 @@ pub fn bump_golden(dir: &Path, to: u8) -> io::Result<Vec<Recorded>> {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        if golden_name::declared_version(stem).is_some_and(|v| v < to) {
-            stems.push(stem.to_owned());
-        }
+        stems.push(stem.to_owned());
     }
-    stems.iter().map(|stem| record(dir, stem, to)).collect()
+    let due: Vec<&String> = stems
+        .iter()
+        .filter(|stem| golden_name::declared_version(stem).is_some_and(|v| v < to))
+        // Kept pairs pile up, one per version of a name; only the newest of
+        // each name is the one a bump re-records.
+        .filter(|stem| predecessor == Predecessor::Delete || !has_successor(&stems, stem))
+        .collect();
+    due.into_iter()
+        .map(|stem| record(dir, stem, to, predecessor))
+        .collect()
+}
+
+/// Whether `stems` holds a pair of `stem`'s name at a higher version.
+fn has_successor(stems: &[String], stem: &str) -> bool {
+    let (version, name) = (golden_name::declared_version(stem), pair_name(stem));
+    name.is_some()
+        && stems
+            .iter()
+            .any(|other| pair_name(other) == name && golden_name::declared_version(other) > version)
+}
+
+/// A stem without its `v<version>-` prefix.
+fn pair_name(stem: &str) -> Option<&str> {
+    stem.split_once('-').map(|(_, name)| name)
 }
 
 /// [`bump_golden`] for one pair, `stem` being its old name.
-fn record(dir: &Path, stem: &str, to: u8) -> io::Result<Recorded> {
-    let name = stem.split_once('-').map(|(_, name)| name).ok_or_else(|| {
+fn record(dir: &Path, stem: &str, to: u8, predecessor: Predecessor) -> io::Result<Recorded> {
+    let name = pair_name(stem).ok_or_else(|| {
         invalid(format!(
             "{stem:?} must be named v<FORMAT_VERSION>-<name> to be re-recorded"
         ))
@@ -125,8 +174,15 @@ fn record(dir: &Path, stem: &str, to: u8) -> io::Result<Recorded> {
         )));
     }
     fs::write(&new_mgdc, &frame)?;
-    fs::rename(&old_plain, &new_plain)?;
-    fs::remove_file(&old_mgdc)?;
+    match predecessor {
+        Predecessor::Delete => {
+            fs::rename(&old_plain, &new_plain)?;
+            fs::remove_file(&old_mgdc)?;
+        }
+        Predecessor::Keep => {
+            fs::copy(&old_plain, &new_plain)?;
+        }
+    }
     Ok(Recorded {
         from: stem.to_owned(),
         to: new_stem,
@@ -421,7 +477,7 @@ mod tests {
             fs::write(dir.join(format!("{stem}.mgdc")), b"stale bytes").unwrap();
         }
 
-        let moved = bump_golden(&dir, FORMAT_VERSION).unwrap();
+        let moved = bump_golden(&dir, FORMAT_VERSION, Predecessor::Delete).unwrap();
 
         let names: Vec<_> = moved.iter().map(|m| m.to.as_str()).collect();
         assert_eq!(
@@ -450,7 +506,10 @@ mod tests {
             fs::read(dir.join(format!("{kept}.mgdc"))).unwrap(),
             b"stale bytes"
         );
-        assert_eq!(bump_golden(&dir, FORMAT_VERSION).unwrap(), []);
+        assert_eq!(
+            bump_golden(&dir, FORMAT_VERSION, Predecessor::Delete).unwrap(),
+            []
+        );
     }
 
     #[test]
@@ -463,8 +522,70 @@ mod tests {
             fs::write(dir.join(format!("{stem}.plaintext")), b"abc").unwrap();
             fs::write(dir.join(format!("{stem}.mgdc")), b"x").unwrap();
         }
-        let err = bump_golden(&dir, FORMAT_VERSION).unwrap_err();
+        let err = bump_golden(&dir, FORMAT_VERSION, Predecessor::Delete).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
         assert!(err.to_string().contains("already exists"), "{err}");
+    }
+
+    #[test]
+    fn a_released_changelog_keeps_the_predecessor_an_unreleased_one_deletes() {
+        let unreleased = "# Changelog\n\n## [Unreleased]\n\n- a line, see [1.0.0 plans]\n";
+        let released = "# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2027-01-02\n";
+        assert_eq!(Predecessor::of_changelog(unreleased), Predecessor::Delete);
+        assert_eq!(Predecessor::of_changelog(released), Predecessor::Keep);
+        assert_eq!(Predecessor::of_changelog(""), Predecessor::Delete);
+    }
+
+    #[test]
+    fn a_kept_pair_stays_byte_for_byte_beside_its_successor() {
+        let dir = scratch("keep");
+        let plain = b"the same sentence, the same sentence, the same sentence".to_vec();
+        let old = format!("v{}-lz-sentence", FORMAT_VERSION - 1);
+        fs::write(dir.join(format!("{old}.plaintext")), &plain).unwrap();
+        fs::write(dir.join(format!("{old}.mgdc")), b"released bytes").unwrap();
+
+        let moved = bump_golden(&dir, FORMAT_VERSION, Predecessor::Keep).unwrap();
+
+        assert_eq!(moved.len(), 1);
+        let new = format!("v{FORMAT_VERSION}-lz-sentence");
+        assert_eq!(moved[0].to, new);
+        assert_eq!(
+            fs::read(dir.join(format!("{old}.mgdc"))).unwrap(),
+            b"released bytes"
+        );
+        assert_eq!(
+            fs::read(dir.join(format!("{old}.plaintext"))).unwrap(),
+            plain
+        );
+        assert_eq!(
+            fs::read(dir.join(format!("{new}.plaintext"))).unwrap(),
+            plain
+        );
+        assert_eq!(
+            fs::read(dir.join(format!("{new}.mgdc"))).unwrap(),
+            mothergod::compress_level(&plain, mothergod::Level::default())
+        );
+        assert_eq!(
+            bump_golden(&dir, FORMAT_VERSION, Predecessor::Keep).unwrap(),
+            [],
+            "a second run finds the name already carried at the current version"
+        );
+    }
+
+    #[test]
+    fn a_bump_re_records_only_the_newest_kept_pair_of_a_name() {
+        let dir = scratch("keep-newest");
+        let ancient = format!("v{}-lz-sentence", FORMAT_VERSION - 2);
+        let previous = format!("v{}-lz-sentence", FORMAT_VERSION - 1);
+        for stem in [&ancient, &previous] {
+            fs::write(dir.join(format!("{stem}.plaintext")), b"abcabcabc").unwrap();
+            fs::write(dir.join(format!("{stem}.mgdc")), b"frame").unwrap();
+        }
+
+        let moved = bump_golden(&dir, FORMAT_VERSION, Predecessor::Keep).unwrap();
+
+        let from: Vec<_> = moved.iter().map(|m| m.from.as_str()).collect();
+        assert_eq!(from, [previous.as_str()]);
+        assert!(dir.join(format!("{ancient}.mgdc")).exists());
     }
 }
