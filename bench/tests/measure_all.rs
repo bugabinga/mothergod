@@ -1,14 +1,16 @@
-//! `reference::measure_all`, `frontier_section` and `apart_section` end to
-//! end (issues #1340, #1926):
+//! `reference::measure_all`, `frontier_section` and `write_apart_section` end
+//! to end (issues #1340, #1926):
 //! mothergod is timed in a child process, so these need a real binary that
 //! serves child mode, `bench_child`. A unit test inside the lib is its own
 //! test harness and has none.
 
 use mothergod_bench::field::competitors;
-use mothergod_bench::reference::{apart_section, frontier_section, machine_info, measure_all};
+use mothergod_bench::reference::{
+    frontier_section, machine_info, measure_all, write_apart_section,
+};
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 
 const CHILD: &str = env!("CARGO_BIN_EXE_bench_child");
 
@@ -106,7 +108,17 @@ fn frontier_section_has_a_row_per_level_and_mothergod() {
 )]
 fn apart_section_names_its_own_machine_and_carries_its_own_matrix() {
     let files = vec![("a.txt".to_string(), fixture())];
-    let section = apart_section(&files, Path::new(CHILD)).expect("every level must measure");
+    // The workflow's `apart` job appends `target/bench-report/<report>` to
+    // the other job's report by this literal path (#1926), so the test
+    // reads it back by the literal and not through `apart_section_path`,
+    // which would follow a wrong directory.
+    let root = std::env::temp_dir().join(format!("measure_all-apart-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let exit = write_apart_section(&root, "fixture.md", &files, Path::new(CHILD));
+    let section = std::fs::read_to_string(root.join("target/bench-report/fixture.md"));
+    std::fs::remove_dir_all(&root).expect("the test's own temp root");
+    assert!(exit == ExitCode::SUCCESS, "every level must measure");
+    let section = section.expect("the section lands at target/bench-report/fixture.md");
     assert!(
         section.starts_with("\n## Frontier of mothergod -4:"),
         "{section}"
