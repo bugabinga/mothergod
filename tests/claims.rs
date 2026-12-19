@@ -1340,8 +1340,8 @@ fn readme_headline_percents_match_their_generated_reports() {
 }
 
 /// README and site anchor "slow" against `xz -9e` on Silesia: they quote its
-/// rates from the same run and call it "more than a quarter faster to
-/// encode and more than twice as fast to decode". The rates are
+/// rates from the same run and call it "faster to encode and more than twice
+/// as fast to decode". The rates are
 /// compared like `published_throughput_matches_its_generated_reports`
 /// compares mothergod's; each multiplier holds while the report's ratio
 /// stays at or above it, so a faster encoder fails here before the sentence
@@ -1349,7 +1349,9 @@ fn readme_headline_percents_match_their_generated_reports() {
 /// different CI CPU measured 9.6: the ratio moves with the machine, so the
 /// sentence states what the newest report supports; nine until the
 /// 2026-12-17 run measured 7.8; seven until the 2026-12-18 run measured
-/// 1.3 after the -3 encoder work from #2170 to #2192. The decode multiplier
+/// 1.3 after the -3 encoder work from #2170 to #2192, and a quarter until the
+/// 2026-12-19 run, on another CI CPU, measured 1.05, so the sentence now
+/// claims only "faster". The decode multiplier
 /// was twenty until the 2026-12-05 run, on another CI CPU and a faster
 /// decoder, measured 19.2, and nineteen until the 2026-12-16 run measured
 /// 3.9 after #2134 moved Lz literals off the context-mixing stream, and
@@ -1376,11 +1378,11 @@ fn published_speed_anchor_matches_its_generated_report() {
         name,
     );
 
-    for (index, (direction, floor)) in [("encode", 1.25), ("decode", 2.0)].iter().enumerate() {
+    for (index, (direction, floor)) in [("encode", 1.0), ("decode", 2.0)].iter().enumerate() {
         let ratio = xz[index] / ours[index];
         assert!(
             ratio >= *floor,
-            "README.md and site/index.html say xz -9e is more than {floor} times faster to {direction} Silesia, docs/benchmarks/silesia.md says {ratio:.1} times"
+            "README.md and site/index.html say xz -9e is at least {floor}x as fast to {direction} Silesia, docs/benchmarks/silesia.md says {ratio:.2}x"
         );
     }
 }
@@ -1414,11 +1416,12 @@ fn published_peak_memory_matches_its_generated_report() {
 }
 
 /// Byte range of the CPU model name after `marker`: everything up to the
-/// ", N logical core" that follows it, so the report's `"Intel(R) Xeon(R)
+/// ", N logical" that follows it, so the report's `"Intel(R) Xeon(R)
 /// 6973P-C, 4 logical core(s)"` and the site prose's `"(Intel(R) Xeon(R)
 /// 6973P-C, 4 logical cores)"` end at the same place whatever vendor the CI
 /// runner's CPU is, and a name containing parentheses or digits needs no
-/// special case.
+/// special case. The anchor stops at "logical" because the site's formatter
+/// may wrap the line between "logical" and "cores".
 fn cpu_model_span(text: &str, marker: &str) -> Range<usize> {
     let start = text
         .find(marker)
@@ -1426,8 +1429,8 @@ fn cpu_model_span(text: &str, marker: &str) -> Range<usize> {
         + marker.len();
     let cores = start
         + text[start..]
-            .find(" logical core")
-            .unwrap_or_else(|| panic!("\" logical core\" not found after {marker:?}"));
+            .find(" logical")
+            .unwrap_or_else(|| panic!("\" logical\" not found after {marker:?}"));
     let end = text[start..cores]
         .rfind(", ")
         .unwrap_or_else(|| panic!("no \", \" before the core count after {marker:?}"));
@@ -1609,7 +1612,7 @@ fn site_silesia_speed_prose_matches_its_generated_report() {
 
     // (phrase, measured value, band low end inclusive, high end exclusive)
     let bands = [
-        ("under five minutes to compress", minutes(encode), 2.5, 5.0),
+        ("about two minutes to compress", minutes(encode), 1.0, 4.0),
         (
             "about ten seconds to read back",
             minutes(decode),

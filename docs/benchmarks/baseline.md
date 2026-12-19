@@ -2,9 +2,9 @@
 
 # Baseline snapshot
 
-As of 2026-12-18T12:50:31Z. Source: `bench/baseline.json`, measured by `mothergod::compress` on 13 fixed-seed cases, each 50000 bytes except `wide_reach_repeat`, 1376256 bytes and `far_reach_repeat`, 2424831 bytes (`research/JOURNAL.md` S2-A35): mothergod's own generator corpus, not the pinned Silesia/Canterbury held-out finals. No gzip/zstd/xz comparison here: this table is mothergod against itself, run over run; see `docs/benchmarks/canterbury.md` for real numbers against the pinned reference compressors on the Canterbury held-out final (`research/JOURNAL.md` S2-A37).
+As of 2026-12-19T09:16:44Z. Source: `bench/baseline.json`, measured by `mothergod::compress` on 13 fixed-seed cases, each 50000 bytes except `wide_reach_repeat`, 1376256 bytes and `far_reach_repeat`, 2424831 bytes (`research/JOURNAL.md` S2-A35): mothergod's own generator corpus, not the pinned Silesia/Canterbury held-out finals. No gzip/zstd/xz comparison here: this table is mothergod against itself, run over run; see `docs/benchmarks/canterbury.md` for real numbers against the pinned reference compressors on the Canterbury held-out final (`research/JOURNAL.md` S2-A37).
 
-![Bar chart of mothergod bits/byte per baseline case, sorted ascending, as of 2026-12-18T12:50:31Z](baseline.svg)
+![Bar chart of mothergod bits/byte per baseline case, sorted ascending, as of 2026-12-19T09:16:44Z](baseline.svg)
 
 | case | bits/byte |
 |---|---|
@@ -18,6 +18,6 @@ As of 2026-12-18T12:50:31Z. Source: `bench/baseline.json`, measured by `mothergo
 | `x86_dense_code` | 2.649760 |
 | `sqlite_like_records` | 3.235680 |
 | `entropy_ladder_h4` | 4.348000 |
-| `interleaved_audio16` | 5.647680 |
-| `entropy_ladder_h6` | 6.157600 |
+| `interleaved_audio16` | 5.646720 |
+| `entropy_ladder_h6` | 6.156320 |
 | `entropy_ladder_h8` | 8.002880 |
