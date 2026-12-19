@@ -172,6 +172,7 @@ jobs:
       - uses: ./.github/actions/rust-ci
         with:
           toolchain: msrv
+          manifest: x/Cargo.toml
           checks: setup
       # setup's minimal profile lacks the two components x's gate runs,
       # Clippy under lint and rustfmt under fmt, the ones
