@@ -747,11 +747,21 @@ pub mod select {
     /// Pair-count scratch for the order-1 entropy proxies, allocated once
     /// per [`pick`] and left all-zero between calls, so scoring a stream
     /// costs its length, not the table's 256 KiB.
+    ///
+    /// It also owns the price of each count the sweeps have met, so a
+    /// shortlist's ~200 sweeps over one probe price a count once, not once
+    /// per pair per sweep.
     struct Order1 {
         /// `pairs[(a << 8) | b]`: how often byte `b` followed byte `a`.
         pairs: Vec<u32>,
         /// `firsts[a]`: how often byte `a` was the first byte of a pair.
         firsts: [u32; 256],
+        /// `surprisals[n]`: [`crate::surprisal`] of `n`, i.e. `-log2(n)`, for
+        /// every `n` up to the largest count any sweep has read. Index 0 is
+        /// never read. Grown on demand, so its length is bounded by the
+        /// probe's transition count, at most [`PROBE_LEN`], and a short
+        /// input prices only the counts it has.
+        surprisals: Vec<f64>,
     }
 
     impl Order1 {
@@ -759,7 +769,24 @@ pub mod select {
             Self {
                 pairs: vec![0; 256 * 256],
                 firsts: [0; 256],
+                surprisals: vec![0.0],
             }
+        }
+
+        /// `-log2(n)` for `n >= 1`, priced the first time `n` or a larger
+        /// count is asked for.
+        fn surprisal(&mut self, n: u32) -> f64 {
+            let n = n as usize;
+            if n >= self.surprisals.len() {
+                let from = self.surprisals.len();
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "k <= n <= PROBE_LEN (16384): exact in f64"
+                )]
+                self.surprisals
+                    .extend((from..=n).map(|k| crate::surprisal(k as f64)));
+            }
+            self.surprisals[n]
         }
 
         /// Order-1 entropy in bits per byte of `data` reinterpreted as
@@ -773,8 +800,8 @@ pub mod select {
         /// Not a compressibility measurement, but it separates structure
         /// from noise well enough to shortlist (`JOURNAL` S1-L3).
         ///
-        /// Each pair's surprisal, `-count * log2(count / firsts)`, is summed
-        /// at its first appearance in its column, so the float sum has one
+        /// Each pair's surprisal, `count * (log2(firsts) - log2(count))`, is
+        /// summed at its first appearance in its column, so the float sum has one
         /// order for one input; a hash map's iteration order is seeded per
         /// process and would let two runs pick different filters on a
         /// near-tie. The same walk zeroes the scratch again.
@@ -792,10 +819,10 @@ pub mod select {
                 for (&a, &b) in column().zip(column().skip(1)) {
                     let slot = &mut self.pairs[(usize::from(a) << 8) | usize::from(b)];
                     if *slot > 0 {
-                        let count = f64::from(*slot);
-                        let total = f64::from(self.firsts[usize::from(a)]);
-                        bits += count * crate::surprisal(count / total);
+                        let count = *slot;
                         *slot = 0;
+                        let total = self.firsts[usize::from(a)];
+                        bits += f64::from(count) * (self.surprisal(count) - self.surprisal(total));
                     }
                 }
                 self.firsts.fill(0);

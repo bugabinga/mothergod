@@ -47,6 +47,39 @@ fn entropy_scratch_is_all_zero_after_every_call() {
 }
 
 #[test]
+fn entropy_matches_the_direct_pair_formula() {
+    // The oracle prices each pair as `-count * log2(count / firsts)`, the
+    // form the cached count prices replaced: the two agree to rounding.
+    let mut seed = 11u32;
+    let noise: Vec<u8> = (0..4096).map(|_| next_step(&mut seed)).collect();
+    let mut pairs = std::collections::BTreeMap::<(u8, u8), u32>::new();
+    let mut firsts = [0u32; 256];
+    for w in noise.windows(2) {
+        *pairs.entry((w[0], w[1])).or_default() += 1;
+        firsts[usize::from(w[0])] += 1;
+    }
+    let bits: f64 = pairs
+        .iter()
+        .map(|(&(a, _), &n)| {
+            let (n, total) = (f64::from(n), f64::from(firsts[usize::from(a)]));
+            n * crate::surprisal(n / total)
+        })
+        .sum();
+    let want = bits / 4095.0;
+    let got = Order1::new().entropy(&noise, NonZeroUsize::MIN);
+    assert!((got - want).abs() < 1e-9, "{got} vs {want}");
+}
+
+#[test]
+fn entropy_prices_only_the_counts_it_meets() {
+    // 20 bytes make 19 transitions, so no count passes 19 and the price
+    // table stops there, not at the 16384 a probe can reach.
+    let mut order1 = Order1::new();
+    order1.entropy(&[3u8; 20], NonZeroUsize::MIN);
+    assert_eq!(order1.surprisals.len(), 20);
+}
+
+#[test]
 fn pick_always_includes_identity() {
     for data in [&b""[..], b"x", b"abababababababab", &[0u8; 5000]] {
         assert!(
