@@ -38,7 +38,12 @@
 //!   `v<new-version>-...` pair here. Until the first release, the same PR
 //!   retires the predecessor and deletes its pairs
 //!   (`docs/adr/0063-retire-format-versions-1-through-9.md`), re-recording
-//!   each data class it alone covered under the new version. From the first
+//!   each data class it alone covered under the new version. Until then
+//!   `cargo run -p mothergod-bench --release --bin bump_fixtures` does the
+//!   rename, the re-recording, the adversarial seeds' re-stamp and
+//!   `bench/baseline.json`'s write, and prints each pair's old and new
+//!   length and digest for the PR body's declaration; this test stays the
+//!   check of its result. From the first
 //!   release, the old pair stays in `tests/golden/` unchanged forever, since
 //!   its `declared_version` no longer equals `FORMAT_VERSION` and it drops
 //!   out of the re-encode check on its own.
@@ -66,18 +71,14 @@ use std::path::{Path, PathBuf};
 mod fixture_dirs;
 use fixture_dirs::golden_dir;
 
+// The naming rules live in a shared file so `bench`'s `bump_fixtures` reads
+// the same ones when it re-records a pair under a new version.
+#[path = "support/golden_name.rs"]
+mod golden_name;
+use golden_name::level_of;
+
 fn superseded_dir() -> PathBuf {
     golden_dir().join("superseded")
-}
-
-/// The level a fixture's frame was written at, from the name segment after
-/// its version: `extreme` is [`mothergod::Level::Extreme`], anything else
-/// the default.
-fn level_of(name: &str) -> mothergod::Level {
-    match name.split('-').nth(1) {
-        Some("extreme") => mothergod::Level::Extreme,
-        _ => mothergod::Level::default(),
-    }
 }
 
 /// Checks one `.mgdc`/`.plaintext` pair's decode pin, and its re-encode pin
@@ -94,10 +95,7 @@ fn check_fixture(path: &Path, check_reencode: bool) -> u8 {
     let plaintext = fs::read(&plaintext_path)
         .unwrap_or_else(|e| panic!("read {}: {e}", plaintext_path.display()));
 
-    let declared_version: u8 = name
-        .strip_prefix('v')
-        .and_then(|rest| rest.split('-').next())
-        .and_then(|v| v.parse().ok())
+    let declared_version = golden_name::declared_version(&name)
         .unwrap_or_else(|| panic!("fixture {name:?} must be named v<FORMAT_VERSION>-..."));
     assert_eq!(
         golden[mothergod::MAGIC.len()],

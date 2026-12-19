@@ -402,7 +402,10 @@ The decoder's contract: **never panic, never overallocate, on any input.**
   `FORMAT_VERSION`'s golden pair is kept, never replaced, so this is a
   running test rather than a claim in a doc comment. Before the first
   release no version outside the current one is read, and a bump deletes
-  its predecessor's pairs in the same PR (ADR-0063).
+  its predecessor's pairs in the same PR (ADR-0063). `cargo run -p
+  mothergod-bench --release --bin bump_fixtures` does that bump's fixture
+  rewrites: the golden pairs, the adversarial seeds' version byte and
+  CRC-32, `bench/baseline.json`.
 - An encoder-only change (no decode difference) is not a `FORMAT_VERSION`
   bump; it moves the current-version pair to `tests/golden/superseded/`
   (decode-only from then on) and regenerates the pair in `tests/golden/`,

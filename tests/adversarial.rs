@@ -8,7 +8,7 @@
 //!
 //! A bare `is_err()` passes a seed that an earlier check rejects, so a
 //! seed named for the bound check can die to the version gate and nothing
-//! shows it. Each seed is therefore pinned to the [`Error`] variant it
+//! shows it. Each seed is therefore pinned to the [`mothergod::Error`] variant it
 //! must reach, in [`PINS`]. A seed on disk without a row fails, and so does
 //! a row without a seed, so a retired seed takes its row with it. Only the
 //! variant is pinned, never its payload.
@@ -23,53 +23,11 @@ use std::mem::discriminant;
 mod fixture_dirs;
 use fixture_dirs::adversarial_dir;
 
-use mothergod::Error;
-
-/// Seed file name to the error variant `decompress` must return for it.
-/// A variant's payload is a placeholder: [`discriminant`] ignores it.
-const PINS: &[(&str, Error)] = &[
-    ("all-0x00", Error::BadMagic),
-    ("all-0xff", Error::BadMagic),
-    ("bad-magic", Error::BadMagic),
-    ("bad-magic-bitflip", Error::BadMagic),
-    ("cm-declared-size-bomb", Error::TooLarge { len: 0, max: 0 }),
-    ("cm-expansion-bomb", Error::Truncated),
-    ("cm-over-output-ceiling", Error::TooLarge { len: 0, max: 0 }),
-    ("cm-over-stored-floor", Error::Corrupt),
-    ("cm-selector-with-reach", Error::Corrupt),
-    ("empty", Error::Truncated),
-    ("frame-trailing-garbage", Error::BadMagic),
-    ("frame-trailing-partial-frame", Error::Truncated),
-    ("future-version", Error::UnsupportedVersion(0)),
-    ("lz-bad-checksum", Error::BadChecksum),
-    ("lz-coded-length-max", Error::Truncated),
-    ("lz-declared-length-mismatch", Error::Corrupt),
-    ("lz-literal-length-past-coded-length", Error::Corrupt),
-    ("lz-over-stored-floor", Error::Corrupt),
-    ("lz-raw-length-past-coded-length", Error::Corrupt),
-    (
-        "lz-declared-size-amplification-bomb",
-        Error::TooLarge { len: 0, max: 0 },
-    ),
-    ("lz-declared-size-bomb", Error::TooLarge { len: 0, max: 0 }),
-    ("lz-truncated-header", Error::Truncated),
-    ("lz-truncated-literal-stream", Error::Corrupt),
-    ("lz-truncated-stream", Error::Truncated),
-    ("lz-unknown-filter-selector", Error::Corrupt),
-    ("random-garbage", Error::BadMagic),
-    ("stored-bad-checksum", Error::BadChecksum),
-    ("stored-declared-length-max", Error::Truncated),
-    ("stored-trailing-bytes", Error::Truncated),
-    ("stored-truncated-check", Error::Truncated),
-    ("stored-truncated-body", Error::Truncated),
-    ("stored-truncated-length", Error::Truncated),
-    ("truncated-1-byte", Error::Truncated),
-    ("truncated-after-magic", Error::Truncated),
-    ("truncated-after-version", Error::Truncated),
-    ("truncated-magic-partial", Error::Truncated),
-    ("unknown-method", Error::UnknownMethod(0)),
-    ("unknown-method-with-payload", Error::UnknownMethod(0)),
-];
+// The pins live in a shared file so `bench`'s `bump_fixtures` reads the
+// same rows; this suite stays the check that a rewritten seed still bites.
+#[path = "support/adversarial_pins.rs"]
+mod adversarial_pins;
+use adversarial_pins::PINS;
 
 #[test]
 fn seed_corpus_decodes_to_pinned_errors() {
