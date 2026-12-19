@@ -11714,7 +11714,10 @@ record.
   the real model is rejected in S2-A188, because near-equal filters rank
   the other way on 1 MiB. Dropping the weakest inputs, candidate 4, is
   rejected in S2-R53: the contexts are 44% of the walk, and a 32%
-  remainder no pruning touches is 4x the bar's budget. Ranked behind M9's #2124 and
+  remainder no pruning touches is 4x the bar's budget. That remainder is
+  the five calibration tables, 26% of the walk, and the mixer about 3%;
+  S2-A201 locates a probability once per node for them, byte-identical.
+  Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
 - S2-A178 | ACCEPTED | Charter #2125 step 1, S2-R43's stage table re-read
@@ -13300,3 +13303,60 @@ record.
   adds a compare to a loop of 4,096 entries per call, against a parse of
   millions of positions), other CPU models, `-1` to `-2` and `-4` timing.
   `research/progress.jsonl` it473.
+
+- S2-A201 | ACCEPTED | Charter #2131 candidate 3, read first as a ceiling:
+  what `-4`'s 32% remainder (S2-R53) holds, and the cut it names. Hypothesis:
+  the outer mixer is not where the remainder goes; the five calibration
+  tables are, because each `LogitSse` finds the same probability's bin pair
+  through a `stretch` (a `ln` series) in `refine` and again in `update`, ten
+  calls a node where one gives the same answer; locating once per node
+  removes nine with every output byte unchanged. | Mechanism of the ceiling:
+  a scratch mask in `cm_path::CmPath::walk`, read from an environment
+  variable and deleted with its driver, skipped one part at a time over the
+  four 1 MiB slices of S2-R53, coded through `cm_path::encode`, serially,
+  main `1b16395`, version 26, rustc 1.100.1, AMD EPYC 7763 4 cores. The full
+  model reproduces S2-R53's 910,360 bytes. Two interleaved rounds, seconds
+  for the four slices:
+
+  | variant | bytes | seconds |
+  |---|---|---|
+  | full model | 910,360 | 58.05, 57.90 |
+  | the five calibration tables skipped | 928,384 (+2.0%) | 43.03, 43.02 |
+  | the mixer's gradient step skipped | 1,167,139 | 57.78, 57.65 |
+  | the mixer's dot over 2 of 43 inputs | 1,047,300 | 56.70, 56.96 |
+  | all three | 1,234,249 | 41.25, 41.23 |
+
+  The calibration is **26%** of the walk, 3.6 us a byte, and 2.0% of size;
+  the mixer's dot and gradient together are about 3%. So S2-R53's
+  "outer mixer over 43 inputs" did not name the cost, and an integer mixer
+  has a ceiling near 3%, far under the bar's multiple; the cost is the
+  calibration. | Mechanism of the cut: `Calibration::position` finds the
+  bin pair once per node, and `refine` and `update` take it, through
+  `Table::position`, `refine_at` and `update_at`; the same shape
+  `refine_then_update` gave the literal path (#1928). A test holds the
+  `_at` pair to `refine` and `update` bit for bit over 600 mixed steps. |
+  Measured, `-4` through the CLI, release, user CPU seconds, main
+  `1b16395` against this build, same machine, the four slices cut from the
+  pinned archives (`bzip2 -dc`, then `dd bs=4096 skip=$((size/2/4096))
+  count=256`, `xml`, `dickens`, `ooffice`, `mr`), `mothergod -4 -c slice`
+  and `mothergod -d -c frame`. The frames are byte-identical on all four
+  and decode back to the slices. Encode, base then this build: `xml` 56.13
+  and 56.20 then 46.15 and 46.78; `dickens` 64.61 and 63.97 then 55.52 and
+  53.93; `ooffice` 80.59 then 68.23; `mr` 87.23 then 72.04. Decode of the
+  base frames, two rounds: `xml` 13.32 and 13.32 then 10.93 and 10.85;
+  `dickens` 15.16 and 15.22 then 12.68 and 12.60; `ooffice` 15.33 and
+  15.32 then 12.89 and 12.94; `mr` 13.64 and 13.63 then 11.05 and 11.08.
+  `baseline_gate -- pair`, whose cases never reach `-4`: `bench speed
+  pair: head/base decode time 1.0060, median of 7 pairs, range 0.9999 to
+  1.0327, margin 4.0% (PAIR_NOISE_FLOOR): no reading (inside the margin) on
+  AMD EPYC 7763 64-Core Processor`, so the slice claims no speed at the
+  default level. | Verdict: **accepted**; no frame, `FORMAT_VERSION` or
+  ratio moves. It buys about 10 s of each slice's 56 to 87, far short of
+  the bar's 11x, and is recorded as the cheapest part of the calibration's
+  26%. | Remains of candidate 3: the integer calibration itself. What is
+  left of the 3.6 us a byte after this cut is **not measured**; a likely
+  share is the tables' cache footprint (the second table is 65,536 contexts
+  of 33 `f64` bins, 17 MB), which is a guess until a reading. **Not
+  measured:** whole files and the finals, `-4` on Canterbury, other CPU
+  models, `-1` to `-3` (the walk is `-4`'s alone). `research/progress.jsonl`
+  it474.

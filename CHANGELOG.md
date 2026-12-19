@@ -242,6 +242,11 @@ release.
 
 ### Changed
 
+- perf: `-4` encodes and decodes faster, a 1 MiB slice of Silesia `xml`
+  56.1 s down to 46.2 s to encode and 13.3 s down to 10.9 s to decode, user
+  CPU on one AMD EPYC 7763, because its five calibration tables find a
+  probability's bin pair once per bit instead of ten times. Every output
+  byte is unchanged (#2238).
 - perf: compressing a short input takes less time, 180 bytes at the default
   level 984 to 1002 us down to 765 to 770 us on one AMD EPYC 7763, because
   the parse prices the count every symbol starts at once per table instead
