@@ -13164,7 +13164,7 @@ record.
   |---|---|---|---|---|
   | literal input zeroed and its bank's walk skipped | 916,338 | +0.66% | 41.2 | -21% |
   | the 20 contexts dropped | 1,053,714 | +15.7% | 29.3 | -44% |
-  | the 20 contexts and the match model dropped | 1,219,309 | +34.0% | 28.0 | -47% |
+  | the 20 contexts and the match model dropped | 1,219,309 | +33.9% | 28.0 | -47% |
   | all 22 inputs dropped (mixer, five calibration tables, hash upkeep) | 2,050,436 | +125% | 16.6 | -68% |
   | the 3 record-position contexts | 910,281 | -0.01% | 49.6 | -5% |
   | the 8 weakest by single drop (orders 6 and 8, word pair, sparse 2/4, indirect 3, 3 record positions) | 914,965 | +0.51% | 44.1 | -16% |
@@ -13191,11 +13191,12 @@ record.
   at most 0.9% of size (the high-nibble sparse) and mostly under 0.4%.
   The best subset measured reaches 1.34x at +2.2%; dropping every context,
   +15.7% and past the slack, stops at 1.8x, so inside the slack the
-  ceiling lies between them, and the bar needs 12x on decode (0.085 to 1
-  MB/s). The
+  ceiling lies between them, and the bar needs about 14x on decode
+  (`-4` reads 0.071 MB/s on Silesia, AMD EPYC 7763, `docs/benchmarks/silesia.md`,
+  against 1 MB/s). The
   decomposition is the finding: of 52.4 s, the literal bank's walk is
   **21%**, the 20 contexts 44%, the match model 2.5%, and a **32%**
-  remainder, 3.95 us a byte, is the outer mixer over 43 inputs, five
+  remainder, 3.96 us a byte, is the outer mixer over 43 inputs, five
   calibration tables, the hash upkeep and the walk's `f64` arithmetic,
   which alone is 4x the bar's whole 1 us a byte and which no pruning
   touches. Two leads, both untested: (1) the wire literal bank is one
