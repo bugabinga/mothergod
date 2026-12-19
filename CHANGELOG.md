@@ -246,7 +246,7 @@ release.
   level 694 to 703 us down to 400 to 406 us on one Intel Xeon Platinum 8573C,
   because the filter shortlist prices each pair count once instead of once
   per candidate. Every output byte is unchanged on the 4,616 inputs tried
-  (#PR).
+  (#2239).
 - perf: `-4` encodes and decodes faster, a 1 MiB slice of Silesia `xml`
   56.1 s down to 46.2 s to encode and 13.3 s down to 10.9 s to decode, user
   CPU on one AMD EPYC 7763, because its five calibration tables find a
