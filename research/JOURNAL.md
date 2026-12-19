@@ -13038,7 +13038,8 @@ record.
   9V74 reading, codec 1,432,780,574 and libc 32,290,700 by default, is not
   reproduced: the re-read on the same model, commit and valgrind has codec
   3,660,156 higher (0.255%) and libc about 3.66M lower, in both
-  configurations, with the total 463 apart. The thread's recipe, the sum of
+  configurations, with the total 463 apart by default and 1,637 pinned. The
+  thread's recipe, the sum of
   `callgrind_annotate` rows whose object is not `libc.so.6`, `libm.so.6`
   or `ld-linux` with an untagged row counted as codec (171 of 216 rows,
   819.9M `Ir`), gives 1,436,443,175 on the re-read, 2,445 from the file's
