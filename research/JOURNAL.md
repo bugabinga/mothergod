@@ -13360,3 +13360,50 @@ record.
   measured:** whole files and the finals, `-4` on Canterbury, other CPU
   models, `-1` to `-3` (the walk is `-4`'s alone). `research/progress.jsonl`
   it474.
+
+- S2-A202 | ACCEPTED | Issue #2177, S2-A200's remaining `select::pick`
+  share, encoder internals only. Hypothesis: S2-A200 read `pick`'s 34% as
+  `Order1::entropy` pricing zero cells; it does not (the walk prices a slot
+  only when its count is above zero), so the cost is the sweeps' count, not
+  the cells' number: `rank_by_delta` scores identity and 96 delta strides,
+  twice (the probe and the reversed tail), and every sweep takes one `log2`
+  per distinct pair, about 33,000 calls on 180 bytes. A pair's price is
+  `count * (log2(firsts) - log2(count))`, both terms functions of one
+  integer, so a table of `-log2(n)` filled on demand and kept across the
+  sweeps prices each count once per `pick`, and the frame should not move
+  because a near-tie is the only way a last-ulp difference reaches a pick. |
+  Mechanism: S2-A200's premise is falsified by reading `src/filters.rs`
+  (`Order1::entropy` skips `*slot == 0`), and the share is confirmed by a
+  scratch timer around `pick`, since removed: 452 us of the 698 us a
+  180-byte `compress` took, 65%. The table (`Order1::surprisals`, one `f64`
+  per count up to the largest met) is bounded by the probe's transition
+  count, at most `PROBE_LEN`, so a short input prices only the counts it
+  has and no length field of a frame sizes it. The one formula changes
+  from `-count * log2(count / firsts)` to the difference of two table
+  reads, so the float result moves in the last ulp; the same function,
+  `crate::surprisal`, still prices every entry. | Measured, main `1f62488`
+  against this build, Intel Xeon Platinum 8573C 4 cores, rustc 1.100.1,
+  release, the first 180 bytes of `README.md`, mean of 200 calls for `pick`
+  and 100 for `compress`, three runs each. `pick`: 452.1, 451.5, 453.3 us
+  before, **191.5, 190.1, 193.5** after. `compress` at the default level:
+  693.8, 702.9 us before, **405.6, 399.5, 406.0** after. Output: a scratch
+  digest of the `compress_level` frame (FNV-1a) of 4,616 inputs, `-1`,
+  `-2` and `-3`, the whole of 244 files of `src/`, `docs/`, `tests/golden`,
+  `tests/adversarial` and the readme (those at most 400,000 bytes) and the
+  first and last 9, 180, 1,000, 4,096 and 30,000 bytes of each, at
+  `-1` and `-2` only up to 5,000 bytes: **no frame differs**, the rows for
+  `src/filters.rs` and `src/filters/select/tests.rs`, which this change
+  edits, excluded. `baseline_gate check`: 13 cases, no regression, output
+  unchanged, decode speed within margin; the golden pairs pass. |
+  Verdict: **accepted**; no frame, `FORMAT_VERSION` or ratio moves. A
+  tie-flip is possible in principle (the sums differ in the last ulp) and
+  would be an encoder-only change under rule 5; none appears in the
+  4,616. | Remaining by the same timer: `pick` is still 191 us of 403, the
+  sweeps' two passes over the probe times about 200 candidates; the
+  slot fills of S2-A199 and the parse's own 25% stand. #2177's done-when,
+  a 180-byte fuzz execution within 10x of release, is **not** read: no
+  nightly or `cargo-fuzz` here. **Not measured:** the fuzz-flag build,
+  inputs between 180 bytes and 16 KiB or past it (the table grows to the
+  largest count, so a 16 KiB constant input prices 16,384 counts once, an
+  upper bound of about 200 us not timed), Silesia encode time, other CPU
+  models. `research/progress.jsonl` it475.
