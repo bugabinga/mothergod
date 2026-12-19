@@ -360,7 +360,15 @@ mod tests {
         }
     }
 
+    // Host-only proofs over the committed seeds: `repo_root()` is a host path
+    // baked in at compile time, and `.github/scripts/android-runner` pushes
+    // the corpus elsewhere and names it in `MOTHERGOD_ADVERSARIAL_DIR`, which
+    // `tests/adversarial.rs` reads and this crate does not (issue #208).
     #[test]
+    #[cfg_attr(
+        target_os = "android",
+        ignore = "repo_root() is a host path; tests/adversarial.rs covers the pushed corpus (#208)"
+    )]
     fn every_committed_seed_survives_a_bump_round_trip() {
         let dir = repo_root().join("tests/adversarial");
         let mut stamped = 0;
@@ -381,6 +389,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        target_os = "android",
+        ignore = "repo_root() is a host path; tests/adversarial.rs covers the pushed corpus (#208)"
+    )]
     fn the_committed_seeds_all_reach_their_pins() {
         let dir = repo_root().join("tests/adversarial");
         assert_eq!(seed_failures(&dir).unwrap(), Vec::<String>::new());
