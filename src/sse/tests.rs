@@ -465,3 +465,26 @@ fn clamp_probability_bounds_both_tails_and_passes_the_middle() {
     assert!((clamp_probability(1.0) - (1.0 - MIN_PROBABILITY)).abs() < 1e-18);
     assert!((clamp_probability(0.3) - 0.3).abs() < 1e-18);
 }
+
+/// The `_at` pair finds `p`'s bins once and must leave the table, and
+/// answer every read, exactly as the `p` pair does: the walk that shares
+/// one [`Table::position`] across tables is a bit-identical cut.
+#[test]
+fn refine_at_and_update_at_match_refine_and_update_bit_for_bit() {
+    let mut by_p = LogitSse::new(3);
+    let mut by_position = LogitSse::new(3);
+    for i in 0..600_u32 {
+        let p = (f64::from(i % 97) + 0.5) / 97.0;
+        let context = usize::try_from(i % 3).expect("a small index");
+        let outcome = i % 5 < 3;
+        let position = LogitSse::position(p);
+        assert_eq!(
+            by_position.refine_at(context, position).to_bits(),
+            by_p.refine(context, p).to_bits(),
+            "i={i}"
+        );
+        by_p.update(context, p, outcome);
+        by_position.update_at(context, position, outcome);
+    }
+    assert_eq!(by_p.bins, by_position.bins);
+}

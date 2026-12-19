@@ -55,6 +55,10 @@ pub(crate) fn clamp_probability(p: f64) -> f64 {
     p.clamp(MIN_PROBABILITY, MAX_PROBABILITY)
 }
 
+/// A probability's bin pair under one [`Spacing`]: the lower bin index in
+/// a context's row and the fraction past it ([`Spacing::position`]).
+pub(crate) type Position = (usize, f64);
+
 /// How a calibration table spaces its `BINS` bins across `[0.0, 1.0]`:
 /// the only thing [`Sse`] and [`LogitSse`] differ in. Construction, the
 /// interpolating read and the nudging write are [`Table`]'s, once.
@@ -209,9 +213,44 @@ impl<S: Spacing> Table<S> {
     /// `context`'s lower bin index for `p` into `self.bins`, and the
     /// fraction past it.
     fn locate(&self, context: usize, p: f64) -> (usize, f64) {
+        self.place(context, S::position(p))
+    }
+
+    /// [`Self::locate`] for a `position` already computed: the bin pair is
+    /// a function of `p` and `S` alone, so tables of one spacing that
+    /// calibrate one `p` share it.
+    fn place(&self, context: usize, (lower, fraction): Position) -> (usize, f64) {
         assert!(context < self.contexts, "{} context out of range", S::NAME);
-        let (lower, fraction) = S::position(p);
         (context * BINS + lower, fraction)
+    }
+
+    /// Where `p` falls among the bins, for [`Self::refine_at`] and
+    /// [`Self::update_at`]: [`Logit`] pays a [`stretch`] to find it, so a
+    /// walk that calibrates one `p` in several tables finds it once
+    /// (`research/JOURNAL.md`, charter #2131).
+    pub(crate) fn position(p: f64) -> Position {
+        S::position(p)
+    }
+
+    /// [`Self::refine`] at a [`Self::position`] already found.
+    ///
+    /// # Panics
+    ///
+    /// Panics as [`Self::refine`] does.
+    #[must_use]
+    pub(crate) fn refine_at(&self, context: usize, position: Position) -> f64 {
+        let (lower, fraction) = self.place(context, position);
+        self.interpolate(lower, fraction)
+    }
+
+    /// [`Self::update`] at a [`Self::position`] already found.
+    ///
+    /// # Panics
+    ///
+    /// Panics as [`Self::refine`] does.
+    pub(crate) fn update_at(&mut self, context: usize, position: Position, outcome: bool) {
+        let (lower, fraction) = self.place(context, position);
+        self.learn(lower, fraction, outcome);
     }
 
     /// Calibrated probability for `context`'s current table at input
@@ -225,6 +264,13 @@ impl<S: Spacing> Table<S> {
     /// same bound the token frequency table (`model::Model`, replaced at
     /// version 25) documented for out-of-range symbols, not from adversarial input.
     #[must_use]
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the reference [`Self::refine_at`] is held to bit for bit, and the vocabulary this module's docs and tests use"
+        )
+    )]
     pub fn refine(&self, context: usize, p: f64) -> f64 {
         let (lower, fraction) = self.locate(context, p);
         self.interpolate(lower, fraction)
@@ -241,6 +287,13 @@ impl<S: Spacing> Table<S> {
     /// # Panics
     ///
     /// Panics as [`Self::refine`] does.
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the reference [`Self::update_at`] is held to bit for bit, and the vocabulary this module's docs and tests use"
+        )
+    )]
     pub fn update(&mut self, context: usize, p: f64, outcome: bool) {
         let (lower, fraction) = self.locate(context, p);
         self.learn(lower, fraction, outcome);

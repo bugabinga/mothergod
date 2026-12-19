@@ -65,7 +65,7 @@ use crate::codec::{self, Extent, MAX_DECODED_LEN, SELECTOR_LEN};
 use crate::coder::{Decoder, Encoder};
 use crate::filters::{self, select::Candidate};
 use crate::literal::{Context, Literal, SurpriseLogisticMix, logistic_gradient_step};
-use crate::sse::{LogitSse, MIN_PROBABILITY, clamp_probability};
+use crate::sse::{LogitSse, MIN_PROBABILITY, Position, clamp_probability};
 use crate::{Error, fan_out, logistic, try_filled_vec, try_with_capacity};
 
 /// The most bytes one [`crate::Method::Cm`] frame, and one [`decode`],
@@ -808,16 +808,26 @@ impl Calibration {
         })
     }
 
-    /// The probability coded at a node: `p` refined by each table at its
-    /// row in `rows`, blended `((p + 3 a0) / 4 + a1 + a2 + a3 + a4) / 5`.
-    fn refine(&self, rows: [usize; 5], p: f64) -> f64 {
-        let [a0, a1, a2, a3, a4] = [0, 1, 2, 3, 4].map(|i| self.tables[i].refine(rows[i], p));
+    /// Where `p` falls among every table's bins, the same for all five
+    /// because they share one spacing: found once per node for
+    /// [`Self::refine`] and [`Self::update`], which each reach all five
+    /// tables.
+    fn position(p: f64) -> Position {
+        LogitSse::position(p)
+    }
+
+    /// The probability coded at a node: `p`, at `position`, refined by each
+    /// table at its row in `rows`, blended `((p + 3 a0) / 4 + a1 + a2 + a3 +
+    /// a4) / 5`.
+    fn refine(&self, rows: [usize; 5], position: Position, p: f64) -> f64 {
+        let [a0, a1, a2, a3, a4] =
+            [0, 1, 2, 3, 4].map(|i| self.tables[i].refine_at(rows[i], position));
         clamp_probability(((p + 3.0 * a0) / 4.0 + a1 + a2 + a3 + a4) / 5.0)
     }
 
-    fn update(&mut self, rows: [usize; 5], p: f64, bit: bool) {
+    fn update(&mut self, rows: [usize; 5], position: Position, bit: bool) {
         for (table, row) in self.tables.iter_mut().zip(rows) {
-            table.update(row, p, bit);
+            table.update_at(row, position, bit);
         }
     }
 }
@@ -981,8 +991,9 @@ impl CmPath {
                 match_state * BYTE_NODES + node,
                 seen_order * BYTE_NODES + node,
             ];
-            let bit = code_bit(mid, calibration.refine(rows, p));
-            calibration.update(rows, p, bit);
+            let at = Calibration::position(p);
+            let bit = code_bit(mid, calibration.refine(rows, at, p));
+            calibration.update(rows, at, bit);
 
             logistic_gradient_step(w, &inputs, MIXER_RATE, bit, p);
             if let Some(s) = confidence_slot {
