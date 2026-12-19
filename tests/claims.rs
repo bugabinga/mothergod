@@ -1300,6 +1300,45 @@ fn hero_chart_and_headline_figures_match_their_generated_reports() {
     );
 }
 
+/// README's lead says the homepage's two "N% smaller than `xz -9e`" figures,
+/// in bold (`**17%** smaller`), so they derive from the same reports the same
+/// way: `-4`'s frontier row against `xz -9e`, rounded to a whole percent.
+#[test]
+fn readme_headline_percents_match_their_generated_reports() {
+    let mut percents = Vec::new();
+    for report_file in ["silesia.md", "canterbury.md"] {
+        let report = read(&format!("docs/benchmarks/{report_file}"));
+        let (_, section) = report
+            .split_once("\n## Frontier of mothergod -4:")
+            .expect("the report has a -4 frontier section");
+        let four = markdown_numbers(line_containing(section, "**mothergod -4**"))[0];
+        let xz = frontier_numbers(report_file, "| xz -9e |")[0];
+        percents.push(format!("{:.0}", (1.0 - four / xz) * 100.0));
+    }
+    check_figures(
+        "README.md",
+        "docs/benchmarks/{silesia,canterbury}.md",
+        |text| {
+            let mut spans = Vec::new();
+            let mut from = 0;
+            while let Some(at) = text[from..].find("%** smaller") {
+                let close = from + at;
+                let open = text[..close].rfind("**").expect("a bold opener") + 2;
+                spans.push(open..close);
+                from = close + 1;
+            }
+            spans
+        },
+        &percents,
+        |index| {
+            format!(
+                "{} percent smaller than xz -9e",
+                ["Silesia", "Canterbury"][index]
+            )
+        },
+    );
+}
+
 /// README and site anchor "slow" against `xz -9e` on Silesia: they quote its
 /// rates from the same run and call it "more than a quarter faster to
 /// encode and more than twice as fast to decode". The rates are
@@ -1488,10 +1527,10 @@ fn reference_compressor_versions_match_their_generated_reports() {
         let truth = from_both_reports(&format!("the {tool} version"), |text| {
             version_span_after(text, tool)
         });
-        // The site's headline names the tools before any version, so its
-        // marker is the code-quoted name the versions sentence uses.
+        // Both headlines name the tools before any version, so each marker
+        // is the code-quoted name the versions sentence uses.
         for (file, marker) in [
-            ("README.md", tool.to_owned()),
+            ("README.md", format!("`{tool}")),
             ("site/index.html", format!("<code>{tool} ")),
         ] {
             check_figures(
