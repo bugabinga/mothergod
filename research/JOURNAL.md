@@ -13194,9 +13194,9 @@ record.
   ceiling lies between them, and the bar needs about 11x on decode
   (`-4` reads 0.089 MB/s on Silesia, Intel Xeon 6975P-C, the 2026-12-18
   snapshot of `docs/benchmarks/silesia.md`, against 1 MB/s; the file's
-  earlier snapshots read 0.070 to 0.087, and 0.071 on 2026-12-16 gives 14x,
-  so the multiple moves by 1.3x with the snapshot and the rejection does
-  not). The
+  history reads 0.070 to 0.109, and 0.071 as of 2026-12-12, AMD EPYC 7763,
+  gives 14x, so the multiple moves with the snapshot and the rejection
+  does not). The
   decomposition is the finding: of 52.4 s, the literal bank's walk is
   **21%**, the 20 contexts 44%, the match model 2.5%, and a **32%**
   remainder, 3.96 us a byte, is the outer mixer over 43 inputs, five
