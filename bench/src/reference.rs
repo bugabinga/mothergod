@@ -224,9 +224,10 @@ fn reference_lens(name: &str, data: &[u8]) -> Result<(usize, usize, usize), Stri
 /// their size runs over every core. `finals_report` and `silesia_report`
 /// both call this so the measurement loop exists in exactly one place.
 ///
-/// The first phase is the cost: `mothergod::compress` ran 0.10 MB/s on
-/// `dickens` and `mozilla` on one core (S2-A121, S2-A122), so Silesia's
-/// ~200 MB takes about half an hour of encode, serial, plus the decodes.
+/// The first phase is serial by design: its wall clock is the corpus size
+/// over `mothergod::compress`'s encode rate, the aggregate row of the
+/// published report, plus the decodes. A duration written here goes stale
+/// with every speed change (S2-A121, S2-A122 measured 0.10 MB/s).
 ///
 /// # Errors
 ///
