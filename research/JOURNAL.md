@@ -13193,9 +13193,9 @@ record.
   +15.7% and past the slack, stops at 1.8x, so inside the slack the
   ceiling lies between them, and the bar needs about 11x on decode
   (`-4` reads 0.089 MB/s on Silesia, Intel Xeon 6975P-C, the 2026-12-18
-  snapshot of `docs/benchmarks/silesia.md`, against 1 MB/s; the file's
-  history reads 0.070 to 0.109, and 0.071 as of 2026-12-12, AMD EPYC 7763,
-  gives 14x, so the multiple moves with the snapshot and the rejection
+  snapshot of `docs/benchmarks/silesia.md`, against 1 MB/s; the ten
+  snapshots since 2026-11-07 read 0.070 to 0.109, and 0.071 as of
+  2026-12-12, AMD EPYC 7763, gives 14x, so the multiple moves with the snapshot and the rejection
   does not). The
   decomposition is the finding: of 52.4 s, the literal bank's walk is
   **21%**, the 20 contexts 44%, the match model 2.5%, and a **32%**
