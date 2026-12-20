@@ -77,3 +77,35 @@ fn squash_stays_strictly_inside_zero_one() {
     }
     assert!(squash(-1.0) < squash(1.0));
 }
+
+#[test]
+fn ln_holds_its_accuracy_at_every_bucket_edge_and_power_of_two() {
+    // A bucket edge is where `ln` rounds to the neighbouring bucket, and a
+    // power of two is where that rounding carries into the exponent: the
+    // two places a table lookup can be off by a bucket.
+    let mut points = Vec::new();
+    for bucket in 0..256u32 {
+        let edge = 1.0 + (f64::from(bucket) + 0.5) / 256.0;
+        for exponent in [-20, -1, 0, 1, 20] {
+            let scale = f64::powi(2.0, exponent);
+            let below = f64::from_bits(edge.to_bits() - 1);
+            let above = f64::from_bits(edge.to_bits() + 1);
+            points.extend([below * scale, edge * scale, above * scale]);
+        }
+    }
+    for exponent in -30..=30 {
+        let power = f64::powi(2.0, exponent);
+        points.extend([
+            power,
+            f64::from_bits(power.to_bits() - 1),
+            f64::from_bits(power.to_bits() + 1),
+        ]);
+    }
+    for x in points {
+        let (ours, reference) = (ln(x), reference_ln(x));
+        assert!(
+            (ours - reference).abs() <= 1e-12 * reference.abs().max(1e-300),
+            "x={x}: vendored {ours} vs f64::ln {reference}"
+        );
+    }
+}

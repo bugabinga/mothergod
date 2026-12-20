@@ -131,7 +131,7 @@ impl Spacing for Linear {
 /// is odd, so [`MIN_PROBABILITY`]'s value is its negation). Evaluated once
 /// per process rather than a `const`: [`stretch`] calls
 /// [`crate::logistic::ln`], not itself `const fn`, and once rather than
-/// per [`Logit::position`] call because that `ln` series was a share of
+/// per [`Logit::position`] call because that `ln` was a share of
 /// every literal node's decode (issue #1928).
 static STRETCH_BOUND: LazyLock<f64> = LazyLock::new(|| stretch(MAX_PROBABILITY));
 
