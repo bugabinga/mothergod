@@ -1614,10 +1614,10 @@ fn site_silesia_speed_prose_matches_its_generated_report() {
     let bands = [
         ("about two minutes to compress", minutes(encode), 1.0, 4.0),
         (
-            "about ten seconds to read back",
+            "about six seconds to read back",
             minutes(decode),
-            5.0 / 60.0,
-            20.0 / 60.0,
+            3.0 / 60.0,
+            12.0 / 60.0,
         ),
         (
             "about twenty times slower than decoding",
