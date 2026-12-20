@@ -377,7 +377,7 @@ fn the_coded_stream_of_a_mixed_input_is_pinned() {
 
     assert_eq!(
         (stream.len(), crate::crc32::crc32(&stream)),
-        (66_673, 3_123_352_101),
+        (66_673, 985_972_465),
         "the model changed: re-read it as a candidate"
     );
 }

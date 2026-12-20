@@ -152,43 +152,32 @@ fn reference_exp(x: f64) -> f64 {
     }
 }
 
-/// `exp` as it stood before `nearest` replaced `f64::round`, kept as the
-/// oracle that the swap moved no bit (`#[cfg(test)]` keeps the libm call
-/// off the decode path).
-fn exp_through_f64_round(x: f64) -> f64 {
-    let x = x.clamp(-EXP_ARG_LIMIT, EXP_ARG_LIMIT);
-    let k = (x / std::f64::consts::LN_2).round();
-    let r = x - k * std::f64::consts::LN_2;
-    let poly = 1.0
-        + r * (1.0
-            + r * (1.0 / 2.0
-                + r * (1.0 / 6.0
-                    + r * (1.0 / 24.0
-                        + r * (1.0 / 120.0 + r * (1.0 / 720.0 + r * (1.0 / 5040.0)))))));
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "|k| <= 44 for the clamped argument, as in `exp`"
-    )]
-    let k = k as i32;
-    poly * pow2(k)
+#[test]
+fn exp_of_zero_is_exactly_one() {
+    // The weight update's `exp(0)` for a zero gradient must leave a weight
+    // untouched, bit for bit.
+    assert_eq!(exp(0.0).to_bits(), 1.0_f64.to_bits());
+    assert_eq!(exp(-0.0).to_bits(), 1.0_f64.to_bits());
 }
 
 #[test]
-fn exp_returns_the_bits_it_returned_through_f64_round() {
-    let mut probes = vec![0.0, -0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
-    // Every range-reduction tie, `(k + 1/2) * ln 2`, and its neighbours, the
-    // arguments where a rounding rule can differ, past the clamp both ways.
-    for k in -50_i32..=50 {
-        let tie = (f64::from(k) + 0.5) * std::f64::consts::LN_2;
+fn exp_stays_within_1e_9_relative_of_f64_exp_across_the_clamped_range() {
+    let mut probes = vec![f64::INFINITY, f64::NEG_INFINITY];
+    // Every range-reduction tie, `(n + 1/2) * ln(2) / 64`, and its
+    // neighbours, where the nearest step changes, past the clamp both ways.
+    for n in -2_800_i32..=2_800 {
+        let tie = (f64::from(n) + 0.5) * std::f64::consts::LN_2 / 64.0;
         probes.extend([tie.next_down(), tie, tie.next_up()]);
     }
-    // A dense sweep of the clamped range between them.
+    // A dense sweep of the clamped range.
     probes.extend((-40_000_i32..=40_000).map(|step| f64::from(step) * 0.001));
     for x in probes {
-        assert_eq!(
-            exp(x).to_bits(),
-            exp_through_f64_round(x).to_bits(),
-            "exp({x:?}) moved a bit"
+        let got = exp(x);
+        let want = reference_exp(x.clamp(-EXP_ARG_LIMIT, EXP_ARG_LIMIT));
+        let relative = ((got - want) / want).abs();
+        assert!(
+            relative < 1e-9,
+            "exp({x:?}) = {got}, want {want}, {relative}"
         );
     }
 }

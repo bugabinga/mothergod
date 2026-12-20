@@ -16,7 +16,7 @@ first version a 1.0 build writes, no version is ever retired.
 ```
 offset  size  field
 0       4     magic: 0x4D 0x47 0x44 0x43 ("MGDC")
-4       1     format version (currently 27)
+4       1     format version (currently 28)
 5       1     method byte
 6       ...   payload (method-defined)
 end-4   4     check value: CRC-32 of every byte before it, u32 LE
@@ -54,7 +54,9 @@ into a literal stream of its own and dropped the column expert (ADR-0085);
 the token symbols as binary decisions over the binary range coder (ADR-0088);
 26 dropped the literal walk's calibration stage and alignment expert
 (ADR-0089); 27 replaced the `Cm` model's `ln` with a bucket table and a short
-series, which moves every probability in the last bits (ADR-0091).
+series, which moves every probability in the last bits (ADR-0091); 28 replaced
+`exp` with a table of 64 steps per binade and a cubic residual, which does the
+same (ADR-0092).
 
 ## Check value (ADR-0068)
 
