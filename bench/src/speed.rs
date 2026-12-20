@@ -258,6 +258,22 @@ pub fn decode_seconds(cases: &[Case]) -> (f64, usize) {
     (seconds, bytes)
 }
 
+/// Decodes every case once, each compressed first and round-tripped: the
+/// child `baseline_gate instructions` runs under callgrind, which counts
+/// instructions and so needs no repeat to find a minimum.
+///
+/// # Panics
+///
+/// Panics if a case's own compressed form fails to decode to the case.
+pub fn decode_once(cases: &[Case]) {
+    for case in cases {
+        let compressed = mothergod::compress(&case.data);
+        let decoded = mothergod::decompress(black_box(&compressed))
+            .expect("a case's own compressed form decodes");
+        assert!(decoded == case.data, "a decode must round-trip");
+    }
+}
+
 /// `kernel` steps per decoded byte: decode seconds per byte over
 /// `kernel_seconds` per step. Lower is faster.
 #[must_use]
