@@ -66,6 +66,7 @@ pub mod fixtures;
 pub mod frontier;
 pub mod graph;
 pub mod hostile;
+pub mod instructions;
 pub mod literal_pairing;
 pub mod pair;
 pub mod reference;

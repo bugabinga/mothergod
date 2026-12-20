@@ -45,6 +45,12 @@
 //! as child processes, and prints each pair and the
 //! [`mothergod_bench::pair::PairReport`] (see [`PAIR_USAGE`]).
 //!
+//! `instructions` is #1184's step 2, read but not yet gating: it runs this
+//! build's `decode-once` under `valgrind --tool=callgrind` and prints the
+//! instructions `mothergod::decompress` spent per decoded byte on the gate
+//! cases, a figure that is one number on every CPU model
+//! ([`mothergod_bench::instructions`]). It needs `valgrind` installed.
+//!
 //! Usage: `cargo run -p mothergod-bench --release --bin baseline_gate --
 //! check` (the default) or `... -- write` (after a codec change, to
 //! record the shrunk and new cases; a grown case is held at its old value,
@@ -52,7 +58,8 @@
 //! decode cost, to commit as `BASELINE_DECODE_COST` after an accepted
 //! slowdown) or `... -- measure` or `... -- delta <file>` or
 //! `... -- spread [--fp] < logs` (see [`SPREAD_USAGE`]) or
-//! `... -- pair <base binary> [--pairs <n>]`. `measure` and
+//! `... -- pair <base binary> [--pairs <n>]` or `... -- instructions`.
+//! `measure` and
 //! `delta <file>` take the [`parse_probe`] options after their own
 //! arguments.
 
@@ -61,6 +68,7 @@ use mothergod_bench::baseline::{
     output_changes, parse_baseline, regressions,
 };
 use mothergod_bench::field::level_of_digit;
+use mothergod_bench::instructions;
 use mothergod_bench::pair::{self, Pair, PairReport};
 use mothergod_bench::reference::cpu_model;
 use mothergod_bench::speed;
@@ -460,6 +468,51 @@ fn run_pairs(base: &Path, pairs: NonZeroUsize) -> Result<PairReport, String> {
     Ok(PairReport::new(cpu_model(), read).expect("a nonzero count ran at least one pair"))
 }
 
+/// The `instructions` mode: this build's `decode-once` under callgrind,
+/// the total it collected over the gate cases' bytes. `Err` names what
+/// failed: no `valgrind`, a run that failed, or one that collected nothing.
+fn run_instructions() -> Result<String, String> {
+    let binary =
+        std::env::current_exe().map_err(|err| format!("failed to locate this build: {err}"))?;
+    let out_file =
+        std::env::temp_dir().join(format!("mothergod-callgrind.{}.out", std::process::id()));
+    let output = Command::new("valgrind")
+        .args(instructions::valgrind_args(&out_file, &binary))
+        .env("GLIBC_TUNABLES", instructions::PINNED_TUNABLES)
+        .stdout(Stdio::null())
+        .output()
+        .map_err(|err| format!("failed to run valgrind (is it installed?): {err}"));
+    // The profile is read by nobody here; a leftover file is a temp file.
+    drop(std::fs::remove_file(&out_file));
+    let output = output?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        return Err(format!("valgrind exited {}:\n{stderr}", output.status));
+    }
+    let total = instructions::parse_collected(&stderr)
+        .filter(|&total| total > 0)
+        .ok_or_else(|| format!("valgrind printed no collected instructions:\n{stderr}"))?;
+    let bytes = mothergod_bench::baseline::cases()
+        .iter()
+        .map(|case| case.data.len())
+        .sum();
+    Ok(instructions::instructions_line(total, bytes))
+}
+
+/// The `instructions` mode's line on stdout, or its error on stderr.
+fn instructions_mode() -> ExitCode {
+    match run_instructions() {
+        Ok(line) => {
+            println!("{line}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// The `pair` mode over the arguments after it: its usage on `--help`,
 /// else [`run_pairs`] and the report's line.
 fn pair_mode(args: Vec<String>) -> ExitCode {
@@ -517,6 +570,13 @@ fn main() -> ExitCode {
         println!("{}", pair::seconds_line(seconds, bytes));
         return ExitCode::SUCCESS;
     }
+    if mode == "decode-once" {
+        speed::decode_once(&mothergod_bench::baseline::cases());
+        return ExitCode::SUCCESS;
+    }
+    if mode == "instructions" {
+        return instructions_mode();
+    }
     if mode == "pair" {
         return pair_mode(args.collect());
     }
@@ -564,7 +624,7 @@ fn main() -> ExitCode {
         "check" => check(&measure_gate()),
         other => {
             eprintln!(
-                "unknown mode {other:?}, expected \"check\", \"write\", \"speed\", \"spread\", \"measure\", \"delta\", \"pair\" or \"decode-seconds\""
+                "unknown mode {other:?}, expected \"check\", \"write\", \"speed\", \"spread\", \"measure\", \"delta\", \"pair\", \"instructions\", \"decode-seconds\" or \"decode-once\""
             );
             ExitCode::FAILURE
         }
