@@ -8,6 +8,9 @@
 //!    removed while neither `CHANGELOG.md` holds a released version's
 //!    heading nor a version tag exists, and stays unchanged once either
 //!    does (`Predecessor`); the line before the pairs names the sign.
+//!    The same sign decides `tests/golden/superseded/`: its pairs below the
+//!    current version are removed before a release and stay after one,
+//!    each named on a `superseded ... removed` line.
 //! 2. Every `tests/adversarial/` seed at the previous version is re-stamped
 //!    to the current one, its CRC-32 recomputed where it carried a valid
 //!    one.
@@ -30,7 +33,7 @@ use std::process::{Command, ExitCode};
 
 use mothergod::FORMAT_VERSION;
 use mothergod_bench::fixtures::{
-    Predecessor, bump_golden, bump_seeds, release_sign, seed_failures,
+    Predecessor, bump_golden, bump_seeds, bump_superseded, release_sign, seed_failures,
 };
 use mothergod_bench::repo_root;
 
@@ -84,20 +87,29 @@ fn run(root: &Path) -> std::io::Result<bool> {
             pair.from, pair.to, pair.old.len, pair.new.len, pair.old.crc32, pair.new.crc32
         );
     }
+    let superseded = bump_superseded(
+        &root.join("tests/golden/superseded"),
+        FORMAT_VERSION,
+        predecessor,
+    )?;
+    for stem in &superseded {
+        println!("{stem}: superseded pair removed, its version decodes no more");
+    }
     let seeds = bump_seeds(&root.join("tests/adversarial"), previous, FORMAT_VERSION)?;
     for seed in &seeds {
         println!("{seed}: re-stamped to version {FORMAT_VERSION}");
     }
     println!(
-        "version {FORMAT_VERSION}: {} golden pairs re-recorded, {} seeds re-stamped",
+        "version {FORMAT_VERSION}: {} golden pairs re-recorded, {} superseded pairs removed, {} seeds re-stamped",
         golden.len(),
+        superseded.len(),
         seeds.len()
     );
     let failures = seed_failures(&root.join("tests/adversarial"))?;
     for failure in &failures {
         eprintln!("seed no longer bites: {failure}");
     }
-    if golden.is_empty() && seeds.is_empty() {
+    if golden.is_empty() && superseded.is_empty() && seeds.is_empty() {
         println!("nothing names version {previous}: not a bump, baseline left");
         return Ok(failures.is_empty());
     }

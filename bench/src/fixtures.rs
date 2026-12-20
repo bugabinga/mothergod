@@ -17,6 +17,11 @@
 //! the new version and the old one is gone (ADR-0063). From the first
 //! release the old pair stays unchanged, because a frame a release wrote
 //! must keep decoding (ADR-0050), and the new pair is written beside it.
+//!
+//! [`bump_superseded`] applies the same rule to `tests/golden/superseded/`,
+//! the decode-only pairs an encoder-only regeneration parked there: before
+//! the first release a pair below the new version decodes no more, so the
+//! bump deletes it, and from the first release it stays.
 
 use std::fs;
 use std::io;
@@ -130,7 +135,7 @@ pub fn release_sign(changelog: &str, tags: &str) -> Option<String> {
 /// Re-records every pair in `dir` whose name declares a version below `to`
 /// as `v<to>-<name>`, from the pair's plaintext at the level its name
 /// declares, and disposes of the old pair as `predecessor` says. Pairs at
-/// `to` and `dir`'s subdirectories (`superseded/`) are left alone, and so
+/// `to` and `dir`'s subdirectories (`superseded/`, [`bump_superseded`]'s) are left alone, and so
 /// is a kept pair whose name a later version already carries, so a second
 /// run is a no-op under either rule. Returns the pairs in name order.
 ///
@@ -161,6 +166,46 @@ pub fn bump_golden(dir: &Path, to: u8, predecessor: Predecessor) -> io::Result<V
     due.into_iter()
         .map(|stem| record(dir, stem, to, predecessor))
         .collect()
+}
+
+/// Deletes the pairs of `dir` (`tests/golden/superseded/`) whose name
+/// declares a version below `to`, when `predecessor` is
+/// [`Predecessor::Delete`]; under [`Predecessor::Keep`] it deletes nothing.
+/// Returns the stems it removed, in name order. A `dir` that does not exist
+/// holds none.
+///
+/// Before the first release a bump retires the old version (ADR-0063), so
+/// a superseded pair at it fails `superseded_fixtures_still_decode` with
+/// `UnsupportedVersion`. A pair at `to` is a current-version encoder-only
+/// regeneration and stays.
+///
+/// # Errors
+///
+/// Fails on any I/O error other than a pair's plaintext already missing.
+pub fn bump_superseded(dir: &Path, to: u8, predecessor: Predecessor) -> io::Result<Vec<String>> {
+    if predecessor == Predecessor::Keep || !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut removed = Vec::new();
+    for path in sorted_files(dir)? {
+        if path.extension().and_then(|e| e.to_str()) != Some("mgdc") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if golden_name::declared_version(stem).is_none_or(|v| v >= to) {
+            continue;
+        }
+        let (mgdc, plain) = pair_paths(dir, stem);
+        fs::remove_file(mgdc)?;
+        match fs::remove_file(plain) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+            _ => {}
+        }
+        removed.push(stem.to_owned());
+    }
+    Ok(removed)
 }
 
 /// Whether `stems` holds a pair of `stem`'s name at a higher version.
@@ -632,5 +677,48 @@ mod tests {
         let from: Vec<_> = moved.iter().map(|m| m.from.as_str()).collect();
         assert_eq!(from, [previous.as_str()]);
         assert!(dir.join(format!("{ancient}.mgdc")).exists());
+    }
+
+    #[test]
+    fn a_superseded_pair_at_a_retired_version_goes_before_a_release_only() {
+        let dir = scratch("superseded");
+        let retired = format!("v{}-lz-sentence", FORMAT_VERSION - 1);
+        let current = format!("v{FORMAT_VERSION}-lz-sentence");
+        for stem in [&retired, &current] {
+            fs::write(dir.join(format!("{stem}.plaintext")), b"abc").unwrap();
+            fs::write(dir.join(format!("{stem}.mgdc")), b"frame").unwrap();
+        }
+        fs::write(dir.join("README"), b"not a pair").unwrap();
+
+        assert_eq!(
+            bump_superseded(&dir, FORMAT_VERSION, Predecessor::Keep).unwrap(),
+            Vec::<String>::new(),
+            "a release keeps what it wrote"
+        );
+        assert!(dir.join(format!("{retired}.mgdc")).exists());
+
+        assert_eq!(
+            bump_superseded(&dir, FORMAT_VERSION, Predecessor::Delete).unwrap(),
+            [retired.as_str()]
+        );
+        assert!(!dir.join(format!("{retired}.mgdc")).exists());
+        assert!(!dir.join(format!("{retired}.plaintext")).exists());
+        assert!(dir.join(format!("{current}.mgdc")).exists());
+        assert!(dir.join(format!("{current}.plaintext")).exists());
+        assert!(dir.join("README").exists());
+        assert_eq!(
+            bump_superseded(&dir, FORMAT_VERSION, Predecessor::Delete).unwrap(),
+            Vec::<String>::new(),
+            "a second run is a no-op"
+        );
+    }
+
+    #[test]
+    fn a_missing_superseded_dir_holds_nothing() {
+        let dir = scratch("no-superseded").join("superseded");
+        assert_eq!(
+            bump_superseded(&dir, FORMAT_VERSION, Predecessor::Delete).unwrap(),
+            Vec::<String>::new()
+        );
     }
 }
