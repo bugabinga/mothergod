@@ -13714,10 +13714,10 @@ record.
   to it483.
 
 - S2-A206 | ACCEPTED | Issue #2177, S2-A202's unread done-when, a
-  reading with no source change. Hypothesis: after S2-A198, S2-A199,
-  S2-A200 and S2-A202 a 180-byte `roundtrip` execution within 10x of
-  release is one cause away, and a profile names it. | Mechanism: the
-  nightly toolchain and `cargo-fuzz` 0.13.2 installed on the runner, so
+  reading with no source change, hypothesis refuted. Hypothesis: after
+  S2-A198, S2-A199, S2-A200 and S2-A202 a 180-byte `roundtrip` execution
+  within 10x of release is one cause away, and a profile names it. |
+  Mechanism: the nightly toolchain and `cargo-fuzz` 0.13.2 installed on the runner, so
   the fuzz build ran for the first time in this thread; `perf record -e
   cpu-clock -F 5000 -g` on the compress leg, `-runs=100`, with
   `perf_event_paranoid` lowered to 1 for the run and put back to 4. A
@@ -13739,8 +13739,9 @@ record.
   samples, all threads: libFuzzer's five compare hooks
   (`__sanitizer_cov_trace_const_cmp1`, `cmp8`, `const_cmp8`,
   `const_cmp4`, `cmp4`) are **57%** of them, before `ValueBitMap::AddValue`
-  and the recent-compares table. The remainder by nearest `mothergod`
-  frame, hook time charged to its caller: `parse_rounds` 21.7%,
+  and the recent-compares table. By nearest `mothergod` frame,
+  hook time charged to its caller, so these shares are inclusive of the
+  57% and do not add to the remainder: `parse_rounds` 21.7%,
   `suffix_common_len` 9.8%, `Order1::entropy` 9.7%, `relax_rep_candidates`
   8.6%, `try_filled_vec::<u32>` 8.2%, `relax_match_candidate` 5.8%, the
   match finder's closure 4.0%, `extend_prices` 6.8% across two frames,
@@ -13751,12 +13752,13 @@ record.
   pick, with no fill or allocation left that stands out (`try_filled_vec`
   8.2% is the models' slot fills S2-A199 priced, and needs a zero-niche
   slot to go). The issue's bar, a ratio to release, falls as release
-  gets faster. Hypothesis, not measured: it is not met by removing work
-  alone, because S2-A199's fuzz-flag probe (ASan, coverage, trace-compares,
-  README bytes, Xeon Platinum 8573C) read compress at 7.6x release, and
-  the instrumentation is a floor under any ratio; whether the runtime
-  hooks were absent there that entry does not say. The cause #2177 named, the 512 KiB `head` fill, is gone
-  (#2225). **Not measured:** other CPU models, `-1`, `-2`, `-4`, inputs
+  gets faster. Unexplained: this entry reads 49x on 180 bytes, while
+  S2-A199's fuzz-flag probe (ASan, coverage, trace-compares, README bytes,
+  Xeon Platinum 8573C) read compress at 7.6x release; that entry does not
+  say whether the runtime hooks were present. The cause of the gap is not
+  measured, and whether removing work alone can meet the bar is open: a
+  build with the hooks stubbed would split instrumentation from the rest.
+  The cause #2177 named, the 512 KiB `head` fill, is gone (#2225). **Not measured:** other CPU models, `-1`, `-2`, `-4`, inputs
   between 180 bytes and 512 (the target's cap, #1865), `frame_recipe` and
   `frame_mutate`, a build with the hooks stubbed to split instrumentation
   from the rest. `research/progress.jsonl` it484.
