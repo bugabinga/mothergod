@@ -13550,3 +13550,76 @@ record.
   per-file container is 11 headers of a few hundred bytes, which cannot
   be the whole of it, and the cause is a guess until a reading); a second
   timing of any row. `research/progress.jsonl` it477.
+
+- S2-A204 | ACCEPTED | Charter #2148 pass B, partial: the six tools of pass A
+  read again on a second runner, `-4` timed on Canterbury whole and on five
+  Silesia files. Hypothesis: a block-sorting or PPM tool reaches `-4`'s size
+  within 10x of its encode rate, the charter's second decision rule. |
+  Mechanism: none changed; a reading. | Measured, main `bc83038` (version
+  26), rustc 1.100.1, INTEL(R) XEON(R) PLATINUM 8573C, 4 logical cores, one
+  runner, every row serial, one process at a time on stdin, GNU `time -f
+  %M`, `field::measure_processes` and `field::measure_mothergod` driven by a
+  scratch binary, deleted with its one `pub` edit to `field.rs`; every
+  row's decode equals its input. One timing per row, none repeated, one
+  process per file, a row summing a corpus's files as in S2-A203. Tool
+  versions and arguments as S2-A203 (the 7z PPMd row through the same
+  temp-file wrapper); this runner is a different CPU from pass A's, so
+  these rates compare with each other only. Corpus: the 12 Silesia files
+  (211,938,580 bytes) and 11 Canterbury files (2,810,784 bytes) at the
+  `bench/corpus.toml` pins, each pin's SHA-256 checked on download.
+  Canterbury, 2,810,784 bytes:
+
+  | row | b/B | encode MB/s | decode MB/s | peak MiB |
+  |---|---|---|---|---|
+  | mothergod -4 | **1.0480** | 0.034 | 0.083 | 319.6 |
+  | bzip2 -9 | 1.5447 | 15.703 | 31.941 | 7.8 |
+  | brotli -q 11 | 1.3965 | 0.564 | 80.308 | 55.9 |
+  | bzip3 | 1.3074 | 4.654 | 4.358 | 69.9 |
+  | 7z PPMd -mx=9 | 1.6365 | 7.152 | 6.839 | 18.8 |
+  | zstd --ultra -22 --long=31 | 1.4690 | 0.226 | 61.104 | 1670.4 |
+  | xz -9e | 1.4036 | 1.287 | 54.054 | 45.1 |
+
+  Silesia, six tools whole, 211,938,580 bytes:
+
+  | row | b/B | encode MB/s | decode MB/s | peak MiB |
+  |---|---|---|---|---|
+  | bzip2 -9 | 2.0575 | 11.752 | 28.131 | 8.7 |
+  | brotli -q 11 | 1.8709 | 0.465 | 218.719 | 238.1 |
+  | bzip3 | **1.7715** | 10.276 | 9.233 | 100.4 |
+  | 7z PPMd -mx=9 | 1.7999 | 5.107 | 4.824 | 264.2 |
+  | zstd --ultra -22 --long=31 | 1.9766 | 1.336 | 377.115 | 1734.1 |
+  | xz -9e | 1.8291 | 1.421 | 87.796 | 568.1 |
+
+  `-4` on Silesia: five of twelve files timed (`xml`, `ooffice`, `sao`,
+  `reymont`, `x-ray`, 33,850,858 bytes), reading 0.025 MB/s encode and
+  0.077 MB/s decode, peak 453.1 MiB, over 20 minutes of encode alone on
+  that third of the corpus. The other seven (178 MB, `mozilla` 51 MB the
+  largest) need about 2.6 hours more at that rate. That fits the
+  240-minute job cap and breaks two other limits: the push credential
+  dies an hour into the session, and `mozilla`'s encode alone, about 35
+  minutes, passes the 30-minute ceiling on one foreground command
+  (CLAUDE.md rule 12). So no Silesia aggregate for `-4` exists in this
+  pass and none is stated. | Decision rule (2), written in the charter before these
+  numbers: "a tool at `-4`'s size within 10x of its rate" **does not fire,
+  on size alone**, which no rate reading changes. On Canterbury, measured
+  here, the smallest tool is bzip3 at 1.3074 b/B, 24.8% over `-4`'s
+  1.0480; the `-4` size reproduces the published 1.047952 to four places.
+  On Silesia the smallest tool is bzip3 at 1.7715, 16.4% over the
+  published `-4` aggregate of 1.521331 (`docs/benchmarks/silesia.md`, a
+  report taken at `402e5b3`; four cuts to `src/` have merged
+  since, and `-4`'s Silesia size was not re-read here). Every tool's size
+  is the same on any runner, so the gap holds although the rates do not
+  compare across passes. Rates, for the record: `-4` encodes Canterbury at
+  0.034 MB/s; the tools encode it at 6.6x (zstd), 16.6x (brotli), 37.9x
+  (xz) and 137x (bzip3) that rate, so only zstd is within 10x, and it is
+  at 1.4690 b/B, not at `-4`'s size. #2131's bar is therefore not re-read by this class. Whether
+  any tool joins the pinned field stays a corpus-policy decision on both
+  passes (S2-A203 and this), in its own issue. | Verdict: **accepted** as
+  a partial pass B; #2148 stays open for `-4`'s Silesia timing, which
+  needs seven files in seven commands and the push inside the credential's
+  hour, so the timing runs first and the records land after, or the
+  timing is split across sessions on one pinned runner image.
+  **Not measured:** `-4`'s Silesia aggregate in this pass, its rates on
+  the seven untimed files, the size of `-4` on Silesia at `bc83038`, any
+  CPU but this one, a second timing of any row.
+  `research/progress.jsonl` it478.
