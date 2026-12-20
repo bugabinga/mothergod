@@ -165,7 +165,10 @@ is the charter (#1922), whose question 2 left the train driver on
 2026-12-16 because five weeks of cuts there never moved the published
 share, and whose class (b) literals are wired as version 23 (#2124). A
 rejection of every route re-decides the bar under a superseding ADR, which
-rewrites this section. While M9 is open the BDFL's own queue ships only
+rewrites this section. That clause fired on 2026-12-19 (S2-R52): the
+last item, #2183, waits on the operator's choice of decode bar, so no M9
+item is pickable and the heartbeat works product issues by its ladder
+until the choice lands. While M9 is open the BDFL's own queue ships only
 bugs and ready-to-ship items, so the subscription goes to the bar.
 Done when the last item closes and /status reads the bar met on both
 finals.
