@@ -82,13 +82,13 @@ const fn atanh_ln(c: f64) -> f64 {
 /// manipulation only (no libm call).
 ///
 /// `x = scaled * 2^k` exactly, with `scaled` within `2^-9` of `c`, the
-/// centre of one of [`BUCKETS`] buckets of `[1, 2)` (or of `1` from below,
+/// centre of one of 256 buckets of `[1, 2)` (or of `1` from below,
 /// for `x` just under a power of two: adding half a bucket to the bit
 /// pattern rounds to the nearest bucket and lets the carry move the
 /// exponent). Then `ln(x) = k * ln(2) + ln(c) + ln(1 + r)` with `r =
 /// scaled / c - 1`, `|r| <= 2^-9`, and `ln(1 + r)` the series `r - r^2/2 +
-/// ... + r^5/5`, whose first omitted term is below `1e-14 * |r|`'s scale
-/// (`2^-54 / 6` at the bound). `r` is exact where it matters: at bucket 0
+/// ... + r^5/5`, whose first omitted term, `r^6 / 6`, is below `1e-17`.
+/// `r` is exact where it matters: at bucket 0
 /// `c = 1` and `scaled - 1` is exact (Sterbenz), so the result keeps its
 /// relative accuracy as `ln(x)` approaches `0`.
 ///

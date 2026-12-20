@@ -29,7 +29,7 @@ The rest of the stretch share, the divide in `p / (1 - p)` and the table loads, 
 ## Rejected alternatives
 
 **Fewer series terms with the old split.**
-Five and three terms read faster in S2-A205's tries, but a truncated atanh series loses the 1e-12 contract (its first omitted term is near 1e-8 at five terms), and the data-dependent branch and the two divides stay.
+Five and three terms read faster in S2-A205's tries, but a truncated atanh series loses the 1e-12 contract (its first omitted term is near 7e-10 at five terms), and the data-dependent branch and the two divides stay.
 
 **A coarser table (128 buckets) with a three-term series.**
 It read about as fast and failed both `ln` tests: exact zero at one half and 1e-12 relative near 1.

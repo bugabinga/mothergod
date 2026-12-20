@@ -11717,6 +11717,8 @@ record.
   remainder no pruning touches is 4x the bar's budget. That remainder is
   the five calibration tables, 26% of the walk, and the mixer about 3%;
   S2-A201 locates a probability once per node for them, byte-identical.
+  Candidate 3's `ln` as a bucket table is accepted in S2-A205 (version
+  27): -15% encode, -10% decode at equal size, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -13652,3 +13654,61 @@ record.
   `ratio` job's minutes with valgrind in it, a different glibc than 2.43
   (the runner image's libc is 0.6% of the total when pinned).
   `research/progress.jsonl` it479.
+
+- S2-A205 | ACCEPTED | Charter #2131 candidate 3, a different `ln` under
+  every `stretch`: a bucket table and a short series in place of the
+  14-term atanh series, `FORMAT_VERSION` 26 to 27, ADR-0091. Hypothesis
+  (S2-R54's next cut): `stretch` is 40% of `-4`'s encode and 46% of its
+  decode, the series is most of it, and a table lookup with a short
+  residual series keeps `ln`'s 1e-12 relative contract and the size while
+  cutting both times. | Mechanism: `logistic::ln` rounds the mantissa to
+  the nearest of 256 buckets by adding half a bucket to the bit pattern
+  (a carry moves the exponent, so `x` just under a power of two reads as
+  bucket 0 of the next binade), then `k ln 2 + ln(c) + ln(1 + r)` with
+  `|r| <= 2^-9` and five terms; the reciprocal and `ln(c)` of each bucket
+  are a `static` evaluated at compile time, bucket 0 exact. No branch,
+  no divide in the series, no first-use check. | Measured, main
+  `76140d4`, rustc 1.100.1, release, AMD EPYC 9V74 4 logical cores.
+  Corpus: the first try's slices, Silesia `xml`, `dickens`, `ooffice` and
+  `mr`, one 1 MiB slice each from the file's midpoint rounded down to
+  4096 (4,194,304 bytes), `mothergod -4 -c` through the CLI, user
+  seconds. Frames: **865,531 bytes on main and on every try below, file by
+  file equal**, each frame decoding back to its slice; the frames differ in
+  their bytes, because the probabilities differ in the last bits. Accuracy
+  of the keeper against the old series, 50,000,000 random odds in
+  `[1e-6, 1e6]`: largest absolute difference 1.8e-15, relative 1.8e-13;
+  `ln`'s existing 1e-12 sweep and exact zero at one half pass unchanged,
+  and a new sweep over every bucket edge and power of two passes. Tries,
+  four slices at once on four cores, summed seconds (main 307.2 encode):
+  five terms of the old split in Horner form 273.4 (it480), three terms
+  248.4 (it481), 128 buckets with a three-term residual 234.5, which
+  fails the two `ln` tests it must not weaken (it482), and the keeper, 256
+  buckets with five terms, 247.9 (it483). Serial, interleaved base then
+  new per file, two rounds, summed over eight runs of the four slices:
+  encode **413.85 to 351.13 s (-15.2%)**, decode **82.27 to 74.40 s
+  (-9.6%)**. The four-at-once runs read 1.24x on encode and, on the 128
+  bucket try, 1.36x on decode, and the serial runs do not repeat them; the
+  cause is not isolated, so the four-at-once figures are not a speed claim. Gates: `baseline_gate measure` then `delta`,
+  train mean **+0.000000** b/B at the default level and at `--level 4`
+  over 11 cases, sealed **+0.000000** over 2 cases at both. `speed`, three
+  reads each, 5.28, 5.26, 5.28 to 5.26, 5.26, 5.24 fp steps a byte (the
+  default level's walk is the integer one, so little changes there);
+  `baseline_gate pair <main's binary>`: `bench speed pair: head/base
+  decode time 0.9968, median of 7 pairs, range 0.9923 to 1.0008, margin
+  4.0% (PAIR_NOISE_FLOOR): no reading (inside the margin) on AMD EPYC
+  9V74 80-Core Processor`, so no default-level speed is claimed. |
+  Verdict: **accepted** as a cut that costs no bytes: `-4` encodes 15%
+  and decodes 10% faster on these slices at an equal size, for one table
+  and a version bump that retires version 26 before any release (ADR-0063).
+  It is one part of a route, not the route: `-4` reads about 0.1 MB/s
+  decode on these slices against the bar's 1, and the cut takes a quarter
+  of `stretch`'s ceiling (S2-R54: 1.65x encode, 1.85x decode with
+  `stretch` free). What remains of the share is the divide in
+  `p / (1 - p)`, the clamp and the table load, and `squash`'s `exp`, which
+  no entry has priced. Open leads: the same bucket idea for `exp`;
+  `stretch` from a 4096-entry table over a quantized `p`, which moves every
+  probability by more than the last bits and needs its own ratio reading.
+  | **Not measured:** all 12 Silesia files and Canterbury at `-4` (2.5
+  hours a pass), the CLI's `-4` on a CPU other than this one, `-1` to
+  `-3` encode time, `exp`'s share, `research/progress.jsonl` it480
+  to it483.
