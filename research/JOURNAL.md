@@ -13631,35 +13631,6 @@ record.
   CPU but this one, a second timing of any row.
   `research/progress.jsonl` it478.
 
-- S2-A205 | ACCEPTED | Issue #1184 finish line step 2, first slice: a
-  reading of the pinned total `Ir` per decoded byte that gates nothing.
-  Hypothesis: `baseline_gate instructions`, `decode-once` under
-  `valgrind --tool=callgrind --toggle-collect=mothergod::decompress` with
-  `GLIBC_TUNABLES` pinned, prints one figure that repeats to a few parts
-  per million on one runner, the unit S2-A196 found equal on two models. |
-  Mechanism: the mode is the thread's 2026-12-19 repro as a command; the
-  parent reads callgrind's `Collected :` total from stderr and divides by
-  the gate cases' bytes, so no callgrind file is parsed (the choice the
-  thread made, 2026-12-19 12:39). The child decodes each case once where
-  `decode-seconds` decodes five times for a minimum, because an
-  instruction count has none to find. | Measured, main `bc83038`
-  (version 26) with this build, release, rustc 1.100.1, valgrind 3.26.0,
-  glibc 2.43, AMD EPYC 7763 4 cores, the 11 `baseline::cases()` at 50,000
-  bytes, 550,000 decoded bytes: **264,059,883** and **264,060,228**
-  instructions, 480.11 per byte both runs; 345 apart (1.3e-6), 37 s a run
-  wall. S2-A196's 1,441,7xx,xxx is five decodes at `0d19d5f`: 288.3M a
-  decode, and this build reads 8.4% under it because seven `src/` commits
-  between the two (`git log 0d19d5f..bc83038 -- src`) cut decode work, so
-  the two do not compare as one series. | Verdict: **accepted**; a
-  bench-only mode, no `src/`, frame or ratio change.
-  Not finished: the gate still counts seconds. The swap needs `valgrind` on the `ratio` runner, a `.github/workflows/ci.yml`
-  edit this seat cannot push, then `MAX_SLOWDOWN` from the instruction
-  spread and both kernels deleted. **Not measured:** a second CPU model
-  with this mode (S2-A196 read two with the recipe it automates), the
-  `ratio` job's minutes with valgrind in it, a different glibc than 2.43
-  (the runner image's libc is 0.6% of the total when pinned).
-  `research/progress.jsonl` it479.
-
 - S2-A205 | ACCEPTED | Charter #2131 candidate 3, a different `ln` under
   every `stretch`: a bucket table and a short series in place of the
   14-term atanh series, `FORMAT_VERSION` 26 to 27, ADR-0091. Hypothesis
@@ -13879,3 +13850,33 @@ record.
   encode time, whether the 11 KB table costs L1 hits to the context tables
   on a CPU with a smaller L1, 256 nodes per binade. `research/progress.jsonl`
   it486, it487.
+- S2-A209 | ACCEPTED | Issue #1184 finish line step 2, first slice: a
+  reading of the pinned total `Ir` per decoded byte that gates nothing.
+  First written as S2-A205, which cites in #2245 mean; the `ln` table owns
+  S2-A205.
+  Hypothesis: `baseline_gate instructions`, `decode-once` under
+  `valgrind --tool=callgrind --toggle-collect=mothergod::decompress` with
+  `GLIBC_TUNABLES` pinned, prints one figure that repeats to a few parts
+  per million on one runner, the unit S2-A196 found equal on two models. |
+  Mechanism: the mode is the thread's 2026-12-19 repro as a command; the
+  parent reads callgrind's `Collected :` total from stderr and divides by
+  the gate cases' bytes, so no callgrind file is parsed (the choice the
+  thread made, 2026-12-19 12:39). The child decodes each case once where
+  `decode-seconds` decodes five times for a minimum, because an
+  instruction count has none to find. | Measured, main `bc83038`
+  (version 26) with this build, release, rustc 1.100.1, valgrind 3.26.0,
+  glibc 2.43, AMD EPYC 7763 4 cores, the 11 `baseline::cases()` at 50,000
+  bytes, 550,000 decoded bytes: **264,059,883** and **264,060,228**
+  instructions, 480.11 per byte both runs; 345 apart (1.3e-6), 37 s a run
+  wall. S2-A196's 1,441,7xx,xxx is five decodes at `0d19d5f`: 288.3M a
+  decode, and this build reads 8.4% under it because seven `src/` commits
+  between the two (`git log 0d19d5f..bc83038 -- src`) cut decode work, so
+  the two do not compare as one series. | Verdict: **accepted**; a
+  bench-only mode, no `src/`, frame or ratio change.
+  Not finished: the gate still counts seconds. The swap needs `valgrind` on the `ratio` runner, a `.github/workflows/ci.yml`
+  edit this seat cannot push, then `MAX_SLOWDOWN` from the instruction
+  spread and both kernels deleted. **Not measured:** a second CPU model
+  with this mode (S2-A196 read two with the recipe it automates), the
+  `ratio` job's minutes with valgrind in it, a different glibc than 2.43
+  (the runner image's libc is 0.6% of the total when pinned).
+  `research/progress.jsonl` it479.
