@@ -35,6 +35,21 @@ that does not change week to week):
   the daily rows without it. Uniques cannot be re-summed, so the restated
   figure is an upper bound and says so.
 
+## 2026-12-20: Editorial: the read-back time is a measurement, so its band centres on it
+
+#2236. The speed paragraph said Silesia reads back in "about ten seconds";
+`docs/benchmarks/silesia.md` measures 5.6 s (37.881 MB/s over 212 MB). The
+test passed because its band for the phrase ran 5 s to 20 s, which let the
+report sit 0.6 s above the low edge while the sentence overstated it 1.8x.
+
+- **The phrase says six.** A reader comparing it with `xz -9e`'s
+  116 MB/s should not be told the price is nearly double what it is.
+- **The band is 3 s to 12 s, 0.5x to 2x of the phrase**, the rule the
+  compress band beside it follows, so the gate bites at the same distance
+  either side. Rewording alone would have left the next drift unseen.
+- Checked by `cargo test --test claims site_silesia_speed`. No changelog
+  line: the site is not a release artifact.
+
 ## 2026-12-19: Editorial: the README opens with the claim, as `/` does
 
 Closes the "not done, named" line of 2026-12-18's entry: the README's first
