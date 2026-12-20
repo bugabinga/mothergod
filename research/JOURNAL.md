@@ -13610,8 +13610,9 @@ record.
   since, and `-4`'s Silesia size was not re-read here). Every tool's size
   is the same on any runner, so the gap holds although the rates do not
   compare across passes. Rates, for the record: `-4` encodes Canterbury at
-  0.034 MB/s, bzip3 at 4.654, 137x, and no tool among the six is within
-  10x of it. #2131's bar is therefore not re-read by this class. Whether
+  0.034 MB/s; the tools encode it at 6.6x (zstd), 16.6x (brotli), 37.9x
+  (xz) and 137x (bzip3) that rate, so only zstd is within 10x, and it is
+  at 1.4690 b/B, not at `-4`'s size. #2131's bar is therefore not re-read by this class. Whether
   any tool joins the pinned field stays a corpus-policy decision on both
   passes (S2-A203 and this), in its own issue. | Verdict: **accepted** as
   a partial pass B; #2148 stays open for `-4`'s Silesia timing, which
