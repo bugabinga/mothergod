@@ -13463,3 +13463,90 @@ record.
   differ), a table `stretch`'s size or time, the branch-misprediction
   guess behind (b), and whole-walk time through `cm_path::encode` apart
   from the CLI's trials. `research/progress.jsonl` it476.
+
+- S2-A203 | ACCEPTED | Charter #2148 pass A: five tools the published
+  field omits, read beside `-1` to `-3` and xz -9e on both finals in one
+  pass. Hypothesis: a block-sorting or PPM tool reaches `-3`'s size at a
+  multiple of its encode rate, which is the charter's first decision rule.
+  | Mechanism: none changed; a reading. | Measured, main `afeda2b`
+  (version 26), rustc 1.100.1, AMD EPYC 9V45 96-Core Processor, 4 logical
+  cores, one runner, every row serial, one process at a time on stdin and
+  GNU `time -f %M`, `field::measure_processes` (the instrument of
+  `frontier_section`) driven by a scratch binary, deleted with its one
+  `pub` edit to `field.rs`; every row's decode equals its input. One
+  timing per row, none repeated; the published reports keep the quicker of
+  two only for a row that read more than 2x off its neighbour (#2069), and
+  no row here had a neighbour. Corpus: the 12 Silesia files and the 11
+  Canterbury files at the `bench/corpus.toml` pins; a row sums a corpus's
+  files, so a rate is total bytes over total seconds. Versions as run:
+  `bzip2` 1.0.8 `-9`; `brotli` 1.2.0 `-q 11`, default window; `bzip3`
+  1.5.3 `-e`, default 16 MiB block, one thread (user time equals wall time
+  on `dickens`, `-j4` the same); `7-Zip` 26.00 `-t7z -m0=PPMd -mx=9
+  -mmt=1`, archive through a temp file by a shell wrapper in `/tmp`
+  (container header per file included); `zstd` v1.6.0 `--ultra -22
+  --long=31` both ways; `xz` 5.8.3 `-9e`. Silesia, 211,938,580 bytes:
+
+  | row | b/B | encode MB/s | decode MB/s | peak MiB |
+  |---|---|---|---|---|
+  | mothergod -1 | 2.3723 | 9.492 | 39.178 | 358.5 |
+  | mothergod -2 | 2.1960 | 6.411 | 39.632 | 837.6 |
+  | mothergod -3 | 1.9854 | 2.135 | 44.043 | 910.2 |
+  | bzip2 -9 | 2.0575 | 19.824 | 50.204 | 8.5 |
+  | brotli -q 11 | 1.8709 | 0.750 | 322.751 | 238.3 |
+  | bzip3 | **1.7715** | 18.269 | 15.770 | 100.4 |
+  | 7z PPMd -mx=9 | 1.7999 | 8.215 | 7.723 | 264.2 |
+  | zstd --ultra -22 --long=31 | 1.9766 | 2.149 | 525.539 | 1733.9 |
+  | xz -9e | 1.8291 | 2.635 | 145.682 | 567.9 |
+
+  Canterbury, 2,810,784 bytes (a row is 0.1 to 7.5 s in total, process
+  start included, so its rates carry less than Silesia's):
+
+  | row | b/B | encode MB/s | decode MB/s | peak MiB |
+  |---|---|---|---|---|
+  | mothergod -1 | 1.5044 | 7.874 | 46.269 | 9.7 |
+  | mothergod -2 | 1.4088 | 4.501 | 42.555 | 26.4 |
+  | mothergod -3 | 1.3531 | 1.546 | 42.756 | 64.7 |
+  | bzip2 -9 | 1.5447 | 24.842 | 49.655 | 7.8 |
+  | brotli -q 11 | 1.3965 | 0.974 | 109.130 | 55.9 |
+  | bzip3 | **1.3074** | 6.238 | 6.313 | 69.9 |
+  | 7z PPMd -mx=9 | 1.6365 | 9.822 | 9.416 | 18.8 |
+  | zstd --ultra -22 --long=31 | 1.4690 | 0.375 | 72.202 | 1670.4 |
+  | xz -9e | 1.4036 | 2.417 | 74.907 | 45.0 |
+
+  Verdicts, "dominated" meaning some row of this pass is no larger and at
+  least as fast on encode and decode on that corpus (ROADMAP's SPEED rung
+  2 definition), so only this pass's tools count and the published gzip,
+  zstd and xz levels in between are not read here. `-1`: dominated on
+  Silesia by bzip2 -9 (2.0575 against 2.3723 b/B, 19.8 against 9.5 encode,
+  50.2 against 39.2 decode); on the frontier on Canterbury. `-2`:
+  dominated on Silesia by bzip2 -9 the same way; on the frontier on
+  Canterbury. `-3`: dominated on Silesia by xz -9e (1.8291 b/B, 2.635
+  encode, 145.7 decode against 1.9854, 2.135, 44.0); on the frontier on
+  Canterbury, where bzip3 is the only smaller row and decodes at 0.148x.
+  No level is dominated on both finals by this pass, and none is alone:
+  bzip3 is the smallest row on both finals. | Decision rules, written in
+  the charter before these numbers: (1) "smaller than `-3` at five times
+  its encode rate or more" **fires on Silesia**, by bzip3 alone: 10.8%
+  under `-3` and 3.1% under xz -9e at 8.56x `-3`'s encode rate. It misses
+  on Canterbury at 4.03x (3.4% under `-3`). 7z PPMd is 9.3% under `-3` on
+  Silesia at 3.85x, a miss; brotli is smaller than `-3` on Silesia at
+  0.35x, a miss. The class is cheap to encode and dear to decode: bzip3
+  decodes at 0.358x of `-3` on Silesia and 0.148x on Canterbury, PPMd at
+  0.175x and 0.220x, and half of xz -9e's decode in this pass is 72.8 MB/s
+  on Silesia, which neither reaches (15.8 and 7.7). So the reading is
+  evidence about the encode axis of the SPEED ladder and about size, not
+  about M9's decode bar; it goes to #2128 as that, and to the thread after
+  M9. (2) "A tool at `-4`'s size within 10x of its rate" reads from pass
+  B, which is not run: the smallest row here, bzip3 at 1.7715 on Silesia,
+  is 16% over the 1.521 that the published `-4` section reads on another
+  runner, and rates compare within a pass only. (3) Whether any tool joins
+  the pinned field is a corpus-policy decision on both passes' readings,
+  in its own issue after pass B. | Verdict: **accepted** as pass A's
+  reading; #2148 stays open for pass B (`-4` beside the same six, its own
+  runner and session). | **Not measured:** pass B; any CPU but this one;
+  bzip3 at other block sizes or job counts, brotli with a large window,
+  PPMd at other order or memory; why 7z PPMd reads 1.6365 on Canterbury,
+  16.6% over xz -9e there against 1.6% under it on Silesia (its
+  per-file container is 11 headers of a few hundred bytes, which cannot
+  be the whole of it, and the cause is a guess until a reading); a second
+  timing of any row. `research/progress.jsonl` it477.
