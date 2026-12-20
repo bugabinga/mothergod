@@ -1,6 +1,6 @@
 # ADR-0091: `ln` reads a bucket table and a short series; version 27
 
-Status: accepted · Date: 2026-12-20 · Applies ADR-0063 · Serves charter #2131, candidate 3 · `FORMAT_VERSION` 26 to 27
+Status: superseded by ADR-0093 · Date: 2026-12-20 · Applies ADR-0063 · Serves charter #2131, candidate 3 · `FORMAT_VERSION` 26 to 27
 
 ## Context
 

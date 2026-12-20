@@ -11721,6 +11721,9 @@ record.
   27): -15% encode, -10% decode at equal size, full record in its own entry.
   The same cut for `exp` is accepted in S2-A207 (version 28): about -4%
   both ways at equal size, full record in its own entry.
+  `stretch` as an interpolated table, no divide and no `ln`, is accepted
+  in S2-A208 (version 29): about -32% encode and -35% decode at equal
+  size, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -13820,3 +13823,59 @@ record.
   `-4`, a CPU other than this one, `-1` to `-3` encode time, what share of
   the cut is the divide and what is the `2^k` loop. `research/progress.jsonl`
   it485.
+- S2-A208 | ACCEPTED | Charter #2131 candidate 3, `stretch` as an
+  interpolated table: 128 nodes per binade of `q = min(p, 1 - p)` and a
+  linear step in place of the divide and `ln`, `FORMAT_VERSION` 28 to 29,
+  ADR-0093. Hypothesis (S2-A205's open lead, reshaped): `stretch` is still
+  the largest share of `-4`'s walk after S2-A205 and S2-A207, about 22
+  calls a bit, and most of what it costs is not the series but the divide
+  and six `mul_add` calls, each an out-of-line libm `fma` because baseline
+  x86-64 has no `fma` instruction (S2-R43 counts those leaves); a lookup
+  with plain multiply and add keeps the size and cuts both times. |
+  Mechanism: every caller clamps `p` to `[2^-12, 1 - 2^-12]`, so `q` spans
+  eleven binades; the node index is the top bits of `q`'s bit pattern and
+  the fraction its next 32, so there is no divide, no branch and no
+  `fma`; the sign is `copysign` of `p - 1/2`, so oddness is exact. Nodes
+  are `ln(q / (1 - q))` evaluated at compile time from the atanh series,
+  each exact in `q` and `1 - q`; the line between two is within `h^2 / 8`
+  of the curve, `3.1e-5` at 64 nodes and `7.8e-6` at 128, the contract
+  `stretch` loses from `ln`'s 1e-12. `logistic::ln`, its table and its two
+  accuracy tests are deleted with the only caller they had, `cm_path`'s
+  clamping wrapper is deleted because `stretch` saturates itself, and
+  `sse::MIN_PROBABILITY` is `STRETCH_FLOOR`. | Measured, main `2b8627e`,
+  rustc 1.100.1, release, Intel Xeon Platinum 8573C 4 cores (a different
+  model from S2-A205 and S2-A207), `mothergod -4 -c` and `-d -c` through
+  the CLI, user seconds, base and new interleaved. Corpus A: the first
+  524,288 bytes of `cat src/*.rs src/*/*.rs docs/*.md research/JOURNAL.md`
+  at `2b8627e` (a local text sample, not Silesia, whose host answered 403
+  to S2-A207's runner and was not retried): frame **100,419 bytes on
+  both**, encode 24.15, 24.22 before and 16.45, 16.21 after (**-32%**),
+  decode 5.70, 5.69, 5.69 before and 3.69, 3.68, 3.72 after (**-35%**).
+  Corpus B: the first 524,288 bytes of main's release `mothergod` binary:
+  frame **173,542 bytes on both**, encode 30.81, 30.79 before and 20.92,
+  20.98 after (**-32%**), decode 5.77, 5.80, 5.83 before and 3.80, 3.81,
+  3.81 after (**-34%**); both frames decode back to their input. Gates,
+  `baseline_gate measure` on main then `delta` on the keeper: train mean
+  **+0.000000** over 11 cases at the default level and at `--level 4`, every
+  case identical, sealed **+0.000000** over 2 cases at both. `baseline_gate
+  pair <main's gate binary>`: `bench speed pair: head/base decode time
+  1.0007, median of 7 pairs, range 0.9998 to 1.0039, margin 4.0%
+  (PAIR_NOISE_FLOOR): no reading (inside the margin) on INTEL(R)
+  XEON(R) PLATINUM 8573C`, so no default-level speed is claimed (that
+  walk is the integer one); `speed`, three reads each, 4.95, 4.96, 4.95
+  to 4.96, 4.95, 4.96 fp steps a byte. `baseline_gate check` passes. Tries, in order:
+  64 nodes per binade, train mean **+0.000015** at `--level 4` (one case
+  one byte longer) and **+0.000029** at the default level (two cases one
+  byte longer each), the same encode and decode times and frames equal
+  to the byte on both samples, reverted for the policy's train rule, its
+  bytes being single-byte noise of a `3.1e-5` perturbation (it486); 128
+  nodes, the keeper (it487). | Verdict: **accepted** as a cut that costs no
+  bytes: `-4` encodes about 32% and decodes about 35% faster on these two
+  samples at an equal size, for an 11 KB table and a version bump that
+  retires version 28 before any release (ADR-0063). It is a larger part of
+  a route than S2-A205 or S2-A207 and still not the route: `-4` decodes
+  near 0.14 MB/s on these samples against the bar's 1. | **Not measured:**
+  Silesia and Canterbury at `-4`, a CPU other than this one, `-1` to `-3`
+  encode time, whether the 11 KB table costs L1 hits to the context tables
+  on a CPU with a smaller L1, 256 nodes per binade. `research/progress.jsonl`
+  it486, it487.

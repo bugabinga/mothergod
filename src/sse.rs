@@ -41,8 +41,9 @@ const LEARNING_RATE: f64 = 1.0 / 32.0;
 
 /// The smallest probability [`Table::refine`] returns; `1.0` minus this is
 /// the largest. Exactly `0.0` or `1.0` costs infinite bits when wrong, a
-/// claim no table fed by finite evidence may make.
-pub(crate) const MIN_PROBABILITY: f64 = 1.0 / 4096.0;
+/// claim no table fed by finite evidence may make. It is [`stretch`]'s own
+/// floor, so a clamped probability is never distinguished further.
+pub(crate) const MIN_PROBABILITY: f64 = crate::logistic::STRETCH_FLOOR;
 const MAX_PROBABILITY: f64 = 1.0 - MIN_PROBABILITY;
 
 /// `p` clamped to `[MIN_PROBABILITY, MAX_PROBABILITY]`, the one range every
@@ -129,10 +130,9 @@ impl Spacing for Linear {
 /// [`stretch`]'s value at [`MAX_PROBABILITY`], the positive half of the
 /// bounded logit-domain range [`Logit`] spaces its bins across (`stretch`
 /// is odd, so [`MIN_PROBABILITY`]'s value is its negation). Evaluated once
-/// per process rather than a `const`: [`stretch`] calls
-/// [`crate::logistic::ln`], not itself `const fn`, and once rather than
-/// per [`Logit::position`] call because that `ln` was a share of
-/// every literal node's decode (issue #1928).
+/// per process rather than a `const`, because [`stretch`] is not `const fn`,
+/// and once rather than per [`Logit::position`] call because a `stretch`
+/// was a share of every literal node's decode (issue #1928).
 static STRETCH_BOUND: LazyLock<f64> = LazyLock::new(|| stretch(MAX_PROBABILITY));
 
 /// Evenly spaced bins in [`stretch`]-space, concentrating resolution near
