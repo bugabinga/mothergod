@@ -249,12 +249,6 @@ const APM_ORDER2_BITS: u32 = 8;
 /// model's confidence slot, `bucket * 2 + predicted bit`.
 const MATCH_STATES: usize = LENGTH_BUCKETS * 2 + 1;
 
-/// [`logistic::stretch`] of `p` clamped, so its odds ratio stays normal,
-/// the precondition [`logistic::ln`] states.
-fn stretch(p: f64) -> f64 {
-    logistic::stretch(clamp_probability(p))
-}
-
 /// `MurmurHash3`'s `fmix64` finalizer: the one hash every table index goes
 /// through.
 fn mix64(mut h: u64) -> u64 {
@@ -952,7 +946,7 @@ impl CmPath {
         let mut nibble_node = 1usize;
         literal.walk_logit_sse(context, literal_mixer, |mid, literal_p| {
             let mut inputs = [0.0; INPUTS];
-            inputs[0] = stretch(literal_p);
+            inputs[0] = logistic::stretch(literal_p);
 
             // The match input speaks only while the predicted byte is still
             // inside this node's range, so a diverged prediction is silent.
@@ -963,7 +957,7 @@ impl CmPath {
                 if (lo..hi).contains(&predicted_symbol) {
                     bucket = length_bucket(length);
                     let slot = bucket * 2 + usize::from(predicted_symbol >= mid);
-                    inputs[1] = stretch(match_model.confidence.p(slot));
+                    inputs[1] = logistic::stretch(match_model.confidence.p(slot));
                     confidence_slot = Some(slot);
                 }
             }
@@ -971,7 +965,7 @@ impl CmPath {
             if nibble_node == 1 {
                 contexts.claim_nibble(&hashes, node);
             }
-            inputs[2..2 + CONTEXTS].copy_from_slice(&contexts.map(nibble_node, stretch));
+            inputs[2..2 + CONTEXTS].copy_from_slice(&contexts.map(nibble_node, logistic::stretch));
             // Each probability less one half, times [`LINEAR_SCALE`].
             inputs[2 + CONTEXTS..INPUTS - 1]
                 .copy_from_slice(&contexts.map(nibble_node, |p| (p - 0.5) * LINEAR_SCALE));

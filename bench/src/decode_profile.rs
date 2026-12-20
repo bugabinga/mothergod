@@ -15,7 +15,7 @@
 //! (ADR-0088): a `TOKEN_DECISION` frame later in the same chain moves
 //! its sample to [`Stage::TokenModel`]. Inlining is why the chain and
 //! not the symbol: `upper_half_masses` and the walk both compile into
-//! `walk_logit_sse`, and `ln` runs inside both `logistic_mix_node` and
+//! `walk_logit_sse`, and `stretch` runs inside both `logistic_mix_node` and
 //! `Logit::position`, so the symbol alone cannot tell them apart. Callers
 //! beyond the leaf are not read: a release build omits frame pointers, so
 //! `-g`'s chain past the leaf is unreliable, and a libm function an SSE

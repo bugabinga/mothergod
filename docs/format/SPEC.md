@@ -16,7 +16,7 @@ first version a 1.0 build writes, no version is ever retired.
 ```
 offset  size  field
 0       4     magic: 0x4D 0x47 0x44 0x43 ("MGDC")
-4       1     format version (currently 28)
+4       1     format version (currently 29)
 5       1     method byte
 6       ...   payload (method-defined)
 end-4   4     check value: CRC-32 of every byte before it, u32 LE
@@ -56,7 +56,9 @@ the token symbols as binary decisions over the binary range coder (ADR-0088);
 (ADR-0089); 27 replaced the `Cm` model's `ln` with a bucket table and a short
 series, which moves every probability in the last bits (ADR-0091); 28 replaced
 `exp` with a table of 64 steps per binade and a cubic residual, which does the
-same (ADR-0092).
+same (ADR-0092); 29 replaced `stretch`'s divide and `ln` with a table of 128
+nodes per binade and a linear interpolation, which moves every probability by
+up to 8e-6 in the logit domain (ADR-0093).
 
 ## Check value (ADR-0068)
 
