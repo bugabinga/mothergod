@@ -13712,3 +13712,47 @@ record.
   hours a pass), the CLI's `-4` on a CPU other than this one, `-1` to
   `-3` encode time, `exp`'s share, `research/progress.jsonl` it480
   to it483.
+
+- S2-A206 | ACCEPTED | Issue #2177, S2-A202's unread done-when, a
+  reading with no source change. Hypothesis: after S2-A198, S2-A199,
+  S2-A200 and S2-A202 a 180-byte `roundtrip` execution within 10x of
+  release is one cause away, and a profile names it. | Mechanism: the
+  nightly toolchain and `cargo-fuzz` 0.13.2 installed on the runner, so
+  the fuzz build ran for the first time in this thread; `perf record -e
+  cpu-clock -F 5000 -g` on the compress leg, `-runs=100`, with
+  `perf_event_paranoid` lowered to 1 for the run and put back to 4. A
+  temporary `MG_LEG` switch in `fuzz/fuzz_targets/roundtrip.rs`, reverted
+  and not committed, split an execution into compress, decode and writer
+  legs. | Measured, main `baa490b`, Intel Xeon 6975P-C 4 cores, nightly
+  1.103.0 (2026-12-19), the issue's 180 bytes (`printf 'the quick brown
+  fox jumps over the lazy dog. %.0s' 1 2 3 4`). Fuzz `roundtrip`,
+  `-runs=200`, wall per execution: **15.9 ms** (one run of the unmodified
+  target); with the switch, compress alone 13.6 and 14.1 ms, compress and
+  decode 16.4 and 16.7, all three legs 17.0 and 17.1, so compress is
+  about 13.9 ms, decode 2.7, writer 0.4. Release, the same three calls,
+  a scratch crate depending on this one by path, 200 calls three times:
+  329.8, 322.7, 322.4 us, so the issue's ratio reads **52x**, from #2225's
+  12.6x on another CPU: release fell further than the fuzz build did, the
+  moving denominator S2-A199 named. Profile of the compress leg, 9,822
+  samples, all threads: libFuzzer's five compare hooks
+  (`__sanitizer_cov_trace_const_cmp1`, `cmp8`, `const_cmp8`,
+  `const_cmp4`, `cmp4`) are **57%** of them, before `ValueBitMap::AddValue`
+  and the recent-compares table. The remainder by nearest `mothergod`
+  frame, hook time charged to its caller: `parse_rounds` 21.7%,
+  `suffix_common_len` 9.8%, `Order1::entropy` 9.7%, `relax_rep_candidates`
+  8.6%, `try_filled_vec::<u32>` 8.2%, `relax_match_candidate` 5.8%, the
+  match finder's closure 4.0%, `extend_prices` 6.8% across two frames,
+  `rank_by_delta` 2.5%; no frame passes a quarter. | Verdict: **accepted**
+  as a reading; no frame, `FORMAT_VERSION` or ratio moves. What remains of
+  the execution is the encoder's own compute under per-compare
+  instrumentation, spread over the parse, the match search and the filter
+  pick, with no fill or allocation left that stands out (`try_filled_vec`
+  8.2% is the models' slot fills S2-A199 priced, and needs a zero-niche
+  slot to go). The issue's bar, a ratio to release, falls as release
+  gets faster and cannot be met by removing work alone: S2-A199's fuzz-flag
+  probe already read compress at 7.6x release before libFuzzer's runtime
+  hooks ran. The cause #2177 named, the 512 KiB `head` fill, is gone
+  (#2225). **Not measured:** other CPU models, `-1`, `-2`, `-4`, inputs
+  between 180 bytes and 512 (the target's cap, #1865), `frame_recipe` and
+  `frame_mutate`, a build with the hooks stubbed to split instrumentation
+  from the rest. `research/progress.jsonl` it484.
