@@ -62,7 +62,9 @@
 //! `tests/golden/superseded/` is decode-only, unconditionally: fixtures
 //! there are never re-encode-checked regardless of their declared version,
 //! because the whole point of moving one there is that the current encoder
-//! no longer produces it.
+//! no longer produces it. Before the first release a bump retires the old
+//! version and `bump_fixtures` deletes the pairs there that name it, since
+//! they decode no more; from the first release they stay.
 
 use std::fs;
 use std::path::{Path, PathBuf};
