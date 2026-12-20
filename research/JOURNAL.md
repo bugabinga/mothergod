@@ -13728,12 +13728,14 @@ record.
   fox jumps over the lazy dog. %.0s' 1 2 3 4`). Fuzz `roundtrip`,
   `-runs=200`, wall per execution: **15.9 ms** (one run of the unmodified
   target); with the switch, compress alone 13.6 and 14.1 ms, compress and
-  decode 16.4 and 16.7, all three legs 17.0 and 17.1, so compress is
-  about 13.9 ms, decode 2.7, writer 0.4. Release, the same three calls,
-  a scratch crate depending on this one by path, 200 calls three times:
-  329.8, 322.7, 322.4 us, so the issue's ratio reads **52x**, from #2225's
-  12.6x on another CPU: release fell further than the fuzz build did, the
-  moving denominator S2-A199 named. Profile of the compress leg, 9,822
+  decode 16.4 and 16.7, all three legs 17.0 and 17.1 (the switch itself
+  adds about 1.1 ms over the unmodified 15.9), so in that build compress
+  is about 13.9 ms of 17.0, decode 2.7, writer 0.4 to 0.6. Release, the
+  same three calls, a scratch crate depending on this one by path, 200
+  calls three times: 329.8, 322.7, 322.4 us, so the issue's ratio, the
+  unmodified 15.9 ms over those, reads **49x** (48.2 to 49.3), from
+  #2225's 12.6x on another CPU: release fell further than the fuzz build
+  did, the moving denominator S2-A199 named. Profile of the compress leg, 9,822
   samples, all threads: libFuzzer's five compare hooks
   (`__sanitizer_cov_trace_const_cmp1`, `cmp8`, `const_cmp8`,
   `const_cmp4`, `cmp4`) are **57%** of them, before `ValueBitMap::AddValue`
@@ -13749,9 +13751,11 @@ record.
   pick, with no fill or allocation left that stands out (`try_filled_vec`
   8.2% is the models' slot fills S2-A199 priced, and needs a zero-niche
   slot to go). The issue's bar, a ratio to release, falls as release
-  gets faster and cannot be met by removing work alone: S2-A199's fuzz-flag
-  probe already read compress at 7.6x release before libFuzzer's runtime
-  hooks ran. The cause #2177 named, the 512 KiB `head` fill, is gone
+  gets faster. Hypothesis, not measured: it is not met by removing work
+  alone, because S2-A199's fuzz-flag probe (ASan, coverage, trace-compares,
+  README bytes, Xeon Platinum 8573C) read compress at 7.6x release, and
+  the instrumentation is a floor under any ratio; whether the runtime
+  hooks were absent there that entry does not say. The cause #2177 named, the 512 KiB `head` fill, is gone
   (#2225). **Not measured:** other CPU models, `-1`, `-2`, `-4`, inputs
   between 180 bytes and 512 (the target's cap, #1865), `frame_recipe` and
   `frame_mutate`, a build with the hooks stubbed to split instrumentation
