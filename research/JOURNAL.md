@@ -13407,3 +13407,59 @@ record.
   largest count, so a 16 KiB constant input prices 16,384 counts once, an
   upper bound of about 200 us not timed), Silesia encode time, other CPU
   models. `research/progress.jsonl` it475.
+
+- S2-R54 | REJECTED | Charter #2131 candidate 3, the `ln` under every
+  `stretch`: two exact cuts and the ceiling of a free one. Hypothesis:
+  `-4`'s walk makes about 30 `stretch` calls a bit (6 literal experts, the
+  literal's own calibration, the literal and match inputs, the 20 hashed
+  contexts, the outer calibration's position), each a 14-term series
+  with a divide a term, so the divider bounds it, and (a) packing the
+  divides or (b) skipping the series for a fresh slot's exact one half
+  cuts the walk with every frame unchanged. | Mechanism: (a) `ln`'s loop
+  split into three passes, the terms by repeated multiply, the quotients
+  over the constant odd denominators, the sum by plain `+` from `0.0` in
+  order, so the compiler emits `divpd`; (b) `stretch` returns `0.0` at
+  `p == 0.5`, the value `ln(1.0)` computes bit for bit. A scratch counter
+  in `Contexts::map` read how often a slot is fresh. The ceiling swapped
+  `stretch` for `(p - 0.5) * 8.0`, which moves the model and so its size,
+  and read time only. Every edit is reverted; this entry is the trace. |
+  Measured, main `f0c9ec0`, version 26, rustc 1.100.1, AMD EPYC 9V45 4
+  cores, release. Corpus: the first 1,048,576 bytes of `cat src/*.rs
+  src/*/*.rs docs/*.md research/JOURNAL.md` at that commit (a local text
+  sample, not Silesia, whose host answered 403 here). (a) `stretch` over
+  20,000,000 calls on 4,096 probabilities between 0.001 and 0.999: 17.1
+  ns before, **17.0 and 17.0** after, the result bit for bit equal to the
+  old loop's on 200,000,000 random inputs and eight edge values, `divpd`
+  present in the build. (b) 20.6% of the contexts' slot reads are exactly
+  one half (17,317,834 of 83,886,080 reads, 262,144 bytes of the corpus
+  through `cm_path::encode`, both transforms of the map counted); `-4`
+  through the CLI, user seconds, two rounds interleaved: encode 48.92 and
+  47.49 against 47.95 and 47.67 for main, decode 11.13 and 11.06 against
+  11.15 and 11.34, frames byte-identical and decoding back. Ceiling, same
+  corpus, `-4` through the CLI: encode **49.4 and 50.6 s, 29.6 and 30.6 s**
+  with `stretch` free, 1.65x; decode **11.9 and 12.0 s, 6.3 and 6.6 s**,
+  1.85x; the surrogate's frame is 210,693 bytes against 199,274. |
+  Verdict: **rejected**, both cuts and the route. (a) The divides are not
+  the bound: a call's chain is the term multiplies, then the sum's adds,
+  about a hundred cycles of latency that the reorder window overlaps two
+  or three deep, and the instruction count the same. (b) Saves nothing
+  readable although a fifth of the calls vanish; why is a guess, a
+  data-dependent branch taken one time in five costing what the series
+  saves, and not measured. The decomposition is the finding: `stretch` is
+  about **40% of `-4`'s encode and 46% of its decode**, a larger part than
+  S2-A201's calibration (26%) and S2-R53's 20 contexts (44%, of which the
+  stretches are most), and it is a part no exact change reaches, because
+  every `ln` result must stay bit for bit (version 26's frames). The
+  next cut is a different `stretch`, a table or an approximation, which
+  moves every probability, so it is a `FORMAT_VERSION` bump under its own
+  ADR and a ratio reading first. Its ceiling is 1.65x encode and 1.85x
+  decode against the bar's 11x (`-4` reads 0.089 MB/s decode on Silesia,
+  S2-R53), so it is one part of a route and not a route: S2-R53's
+  pruning (1.8x at most) overlaps it, the contexts' stretches sit in both,
+  so the two together stay under their product, about 3x, still short, and
+  candidate 5 waits on #2148 as before. | **Not measured:** Silesia and
+  Canterbury, any CPU but this one, whether the surrogate's model changes
+  the walk's own cost (its frame is 5.7% larger, so branch behaviour may
+  differ), a table `stretch`'s size or time, the branch-misprediction
+  guess behind (b), and whole-walk time through `cm_path::encode` apart
+  from the CLI's trials. `research/progress.jsonl` it476.
