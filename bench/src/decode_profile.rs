@@ -48,7 +48,7 @@ pub enum Stage {
     /// The literal bit of either range decoder: the dividing one
     /// (`-4`'s path) and the binary one (`-3`'s literals since version 23).
     BitDecode,
-    /// The literal model's remaining work: `exp`, `pow2`, bank update.
+    /// The literal model's remaining work: `exp`, bank update.
     LiteralRest,
     /// The float functions of `compiler_builtins`, inline or called.
     Libm,
@@ -187,7 +187,6 @@ pub const RULES: &[(&[&str], Stage)] = &[
     (&["BinaryDecoder", "decode"], Stage::BitDecode),
     (&["decode_bit"], Stage::BitDecode),
     (&["exp"], Stage::LiteralRest),
-    (&["pow2"], Stage::LiteralRest),
     (&["expert_estimates"], Stage::LiteralRest),
     (&["Literal", "update"], Stage::LiteralRest),
     (&["floor"], Stage::Libm),
@@ -1237,7 +1236,7 @@ start:
         );
         assert_eq!(
             rows[7],
-            "| literal: `exp`, `pow2`, `expert_estimates`, `Literal::update` \
+            "| literal: `exp`, `expert_estimates`, `Literal::update` \
              | 2 | src/lib.rs:805 (2) |",
             "{table}"
         );

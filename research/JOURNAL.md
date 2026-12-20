@@ -11719,6 +11719,8 @@ record.
   S2-A201 locates a probability once per node for them, byte-identical.
   Candidate 3's `ln` as a bucket table is accepted in S2-A205 (version
   27): -15% encode, -10% decode at equal size, full record in its own entry.
+  The same cut for `exp` is accepted in S2-A207 (version 28): about -4%
+  both ways at equal size, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -13762,3 +13764,59 @@ record.
   between 180 bytes and 512 (the target's cap, #1865), `frame_recipe` and
   `frame_mutate`, a build with the hooks stubbed to split instrumentation
   from the rest. `research/progress.jsonl` it484.
+
+- S2-A207 | ACCEPTED | Charter #2131 candidate 3, a different `exp` under
+  `squash` and the literal weight update: 64 steps per binade from a table
+  and a cubic residual in place of a degree-7 series and a `2^k` loop,
+  `FORMAT_VERSION` 27 to 28, ADR-0092. Hypothesis (S2-A205's open lead):
+  `exp` runs about eight times a bit on `-4`'s walk (the mixer's `squash`
+  and six weight updates, plus the literal's own `squash`), its range
+  reduction divides and its `2^k` is a loop with a branch, so the same
+  table idea cuts both times at an equal size. | Mechanism: `x = n s + r`
+  with `s = ln(2) / 64`, `n` from a multiply by `64 / ln(2)` and
+  `nearest`, `|r| <= s / 2`; `2^(n >> 6)` is an exponent field built from
+  the bits, `2^((n & 63) / 64)` one load from a `static` evaluated at
+  compile time, `e^r` three terms, first omitted `r^4 / 24` below 4e-11,
+  against the old series' 2.5e-8. Entry 0 is exactly 1, so `exp(0)` is
+  exactly 1. | Measured, main `a4db3af`, rustc 1.100.1, release, AMD EPYC
+  7763 4 cores, `mothergod -4 -c` and `-d -c` through the CLI, user
+  seconds, base and new interleaved. Corpus A: the first 524,288 bytes of
+  `cat src/*.rs src/*/*.rs docs/*.md research/JOURNAL.md` at that commit
+  (a local text sample, not Silesia, whose host answered 403 from this
+  runner on 2026-12-20): frame **100,354 bytes on both**, encode 22.80 and
+  23.37 s before, 21.96 and 22.19 after (**-4.4%**), decode 5.26, 5.27,
+  5.28, 5.29, 5.40 before and 5.11, 5.05, 5.06, 5.10, 5.17 after
+  (**-3.8%**). Corpus B: the first 524,288 bytes of main's release
+  `mothergod` binary: frame **173,540 bytes on both**, encode 28.99, 29.04,
+  29.67 before and 28.21, 28.31, 28.49 after (**-3.1%**), decode 5.39,
+  5.40, 5.71 before and 5.27, 5.29, 5.32 after (**-3.8%**); every frame
+  decoded back to its input. Accuracy: `exp` within 1e-9 relative of
+  `f64::exp` over the clamped range, at every range-reduction tie and a
+  0.001 sweep, and exactly 1 at zero; the test that pinned `exp` to the old
+  implementation's bits is replaced by those two. Gates, `baseline_gate
+  measure` on main then `delta` on the keeper: train mean **+0.000000**
+  over 11 cases at the default level, **-0.000015** at `--level 4` (one case,
+  `entropy_ladder_h1`, 0.00016 lower, none higher), sealed **+0.000000**
+  over 2 cases at both. `speed`, three reads each, interleaved, 5.31,
+  5.32, 5.35 to 5.30, 5.30, 5.46 fp steps a byte (the default level's walk
+  is the integer one, and the last head read is noise: the medians are
+  5.32 and 5.30). The coded stream of `cm_path`'s mixed-input pin
+  keeps its length, 66,673 bytes, and its CRC moves. `baseline_gate pair
+  <main's binary>`: `bench speed pair: head/base decode time 1.0029,
+  median of 7 pairs, range 0.9930 to 1.0069, margin 4.0%
+  (PAIR_NOISE_FLOOR): no reading (inside the margin) on AMD EPYC 7763
+  64-Core Processor`, so no default-level speed is claimed (that walk is
+  the integer one). `bump_fixtures`: 14 golden pairs re-recorded at equal
+  lengths, 25 adversarial seeds re-stamped; `write` held 10 baseline cases
+  at values below what main already measures, a drift this change did not
+  make (its delta at the default level is zero). | Verdict: **accepted**
+  as a cut that costs no bytes: `-4` encodes about 4% and decodes about 4%
+  faster on these two samples at an equal size, for a table and a version
+  bump that retires version 27 before any release (ADR-0063). It is a
+  small part of a route: `exp` is a fraction of `stretch`'s share, and
+  `-4` stays near 0.1 MB/s decode against the bar's 1. Open leads: the
+  4096-entry `stretch` table over a quantized `p` (S2-A205), still needing
+  its own ratio reading. | **Not measured:** Silesia and Canterbury at
+  `-4`, a CPU other than this one, `-1` to `-3` encode time, what share of
+  the cut is the divide and what is the `2^k` loop. `research/progress.jsonl`
+  it485.

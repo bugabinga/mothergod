@@ -112,59 +112,77 @@ const MIN_DENOMINATOR: f64 = 1e-9;
 /// clamp a borderline gradient lands on.
 const EXP_ARG_LIMIT: f64 = 30.0;
 
+/// Sub-intervals of one binade [`exp`] splits its argument into, as a
+/// power of two: `x = (64 k + j) * ln(2) / 64 + r` with `|r| <= ln(2) / 128`.
+const EXP_STEP_BITS: u32 = 6;
+const EXP_STEPS: u32 = 1 << EXP_STEP_BITS;
+
+/// `ln(2) / 64`, [`exp`]'s step.
+const EXP_STEP: f64 = std::f64::consts::LN_2 / EXP_STEPS as f64;
+
+/// `64 / ln(2)`: the multiply that replaces a divide by [`EXP_STEP`].
+const EXP_STEPS_PER_NEPER: f64 = EXP_STEPS as f64 / std::f64::consts::LN_2;
+
+/// `2^(j / 64)` for `j` in `0..64`, evaluated at compile time with IEEE-754
+/// basic operations, so a lookup is one load and no first-use check. Entry
+/// 0 is exactly `1`, which keeps `exp(0) == 1`.
+static EXP_TABLE: [f64; EXP_STEPS as usize] = exp_table();
+
+const fn exp_table() -> [f64; EXP_STEPS as usize] {
+    let mut table = [1.0; EXP_STEPS as usize];
+    let mut j = 1;
+    while j < EXP_STEPS as usize {
+        #[allow(clippy::cast_precision_loss, reason = "j < 64, exact in f64")]
+        let x = j as f64 * EXP_STEP;
+        // Taylor to `x^29`: `x <= ln(2)`, so the first omitted term is
+        // below `1e-30`.
+        let mut term = 1.0;
+        let mut sum = 1.0;
+        let mut n = 1;
+        while n < 30 {
+            #[allow(clippy::cast_precision_loss, reason = "n < 30, exact in f64")]
+            let divisor = n as f64;
+            term = term * x / divisor;
+            sum += term;
+            n += 1;
+        }
+        table[j] = sum;
+        j += 1;
+    }
+    table
+}
+
 /// `e^x`, built from IEEE-754 basic operations only (`+ - * /`,
-/// comparisons, and [`nearest`]): no libm call at all, so
+/// comparisons, [`nearest`] and bit manipulation): no libm call at all, so
 /// [`Literal::update`] computes the identical mixing weight on every
 /// platform whether it runs on the encode or the decode path (ADR-0024).
 ///
 /// Not a general-purpose `exp`: the argument is clamped to
 /// `[-EXP_ARG_LIMIT, EXP_ARG_LIMIT]` first (see that constant's doc for
-/// why the clamp never changes the caller's outcome). Classic range
-/// reduction from there: `x = k*ln(2) + r` with `|r| <= ln(2)/2`, so the
-/// polynomial only ever evaluates near zero, where a degree-7 Taylor
-/// series is accurate to within `~2.5e-8`; `2^k` is exact repeated
-/// doubling (`pow2`), never a `powi` call.
+/// why the clamp never changes the caller's outcome). Then `x = n * s + r`
+/// with `s = ln(2) / 64`, `n` the nearest integer to `x / s` and `|r| <=
+/// s / 2 < 0.0055`, and `e^x = 2^(n >> 6) * 2^((n & 63) / 64) * e^r`: the
+/// first factor is an exponent field, the second one load from
+/// [`EXP_TABLE`], the third a cubic Taylor series whose first omitted term,
+/// `r^4 / 24`, is below `4e-11` relative. No branch and no divide.
 pub(crate) fn exp(x: f64) -> f64 {
     let x = x.clamp(-EXP_ARG_LIMIT, EXP_ARG_LIMIT);
-    let k = nearest(x / std::f64::consts::LN_2);
+    let steps = nearest(x * EXP_STEPS_PER_NEPER);
     #[allow(
         clippy::cast_precision_loss,
-        reason = "|k| <= 44 (see the cast below): exact in f64"
+        reason = "|steps| <= 2,771 (see the clamp), exact in f64"
     )]
-    let r = x - k as f64 * std::f64::consts::LN_2;
-    let poly = 1.0
-        + r * (1.0
-            + r * (1.0 / 2.0
-                + r * (1.0 / 6.0
-                    + r * (1.0 / 24.0
-                        + r * (1.0 / 120.0 + r * (1.0 / 720.0 + r * (1.0 / 5040.0)))))));
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "k = round(x / ln2) with |x| <= EXP_ARG_LIMIT (30), so |k| <= 44: always fits i32"
-    )]
-    let k = k as i32;
-    poly * pow2(k)
-}
-
-/// `2^k` for integer `k`, by exact repeated doubling (multiplying by
-/// exactly `2.0`, which has no rounding error) instead of a `powi` call.
-/// `exp` only ever passes `|k| <= 44`, far below where this would
-/// overflow.
-fn pow2(k: i32) -> f64 {
-    if k < 0 {
-        return 1.0 / pow2(-k);
-    }
-    let mut result = 1.0;
-    let mut base = 2.0;
-    let mut remaining = k;
-    while remaining > 0 {
-        if remaining & 1 == 1 {
-            result *= base;
-        }
-        base *= base;
-        remaining >>= 1;
-    }
-    result
+    let residual = x - steps as f64 * EXP_STEP;
+    let poly = 1.0 + residual * (1.0 + residual * (1.0 / 2.0 + residual * (1.0 / 6.0)));
+    // `steps >> 6` floors and `steps & 63` is its non-negative remainder,
+    // for negative `steps` too (arithmetic shift, two's complement).
+    let k = steps >> EXP_STEP_BITS;
+    let slot =
+        usize::try_from(steps & i64::from(EXP_STEPS - 1)).expect("a masked index is non-negative");
+    // `|k| <= 44`, so the biased exponent is in `979..=1067`: a normal
+    // power of two.
+    let scale = f64::from_bits(u64::try_from(k + 1023).expect("a normal exponent") << 52);
+    EXP_TABLE[slot] * poly * scale
 }
 
 /// `1 << 32` as a float, the fixed-point scale [`Literal::mix`] blends
