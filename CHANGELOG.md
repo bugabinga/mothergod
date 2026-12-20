@@ -281,7 +281,7 @@ release.
   Platinum 8573C), at the same size to the byte, because the mixer's logit reads
   an interpolated table instead of a divide and a logarithm. A file an earlier
   build wrote no longer decodes and must be re-compressed. `FORMAT_VERSION` 28
-  to 29, ADR-0093.
+  to 29, ADR-0093 (#2254).
 - perf: decompressing `-3` output takes less time, `head decode time
   -25.1%` on the speed gate's cases on one AMD EPYC 7763
   (`baseline_gate pair`), because each literal bit mixes two experts with
