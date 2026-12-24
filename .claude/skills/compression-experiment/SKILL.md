@@ -154,12 +154,13 @@ models (S1-L6).
   `delta` refuses a file `measure` wrote with other options (S2-A149). A
   candidate that changes what `decode` does has no try (route step 3)
   and takes the keeper alone.
-- Rate of a chartered class, an unwired walk's decode cost (charter
-  #1922's class (b)): `bit_mix_rate -- measure > <champion file>` in a
-  release build on the champion, then `bit_mix_rate -- verdict
-  <champion file>` on the try, both on one CPU model; the try passes
-  when it prints `falls_past_margin: Some(true)`, and `None`, two
-  models, is no verdict (S2-A161, S2-A163).
+- Rate of the wired walk's lanes: `bit_mix_rate -- measure --lanes <n> >
+  <champion file>` in a release build on the champion, then
+  `bit_mix_rate -- verdict <champion file>` on the try, both on one CPU
+  model; the try passes when it prints `falls_past_margin: Some(true)`,
+  and `None`, two models, is no verdict (S2-A161, S2-A163). An unwired
+  walk has no rate driver since S2-A213: pair it against `BitMix` in
+  `bench/src/bit_mix.rs` first, by the capability route.
 
 ## Loop
 
