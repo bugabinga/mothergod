@@ -165,10 +165,15 @@ is the charter (#1922), whose question 2 left the train driver on
 2026-12-16 because five weeks of cuts there never moved the published
 share, and whose class (b) literals are wired as version 23 (#2124). A
 rejection of every route re-decides the bar under a superseding ADR, which
-rewrites this section. That clause fired on 2026-12-19 (S2-R52): the
-last item, #2183, waits on the operator's choice of decode bar, so no M9
-item is pickable and the heartbeat works product issues by its ladder
-until the choice lands. While M9 is open the BDFL's own queue ships only
+rewrites this section. That clause fired on 2026-12-19 (S2-R52) for the
+literal walk, and the bar went to the operator on #2183. On 2026-12-24
+concurrent frame decode (S2-A214) opened a route the clause had not
+counted: frames decode on separate cores, so the share moves without
+touching the walk. The operator's pick holds until the frame-size
+charter (#2273) reads, and the share counts only once the CLI delivers
+it (#2271). A share earned on several cores counts toward the bar, as
+encode's two always have, with the cores named wherever the rate is
+published. While M9 is open the BDFL's own queue ships only
 bugs and ready-to-ship items, so the subscription goes to the bar.
 Done when the last item closes and /status reads the bar met on both
 finals.
