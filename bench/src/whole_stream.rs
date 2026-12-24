@@ -112,7 +112,6 @@ where
 mod tests {
     use super::*;
     use crate::baseline;
-    use mothergod::literal::Literal;
 
     /// Bits one byte costs under a model that knows nothing.
     const FLAT_BITS: f64 = 8.0;
@@ -188,23 +187,23 @@ mod tests {
         assert!(delta.abs() < 1e-12, "got {delta}");
     }
 
-    /// The six shipped experts over the whole stream, the charter's first
-    /// try, run through the driver end to end on a case where the answer
-    /// is known in sign: bytes that cost under 8 bits each through the
-    /// model must land the candidate below the flat price, and the same
-    /// model must cost more than the champion's LZ on a long repeat. The
-    /// period is longer than any delta stride `pick` tries, so no filter
-    /// turns the repeat into a run.
+    /// The shipped literal model over the whole stream, run through the
+    /// driver end to end on a case where the answer is known in sign: bytes
+    /// that cost under 8 bits each through the model must land the
+    /// candidate below the flat price, and the same model must cost more
+    /// than the champion's LZ on a long repeat. The period is longer than
+    /// any delta stride `pick` tries, so no filter turns the repeat into a
+    /// run.
     #[test]
-    fn six_experts_over_the_whole_stream_price_a_repeat_above_the_real_bitstream() {
+    fn the_literal_model_over_the_whole_stream_prices_a_repeat_above_the_real_bitstream() {
         let sentence: &[u8] = b"the quick brown fox jumps over the lazy dog; pack my box with \
             five dozen liquor jugs. sphinx of black quartz, judge my vow. ";
         assert!(sentence.len() > 96, "past `select`'s widest delta stride");
         let data: Vec<u8> = sentence.iter().copied().cycle().take(20_000).collect();
 
         let delta = case_delta_vs_real_bitstream(&data, || {
-            let mut model = Literal::new();
-            move |context, _, byte| model.ideal_cost_bits_sse(context, byte)
+            let mut price = literal_pairing::champion();
+            move |context, _, byte| price(context, byte)
         });
         let flat_delta = case_delta_vs_real_bitstream(&data, || |_, _, _| FLAT_BITS);
 
@@ -218,10 +217,8 @@ mod tests {
     #[test]
     fn the_standard_pairing_reads_the_same_cases_as_the_literal_pairing() {
         let report = train_and_sealed_vs_real_bitstream(|| |_, _, _| FLAT_BITS);
-        let literal_report = literal_pairing::train_and_sealed_delta_bpb(
-            || |_: &mut Literal, _, _| 0.0,
-            || |_: &mut Literal, _, _| 0.0,
-        );
+        let literal_report =
+            literal_pairing::train_and_sealed_delta_bpb(|| |_, _| 0.0, || |_, _| 0.0);
 
         let names = |r: &PairingReport| -> Vec<&'static str> {
             r.train.iter().chain(&r.sealed).map(|c| c.name).collect()

@@ -2,10 +2,10 @@ use super::*;
 
 /// Minimal order-0 adaptive frequency table: just enough to drive
 /// [`Encoder`]/[`Decoder`] round-trip tests without depending on the
-/// real entropy models this coder supports ([`crate::literal::Literal`],
-/// `JOURNAL` S2-D2). Mirrors the shape the
-/// archive's own `Model` uses (`research/imports/session-1/mothergod.rs`):
-/// a frequency per symbol, updated after every code.
+/// real entropy models this coder supports (`JOURNAL` S2-D2). Mirrors the
+/// shape the archive's own `Model` uses
+/// (`research/imports/session-1/mothergod.rs`): a frequency per symbol,
+/// updated after every code.
 struct FreqTable {
     freq: Vec<u32>,
     total: u32,

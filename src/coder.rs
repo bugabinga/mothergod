@@ -139,8 +139,8 @@ impl Encoder {
     }
 
     /// Codes `bit` at `probability_of_one` (the caller's estimate that the
-    /// bit is `1`), quantized into a fixed-point threshold: the primitive an
-    /// [`crate::sse::Sse`]-calibrated binary decision needs.
+    /// bit is `1`), quantized into a fixed-point threshold: the primitive a
+    /// [`crate::sse::LogitSse`]-calibrated binary decision needs.
     pub fn encode_bit(&mut self, bit: bool, probability_of_one: f64) {
         let threshold = quantize_probability(probability_of_one);
         let (cum_low, cum_high) = threshold_range(bit, threshold);

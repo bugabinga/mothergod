@@ -14,9 +14,9 @@
 //! `decode`, which both the literal walk and the token decisions call
 //! (ADR-0088): a `TOKEN_DECISION` frame later in the same chain moves
 //! its sample to [`Stage::TokenModel`]. Inlining is why the chain and
-//! not the symbol: `upper_half_masses` and the walk both compile into
-//! `walk_logit_sse`, and `stretch` runs inside both `logistic_mix_node` and
-//! `Logit::position`, so the symbol alone cannot tell them apart. Callers
+//! not the symbol: the binary coder's `decode` compiles into both the walk
+//! and `Decisions::decode`, and `stretch` into `Logit::position` and every
+//! table it builds, so the symbol alone cannot tell them apart. Callers
 //! beyond the leaf are not read: a release build omits frame pointers, so
 //! `-g`'s chain past the leaf is unreliable, and a libm function an SSE
 //! function calls out of line counts as [`Stage::Libm`], not as SSE
@@ -38,17 +38,12 @@ pub enum Stage {
     /// The literal model's SSE per node: locating the bin pair, reading it,
     /// nudging it.
     Sse,
-    /// The literal model's six-expert logistic mix per node.
-    Mix,
-    /// Each expert's bank mass over a bit-tree node's upper half.
-    UpperMasses,
-    /// The bit-tree walk: squash, gradients, and the loop around the SSE
-    /// call.
+    /// The bit-tree walk: slots, mix, squash and the weight update.
     Walk,
     /// The literal bit of either range decoder: the dividing one
     /// (`-4`'s path) and the binary one (`-3`'s literals since version 23).
     BitDecode,
-    /// The literal model's remaining work: `exp`, bank update.
+    /// The literal model's remaining work: `exp`.
     LiteralRest,
     /// The float functions of `compiler_builtins`, inline or called.
     Libm,
@@ -70,10 +65,8 @@ pub enum Stage {
 
 impl Stage {
     /// Every stage, in the order the table prints.
-    pub const ALL: [Stage; 13] = [
+    pub const ALL: [Stage; 11] = [
         Stage::Sse,
-        Stage::Mix,
-        Stage::UpperMasses,
         Stage::Walk,
         Stage::BitDecode,
         Stage::LiteralRest,
@@ -90,12 +83,7 @@ impl Stage {
     #[must_use]
     pub const fn area(self) -> &'static str {
         match self {
-            Stage::Sse
-            | Stage::Mix
-            | Stage::UpperMasses
-            | Stage::Walk
-            | Stage::BitDecode
-            | Stage::LiteralRest => "literal",
+            Stage::Sse | Stage::Walk | Stage::BitDecode | Stage::LiteralRest => "literal",
             Stage::Libm => "libm",
             Stage::TokenModel | Stage::OffsetBits => "token",
             Stage::Copy => "copy",
@@ -133,13 +121,9 @@ impl Stage {
     #[must_use]
     pub const fn class(self) -> Option<TokenClass> {
         match self {
-            Stage::Sse
-            | Stage::Mix
-            | Stage::UpperMasses
-            | Stage::Walk
-            | Stage::BitDecode
-            | Stage::LiteralRest
-            | Stage::Libm => Some(TokenClass::Literal),
+            Stage::Sse | Stage::Walk | Stage::BitDecode | Stage::LiteralRest | Stage::Libm => {
+                Some(TokenClass::Literal)
+            }
             Stage::TokenModel | Stage::OffsetBits | Stage::Copy => Some(TokenClass::Copy),
             Stage::Libc | Stage::Kernel | Stage::Rest => None,
         }
@@ -176,19 +160,12 @@ pub enum TokenClass {
 pub const RULES: &[(&[&str], Stage)] = &[
     (&["locate"], Stage::Sse),
     (&["Logit", "position"], Stage::Sse),
-    (&["refine_then_update"], Stage::Sse),
-    (&["logistic_mix_node"], Stage::Mix),
-    (&["upper_half_masses"], Stage::UpperMasses),
-    (&["walk_nodes"], Stage::Walk),
-    (&["walk_logit_sse"], Stage::Walk),
     // The default level's literal path since version 23 (ADR-0085): the
     // class (b) walk and the division-free coder it reads its bits from.
     (&["BitMix", "walk"], Stage::Walk),
     (&["BinaryDecoder", "decode"], Stage::BitDecode),
     (&["decode_bit"], Stage::BitDecode),
     (&["exp"], Stage::LiteralRest),
-    (&["expert_estimates"], Stage::LiteralRest),
-    (&["Literal", "update"], Stage::LiteralRest),
     (&["floor"], Stage::Libm),
     (&["round"], Stage::Libm),
     (&["fma"], Stage::Libm),
@@ -799,12 +776,15 @@ mod tests {
 
     /// Five samples as `perf script -F ip,sym,dso,period --inline` printed
     /// them for a `perf record -g` decode (perf 7.0.14), binary path cut.
-    /// The second's leaf is in the kernel under a libc caller; the third's
-    /// chain resolves through `ln` and `stretch` to `locate`.
+    /// The first is built, not recorded: its recorded walk left main with
+    /// the six-expert model (issue #2260), and a slot update inlined into
+    /// the class (b) walk stands in. The second's leaf is in the kernel
+    /// under a libc caller; the third's chain resolves through `ln` and
+    /// `stretch` to `locate`.
     const SCRIPT: &str = "   1001001 \n\
-\t    5a2aff2aa5e9 upper_half_masses (inlined)\n\
-\t    5a2aff2aa5e9 walk_logit_sse<mothergod::literal::{impl#5}::decode_logit_sse::{closure_env#0}> (inlined)\n\
-\t    5a2aff2aa5e9 <mothergod::literal::Literal>::decode_logit_sse (mothergod)\n\
+\t    5a2aff2aa5e9 <mothergod::literal::bit_mix::Slots>::update (inlined)\n\
+\t    5a2aff2aa5e9 <mothergod::literal::bit_mix::BitMix>::walk::<mothergod::codec::VecSink::literal::{closure#0}> (inlined)\n\
+\t    5a2aff2aa5e9 mothergod::codec::decode_tokens::<mothergod::codec::VecSink> (mothergod)\n\
 \t    74bc05946010 [unknown] ([unknown])\n\
 \n\
 \n\
@@ -827,14 +807,12 @@ mod tests {
 \t    5a2aff29cf30 fold<u8, u32, mothergod::crc32::crc32::{closure_env#0}> (inlined)\n\
 \t    5a2aff29cf30 crc32 (inlined)\n\
 \t    5a2aff29cf30 <mothergod::Frames as core::iter::traits::iterator::Iterator>::next (mothergod)\n\
-\t    5a2aff29d000 <mothergod::literal::Literal>::decode_logit_sse (mothergod)\n";
+\t    5a2aff29d000 mothergod::codec::decode_tokens::<mothergod::codec::VecSink> (mothergod)\n";
 
     /// The SSE leaf chains of a `-3` decode after #1970 (perf 7.0.14,
     /// binary path cut, #1973): `Logit::position` out of line, under it
-    /// `ln` and `stretch` or `split_position` inlined, and `interpolate`
-    /// and `learn` inlined into `refine_then_update`. The last sample is
-    /// built, not recorded: `refine_then_update` inlined into the walk,
-    /// whose frame must not claim it.
+    /// `ln` and `stretch` or `split_position` inlined. The chains through
+    /// the fused refine-and-update step left with that step (issue #2260).
     const SSE_SCRIPT: &str = "   1001001 \n\
 \t    5f61f85675e2 ln (inlined)\n\
 \t    5f61f85675e2 stretch (inlined)\n\
@@ -845,24 +823,7 @@ mod tests {
 \n\
    1001001 \n\
 \t    5f61f8571eb8 split_position (inlined)\n\
-\t    5f61f8571eb8 <mothergod::sse::Logit as mothergod::sse::Spacing>::position (mothergod)\n\
-\n\
-   1001001 \n\
-\t    5f61f856f146 interpolate<mothergod::sse::Logit> (inlined)\n\
-\t    5f61f856f146 <mothergod::sse::Table<mothergod::sse::Logit>>::refine_then_update::<<mothergod::literal::Literal>::walk_logit_sse<<mothergod::literal::Literal>::decode_logit_sse::{closure#0}>::{closure#2}::{closure#0}> (mothergod)\n\
-\n\
-   1001001 \n\
-\t    5f61f856f18f learn<mothergod::sse::Logit> (inlined)\n\
-\t    5f61f856f18f <mothergod::sse::Table<mothergod::sse::Logit>>::refine_then_update::<<mothergod::literal::Literal>::walk_logit_sse<<mothergod::literal::Literal>::decode_logit_sse::{closure#0}>::{closure#2}::{closure#0}> (mothergod)\n\
-\n\
-   1001001 \n\
-\t    5f61f856f100 <mothergod::sse::Table<mothergod::sse::Logit>>::refine_then_update::<<mothergod::literal::Literal>::walk_logit_sse<<mothergod::literal::Literal>::decode_logit_sse::{closure#0}>::{closure#2}::{closure#0}> (mothergod)\n\
-\n\
-   1001001 \n\
-\t    5f61f856e0a0 learn<mothergod::sse::Logit> (inlined)\n\
-\t    5f61f856e0a0 refine_then_update<mothergod::sse::Logit, <mothergod::literal::Literal>::walk_logit_sse::{closure#2}::{closure_env#0}> (inlined)\n\
-\t    5f61f856e0a0 {closure#2}<mothergod::literal::{impl#5}::decode_logit_sse::{closure_env#0}> (inlined)\n\
-\t    5f61f856e0a0 mothergod::bittree::walk_nodes::<<mothergod::literal::Literal>::walk_logit_sse<<mothergod::literal::Literal>::decode_logit_sse::{closure#0}>::{closure#2}> (mothergod)\n";
+\t    5f61f8571eb8 <mothergod::sse::Logit as mothergod::sse::Spacing>::position (mothergod)\n";
 
     fn period(tally: &Tally, stage: Stage) -> u64 {
         tally.periods[Stage::ALL.iter().position(|s| *s == stage).expect("listed")]
@@ -887,12 +848,16 @@ mod tests {
                 &["mothergod", "codec", "StreamingSink", "copy"],
             ),
             ("update<mothergod::sse::Logit>", &["update"]),
+            // The next two are built, not recorded: their recorded walk
+            // left main with S2-A213. They keep its shapes, a path whose
+            // turbofish opens a qualified path, and a closure named by
+            // its environment.
             (
-                "mothergod::bittree::walk_nodes::<<mothergod::literal::Literal>::walk_logit_sse<<mothergod::literal::Literal>::decode_logit_sse::{closure#0}>::{closure#0}>",
-                &["mothergod", "bittree", "walk_nodes"],
+                "mothergod::filters::transpose::for_each_column_major::<<mothergod::literal::bit_mix::BitMix>::walk<<mothergod::codec::VecSink as mothergod::codec::DecodeSink>::literal::{closure#0}>::{closure#0}>",
+                &["mothergod", "filters", "transpose", "for_each_column_major"],
             ),
             (
-                "{closure#0}<mothergod::literal::{impl#5}::decode_logit_sse::{closure_env#0}>",
+                "{closure#0}<mothergod::filters::transpose::try_decode::{closure_env#0}>",
                 &["{closure#0}"],
             ),
             ("apply<fn(u8) -> u8>", &["apply"]),
@@ -910,19 +875,10 @@ mod tests {
         );
         // The coder's inlined `decode` is not `Decisions::decode`.
         assert_eq!(rule_stage("decode"), None);
-        // An SSE `update` is not `Literal::update`.
+        // An SSE `update` names no rule.
         assert_eq!(rule_stage("update<mothergod::sse::Logit>"), None);
-        assert_eq!(
-            rule_stage("<mothergod::literal::Literal>::update"),
-            Some(Stage::LiteralRest)
-        );
-        // `position` is defined three times; only `Logit`'s is the
-        // literal model's.
+        // `position` is defined more than once; only `Logit`'s is ruled.
         assert_eq!(rule_stage("position"), None);
-        assert_eq!(
-            rule_stage("<mothergod::sse::Linear as mothergod::sse::Spacing>::position"),
-            None
-        );
         assert_eq!(rule_stage("exp_unbiased"), None);
         // `c++filt`'s v0 form, read for `Vectorized`: crate hashes in
         // brackets, a trait method qualified by its impl.
@@ -943,7 +899,7 @@ mod tests {
         let mut tally = Tally::default();
         tally.add(SCRIPT).expect("well-formed");
         assert_eq!(tally.samples, 5);
-        assert_eq!(period(&tally, Stage::UpperMasses), 1_001_001);
+        assert_eq!(period(&tally, Stage::Walk), 1_001_001);
         assert_eq!(period(&tally, Stage::Kernel), 2_000_000);
         assert_eq!(period(&tally, Stage::Sse), 1_001_001);
         assert_eq!(period(&tally, Stage::Libc), 1_001_001);
@@ -957,7 +913,7 @@ mod tests {
     fn every_sse_chain_lands_in_the_sse_row() {
         let mut tally = Tally::default();
         tally.add(SSE_SCRIPT).expect("well-formed");
-        assert_eq!(tally.samples, 7);
+        assert_eq!(tally.samples, 3);
         assert_eq!(period(&tally, Stage::Sse), tally.total());
     }
 
@@ -1038,13 +994,12 @@ mod tests {
         let rows: Vec<&str> = table.lines().collect();
         assert_eq!(rows.len(), 2 + Stage::ALL.len() + 1, "{table}");
         assert_eq!(
-            rows[2],
-            "| literal: `locate`, `Logit::position`, `refine_then_update` | 16.7% | 0.00 |",
+            rows[2], "| literal: `locate`, `Logit::position` | 16.7% | 0.00 |",
             "{table}"
         );
-        assert_eq!(rows[4], "| literal: `upper_half_masses` | 16.7% | 0.00 |");
-        assert_eq!(rows[13], "| kernel | 33.3% | 0.00 |");
-        assert_eq!(rows[15], "| total | 100.0% | 0.01 |");
+        assert_eq!(rows[3], "| literal: `BitMix::walk` | 16.7% | 0.00 |");
+        assert_eq!(rows[11], "| kernel | 33.3% | 0.00 |");
+        assert_eq!(rows[13], "| total | 100.0% | 0.01 |");
         // A tally of nothing prints zeros, not a division by zero.
         assert!(format_table(&Tally::default()).contains("| rest | 0.0% | 0.00 |"));
     }
@@ -1053,7 +1008,7 @@ mod tests {
     fn class_table_charges_each_stage_to_its_class_per_byte_and_token() {
         let mut tally = Tally::default();
         for (stage, nanos) in [
-            (Stage::Mix, 3_000_000),
+            (Stage::Walk, 3_000_000),
             (Stage::Libm, 1_000_000),
             (Stage::TokenModel, 600_000),
             (Stage::OffsetBits, 300_000),
@@ -1099,13 +1054,15 @@ mod tests {
     /// A module in the shape `rustc --emit=llvm-ir` prints at one codegen
     /// unit with line tables (rustc 1.100.1), cut to five latches. The
     /// first two are a vector body and its scalar remainder, sharing one
-    /// location whose chain runs from `core` through `rescale_bank` into
-    /// `Literal::update`, the `src/` line in a lexical block of
-    /// `rescale_bank`. The third loop stayed scalar, the fourth latch
+    /// location whose chain runs from `core` through `Slots::update` into
+    /// `BitMix::walk`, the `src/` line in a lexical block of
+    /// `Slots::update`. The third loop stayed scalar, the fourth latch
     /// lost its `!dbg`, and the fifth sits in an encoder function no rule
-    /// names. Symbols are short stand-ins; [`demangled`] maps them.
+    /// names. Symbols are short stand-ins; [`demangled`] maps them. Built
+    /// from a recorded module whose ruled frame left main with the
+    /// six-expert model (issue #2260).
     const IR: &str = "\
-define internal void @_RUPDATE(ptr %self) unnamed_addr !dbg !10 {
+define internal void @_RWALK(ptr %self) unnamed_addr !dbg !10 {
 vector.body:
   br i1 %c, label %middle.block, label %vector.body, !dbg !20, !llvm.loop !30
 scalar:
@@ -1121,10 +1078,10 @@ start:
 }
 !llvm.ident = !{!1}
 !1 = !{!\"rustc version 1.100.1 (20ddd0171 2026-11-25)\"}
-!10 = distinct !DISubprogram(name: \"update\", linkageName: \"_RUPDATE\", scope: !40, file: !50, line: 690, type: !41, scopeLine: 690)
+!10 = distinct !DISubprogram(name: \"walk\", linkageName: \"_RWALK\", scope: !40, file: !50, line: 690, type: !41, scopeLine: 690)
 !11 = distinct !DISubprogram(name: \"next<u32>\", linkageName: \"_RNEXT\", scope: !42, file: !51, line: 100, type: !41, scopeLine: 100)
 !12 = distinct !DISubprogram(name: \"encode\", linkageName: \"_RENCODE\", scope: !43, file: !50, line: 20, type: !41, scopeLine: 20)
-!13 = distinct !DISubprogram(name: \"rescale_bank\", scope: !44, file: !50, line: 800, type: !41, scopeLine: 800)
+!13 = distinct !DISubprogram(name: \"update\", scope: !44, file: !50, line: 800, type: !41, scopeLine: 800)
 !20 = !DILocation(line: 1100, column: 12, scope: !11, inlinedAt: !23)
 !21 = !DILocation(line: 710, column: 3, scope: !10)
 !22 = !DILocation(line: 25, column: 9, scope: !12)
@@ -1148,8 +1105,8 @@ start:
     fn demangled() -> HashMap<String, String> {
         [
             (
-                "_RUPDATE",
-                "<mothergod[a695cf2a3b6bd424]::literal::Literal>::update",
+                "_RWALK",
+                "<mothergod[a695cf2a3b6bd424]::literal::bit_mix::BitMix>::walk",
             ),
             (
                 "_RNEXT",
@@ -1167,9 +1124,10 @@ start:
 
     #[test]
     fn a_field_is_read_by_its_whole_key() {
-        let node = "!DISubprogram(name: \"update\", linkageName: \"_RUPDATE\", scope: !40, scopeLine: 690)";
-        assert_eq!(field(node, "name"), Some("update"));
-        assert_eq!(field(node, "linkageName"), Some("_RUPDATE"));
+        let node =
+            "!DISubprogram(name: \"walk\", linkageName: \"_RWALK\", scope: !40, scopeLine: 690)";
+        assert_eq!(field(node, "name"), Some("walk"));
+        assert_eq!(field(node, "linkageName"), Some("_RWALK"));
         assert_eq!(field(node, "scope"), Some("!40"));
         assert_eq!(field(node, "scopeLine"), Some("690"));
         assert_eq!(field(node, "line"), None);
@@ -1179,7 +1137,7 @@ start:
     fn symbols_lists_linkage_names_and_defined_functions() {
         assert_eq!(
             symbols(IR).into_iter().collect::<Vec<_>>(),
-            ["_RENCODE", "_RNEXT", "_RUPDATE"]
+            ["_RENCODE", "_RNEXT", "_RWALK"]
         );
     }
 
@@ -1188,19 +1146,19 @@ start:
         let mut vectorized = Vectorized::default();
         vectorized.add(IR, &demangled()).expect("well-formed");
         // The vector body and its remainder are one loop; the scalar loop
-        // is not counted; `core`'s `next` names no rule and `rescale_bank`
-        // none either, so `Literal::update` decides, while the line is
-        // `rescale_bank`'s, the innermost in `src/`.
+        // is not counted; `core`'s `next` names no rule and `update`
+        // none either, so `BitMix::walk` decides, while the line is
+        // `update`'s, the innermost in `src/`.
         assert_eq!(
             vectorized.loops.into_iter().collect::<Vec<_>>(),
             [
-                ((Stage::LiteralRest, "src/lib.rs:805".to_string()), 1),
+                ((Stage::Walk, "src/lib.rs:805".to_string()), 1),
                 ((Stage::Rest, "src/lib.rs:25".to_string()), 1),
             ]
         );
         assert_eq!(
             vectorized.unattributed,
-            ["<mothergod[a695cf2a3b6bd424]::literal::Literal>::update"]
+            ["<mothergod[a695cf2a3b6bd424]::literal::bit_mix::BitMix>::walk"]
         );
     }
 
@@ -1231,22 +1189,20 @@ start:
         let rows: Vec<&str> = table.lines().collect();
         assert_eq!(rows.len(), 2 + Stage::ALL.len() + 3, "{table}");
         assert_eq!(
-            rows[2], "| literal: `locate`, `Logit::position`, `refine_then_update` | 0 |  |",
+            rows[2], "| literal: `locate`, `Logit::position` | 0 |  |",
             "{table}"
         );
         assert_eq!(
-            rows[7],
-            "| literal: `exp`, `expert_estimates`, `Literal::update` \
-             | 2 | src/lib.rs:805 (2) |",
+            rows[3], "| literal: `BitMix::walk` | 2 | src/lib.rs:805 (2) |",
             "{table}"
         );
-        assert_eq!(rows[14], "| rest | 2 | src/lib.rs:25 (2) |", "{table}");
-        assert_eq!(rows[15], "| total | 4 | |", "{table}");
+        assert_eq!(rows[12], "| rest | 2 | src/lib.rs:25 (2) |", "{table}");
+        assert_eq!(rows[13], "| total | 4 | |", "{table}");
         assert_eq!(
-            rows[17],
+            rows[15],
             "Vectorized latches with no `!dbg`, by function: \
-             <mothergod[a695cf2a3b6bd424]::literal::Literal>::update; \
-             <mothergod[a695cf2a3b6bd424]::literal::Literal>::update.",
+             <mothergod[a695cf2a3b6bd424]::literal::bit_mix::BitMix>::walk; \
+             <mothergod[a695cf2a3b6bd424]::literal::bit_mix::BitMix>::walk.",
             "{table}"
         );
         assert!(format_vectorized(&Vectorized::default()).ends_with("by function: none.\n"));

@@ -1,12 +1,15 @@
 //! The logit-domain transfer pair a logistic mixer is built on:
 //! [`stretch`] `= ln(p / (1 - p))` and its inverse [`squash`]
-//! `= 1 / (1 + e^-x)` (PAQ7 onward, Mahoney 2005), for
-//! [`crate::literal::SurpriseLogisticMix`] (`research/JOURNAL.md` S1-P8, S2-A101).
+//! `= 1 / (1 + e^-x)` (PAQ7 onward, Mahoney 2005), for the mixer of
+//! [`crate::cm_path`] and the tables of [`crate::literal::bit_mix`]
+//! (`research/JOURNAL.md` S1-P8, S2-A101).
 //!
 //! `clippy.toml` forbids the libm transcendental family crate-wide
 //! (ADR-0024), so both are built from IEEE-754 basic operations only:
-//! [`squash`] reuses [`crate::literal`]'s vendored `exp`, and [`stretch`]
-//! reads a table the compiler evaluates from a vendored series.
+//! [`squash`] calls the vendored `exp`, and [`stretch`] reads a table the
+//! compiler evaluates from a vendored series.
+
+use crate::round::nearest;
 
 /// IEEE-754 binary64 mantissa width and exponent bias, for [`stretch`]'s
 /// split of a probability into a table node and a fraction.
@@ -118,7 +121,85 @@ pub fn stretch(p: f64) -> f64 {
 /// finite `x`.
 #[must_use]
 pub fn squash(x: f64) -> f64 {
-    1.0 / (1.0 + crate::literal::exp(-x))
+    1.0 / (1.0 + exp(-x))
+}
+
+/// The magnitude [`exp`] clamps its argument to. Past it [`squash`] lies
+/// within `1e-13` of `0` or `1`, nine orders closer than
+/// [`STRETCH_FLOOR`], the nearest any coded probability comes to either,
+/// and the scale [`exp`] builds stays a normal power of two.
+const EXP_ARG_LIMIT: f64 = 30.0;
+
+/// Sub-intervals of one binade [`exp`] splits its argument into, as a
+/// power of two: `x = (64 k + j) * ln(2) / 64 + r` with `|r| <= ln(2) / 128`.
+const EXP_STEP_BITS: u32 = 6;
+const EXP_STEPS: u32 = 1 << EXP_STEP_BITS;
+
+/// `ln(2) / 64`, [`exp`]'s step.
+const EXP_STEP: f64 = std::f64::consts::LN_2 / EXP_STEPS as f64;
+
+/// `64 / ln(2)`: the multiply that replaces a divide by [`EXP_STEP`].
+const EXP_STEPS_PER_NEPER: f64 = EXP_STEPS as f64 / std::f64::consts::LN_2;
+
+/// `2^(j / 64)` for `j` in `0..64`, evaluated at compile time with IEEE-754
+/// basic operations, so a lookup is one load and no first-use check. Entry
+/// 0 is exactly `1`, which keeps `exp(0) == 1`.
+static EXP_TABLE: [f64; EXP_STEPS as usize] = exp_table();
+
+const fn exp_table() -> [f64; EXP_STEPS as usize] {
+    let mut table = [1.0; EXP_STEPS as usize];
+    let mut j = 1;
+    while j < EXP_STEPS as usize {
+        #[allow(clippy::cast_precision_loss, reason = "j < 64, exact in f64")]
+        let x = j as f64 * EXP_STEP;
+        // Taylor to `x^29`: `x <= ln(2)`, so the first omitted term is
+        // below `1e-30`.
+        let mut term = 1.0;
+        let mut sum = 1.0;
+        let mut n = 1;
+        while n < 30 {
+            #[allow(clippy::cast_precision_loss, reason = "n < 30, exact in f64")]
+            let divisor = n as f64;
+            term = term * x / divisor;
+            sum += term;
+            n += 1;
+        }
+        table[j] = sum;
+        j += 1;
+    }
+    table
+}
+
+/// `e^x`, built from IEEE-754 basic operations only (`+ - * /`,
+/// comparisons, [`nearest`] and bit manipulation): no libm call at all, so
+/// [`squash`] returns the identical value on every platform, on the encode
+/// and the decode path alike (ADR-0024).
+///
+/// Not a general-purpose `exp`: the argument is clamped to
+/// `[-EXP_ARG_LIMIT, EXP_ARG_LIMIT]` first. Then `x = n * s + r` with
+/// `s = ln(2) / 64`, `n` the nearest integer to `x / s` and `|r| <= s / 2 <
+/// 0.0055`, and `e^x = 2^(n >> 6) * 2^((n & 63) / 64) * e^r`: the first
+/// factor is an exponent field, the second one load from [`EXP_TABLE`], the
+/// third a cubic Taylor series whose first omitted term, `r^4 / 24`, is
+/// below `4e-11` relative. No branch and no divide.
+fn exp(x: f64) -> f64 {
+    let x = x.clamp(-EXP_ARG_LIMIT, EXP_ARG_LIMIT);
+    let steps = nearest(x * EXP_STEPS_PER_NEPER);
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "|steps| <= 2,771 (see the clamp), exact in f64"
+    )]
+    let residual = x - steps as f64 * EXP_STEP;
+    let poly = 1.0 + residual * (1.0 + residual * (1.0 / 2.0 + residual * (1.0 / 6.0)));
+    // `steps >> 6` floors and `steps & 63` is its non-negative remainder,
+    // for negative `steps` too (arithmetic shift, two's complement).
+    let k = steps >> EXP_STEP_BITS;
+    let slot =
+        usize::try_from(steps & i64::from(EXP_STEPS - 1)).expect("a masked index is non-negative");
+    // `|k| <= 44`, so the biased exponent is in `979..=1067`: a normal
+    // power of two.
+    let scale = f64::from_bits(u64::try_from(k + 1023).expect("a normal exponent") << 52);
+    EXP_TABLE[slot] * poly * scale
 }
 
 #[cfg(test)]

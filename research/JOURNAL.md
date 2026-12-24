@@ -11736,6 +11736,8 @@ record.
   The literal input swapped for the `Lz` literal walk, `BitMix`, is
   accepted in S2-A212 (version 30): about -15% decode and -13% to -17%
   encode, train and sealed means falling, full record in its own entry.
+  The six-expert model that left no frame is deleted in S2-A213, every
+  frame unchanged, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14085,3 +14087,35 @@ record.
   Silesia slices; a CPU other than this one; whether order 1 as a hashed
   context now prices differently than S2-A150 read against the old
   literal model. `research/progress.jsonl` it493.
+- S2-A213 | ACCEPTED | Charter #2131, S2-A212's named follow-up (issue
+  #2260): the six-expert literal model deleted once no frame coded through
+  it, and the literal pairing driver's champion repointed at `BitMix`.
+  Hypothesis: `Literal`, `SurpriseLogisticMix` and everything only they
+  reached are dead on every wire path since version 30, so deleting them
+  moves no frame. | Mechanism: deleted with their tests: the two types,
+  `bittree`'s calibrated cumulative walk (`walk_nodes`, `sse_context`,
+  `ideal_cost_bits_sse`), the linear-spaced `sse::Sse` and
+  `refine_then_update`, `Rate` and `rescale_bank`, and `Context`'s
+  `position` and `word_hash`, which only the alignment and word experts
+  read, so `Context::after_copy` no longer folds a hash over every copied
+  byte. The vendored `exp` moved to `logistic` beside `squash`, its one
+  caller. `literal_pairing::champion` prices through `BitMix`, and the
+  driver's pricers take `(Context, u8)` with their model in the closure.
+  `bit_mix_rate`'s six-expert pairing left with its champion; the lanes
+  pairing stays. `decode_profile` lost the rules and the two stages only
+  deleted functions fed. | Measured, main `f25bb7f`, rustc 1.100.1,
+  release, AMD EPYC 9V45 4 cores, `baseline_gate measure` on main then
+  `delta` on this build: train mean **+0.000000** over 11 cases at the
+  default level and at `--level 4`, every case unchanged; sealed
+  **+0.000000** over 2 cases at both. `baseline_gate check`: 13 cases, no
+  regression, output unchanged. `baseline_gate pair <main's gate binary>`:
+  `bench speed pair: mothergod -3 head/base decode time 0.9708, median of 7
+  pairs, range 0.9369 to 0.9769, margin 4.3% (this run's spread): no
+  reading (inside the margin) on AMD EPYC 9V45 96-Core Processor`, so no
+  speed is claimed. | Verdict: **accepted** as work removed by
+  construction, no frame, `FORMAT_VERSION` or ratio change. Consequence
+  for comparison: a literal candidate priced from here is priced against
+  `BitMix`'s ideal cost, and the S2-A1xx literal pairings against the
+  six-expert model's, so the two series do not compare. | **Not
+  measured:** `-4` decode time; a CPU other than this one.
+  `research/progress.jsonl` it494.

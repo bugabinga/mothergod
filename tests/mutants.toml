@@ -62,18 +62,13 @@ exclude_re = [
   # mutants: 5
   "replace \\| with \\^ in base64_unwrap::(strict_decode|encode_into)$",
 
-  # Equivalent: src/literal.rs ORs four disjoint pairs. banks: prev1
-  # (bits 0-7) with after_copy*ALPHABET (bit 8, ALPHABET is 256), and
-  # prev1<<8 (bits 8-15) with prev2 (bits 0-7). align_key: (position %
-  # ALIGN_PHASES)*NIBBLES (bits 4-5, ALIGN_PHASES is 4, NIBBLES is 16)
-  # with prev1>>NIBBLE_BITS (bits 0-3). weight_index: prev1>>NIBBLE_BITS
-  # (bits 0-3) with after_copy*NIBBLES (bit 4). Every `|` in the three
-  # functions ORs operands whose bits cannot overlap, so `|` and `^`
-  # agree. Function scope: every current `|` in them is proven above; a
-  # `|` added later must repeat this proof or narrow to a pin (issue
-  # #695).
-  # mutants: 4
-  "replace \\| with \\^ in (banks|align_key|weight_index)$",
+  # Equivalent: src/literal.rs's weight_index ORs prev1>>NIBBLE_BITS
+  # (bits 0-3) with after_copy*NIBBLES (bit 4, NIBBLES is 16), operands
+  # whose bits cannot overlap, so `|` and `^` agree. Function scope: this
+  # is the function's only `|`, and a later one must repeat this proof or
+  # narrow to a pin (issue #695).
+  # mutants: 1
+  "replace \\| with \\^ in weight_index$",
 
   # Equivalent: ResidualTree::decode ORs `top << raw_bits`, whose low
   # `raw_bits` bits are zero, with `raw.read(raw_bits)`, which sets only

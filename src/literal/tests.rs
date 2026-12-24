@@ -1,89 +1,15 @@
 use super::*;
-use crate::coder::{Decoder, Encoder};
-
-/// Codes `byte` through `encoder` with the walk `Method::Cm` frames take:
-/// the encode side of [`Literal::walk_logit_sse`].
-fn encode_logit_sse(
-    model: &mut Literal,
-    encoder: &mut Encoder,
-    context: Context,
-    byte: u8,
-    mixer: &mut SurpriseLogisticMix,
-) {
-    let symbol = usize::from(byte);
-    let landed = model.walk_logit_sse(context, mixer, |mid, p| {
-        let bit = symbol >= mid;
-        encoder.encode_bit(bit, p);
-        bit
-    });
-    assert_eq!(landed, byte, "the walk must land on the coded byte");
-}
-
-/// The decode side of [`Literal::walk_logit_sse`], the exact inverse of
-/// [`encode_logit_sse`].
-fn decode_logit_sse(
-    model: &mut Literal,
-    decoder: &mut Decoder,
-    context: Context,
-    mixer: &mut SurpriseLogisticMix,
-) -> u8 {
-    model.walk_logit_sse(context, mixer, |_mid, p| decoder.decode_bit(p))
-}
 
 #[test]
-fn copy_tokens_interleave_with_literals_round_trip() {
-    // The shape Method-wiring will actually drive this with: literal
-    // runs broken up by simulated LZ copy tokens, each shifting
-    // `after_copy` and re-deriving `prev1`/`prev2` from the copied
-    // bytes rather than from `after_literal`'s single-byte update.
-    let mut model = Literal::new();
-    let mut mixer = SurpriseLogisticMix::new();
-    let mut context = Context::default();
-    let mut enc = Encoder::new();
-    let literal_runs: &[&[u8]] = &[b"hello ", b"world", b" repeat repeat repeat"];
-    let copy_runs: &[&[u8]] = &[b"repeat repeat", b"o", b""];
-    for (lits, copy) in literal_runs.iter().zip(copy_runs.iter()) {
-        for &b in *lits {
-            encode_logit_sse(&mut model, &mut enc, context, b, &mut mixer);
-            context = context.after_literal(b);
-        }
-        context = context.after_copy(copy);
-    }
-    let encoded = enc.finish();
-    let total_literals: usize = literal_runs.iter().map(|r| r.len()).sum();
-
-    let mut model = Literal::new();
-    let mut mixer = SurpriseLogisticMix::new();
-    let mut context = Context::default();
-    let mut dec = Decoder::new(&encoded);
-    let mut got = Vec::with_capacity(total_literals);
-    for (lits, copy) in literal_runs.iter().zip(copy_runs.iter()) {
-        for _ in *lits {
-            let b = decode_logit_sse(&mut model, &mut dec, context, &mut mixer);
-            context = context.after_literal(b);
-            got.push(b);
-        }
-        context = context.after_copy(copy);
-    }
-    let expected: Vec<u8> = literal_runs
-        .iter()
-        .flat_map(|r| r.iter().copied())
-        .collect();
-    assert_eq!(got, expected);
-}
-
-#[test]
-fn context_after_literal_tracks_previous_bytes_and_position() {
+fn context_after_literal_tracks_previous_bytes() {
     let context = Context::default();
     let context = context.after_literal(b'a');
     assert_eq!(context.prev1, b'a');
     assert_eq!(context.prev2, 0);
-    assert_eq!(context.position, 1);
     assert!(!context.after_copy);
     let context = context.after_literal(b'b');
     assert_eq!(context.prev1, b'b');
     assert_eq!(context.prev2, b'a');
-    assert_eq!(context.position, 2);
 }
 
 #[test]
@@ -92,7 +18,6 @@ fn context_after_copy_of_zero_bytes_keeps_previous_bytes() {
     let after = context.after_copy(&[]);
     assert_eq!(after.prev1, context.prev1);
     assert_eq!(after.prev2, context.prev2);
-    assert_eq!(after.position, context.position);
     assert!(after.after_copy);
 }
 
@@ -102,7 +27,6 @@ fn context_after_copy_of_one_byte_shifts_prev1_into_prev2() {
     let after = context.after_copy(b"z");
     assert_eq!(after.prev1, b'z');
     assert_eq!(after.prev2, b'a');
-    assert_eq!(after.position, 2);
 }
 
 #[test]
@@ -110,112 +34,36 @@ fn context_after_copy_of_many_bytes_uses_last_two() {
     let after = Context::default().after_copy(b"hello");
     assert_eq!(after.prev1, b'o');
     assert_eq!(after.prev2, b'l');
-    assert_eq!(after.position, 5);
 }
 
 #[test]
-fn word_hash_extends_on_alnum_and_resets_on_punctuation() {
-    let hash_a = advance_word_hash(0, b'a');
-    let hash_ab = advance_word_hash(hash_a, b'b');
-    assert_ne!(hash_a, 0);
-    assert_ne!(hash_ab, hash_a);
-    assert_eq!(advance_word_hash(hash_ab, b' '), 0);
-    assert_eq!(advance_word_hash(hash_ab, b'.'), 0);
-}
-
-#[test]
-fn ideal_cost_bits_sse_drops_as_a_byte_gets_more_likely() {
-    // Coding the same byte repeatedly raises its own frequency across
-    // every expert bank it touches, so its ideal cost must strictly
-    // decrease call over call as the model adapts toward it. Context
-    // stabilizes after the first call (prev1 becomes 'a' and stays
-    // there), so this isolates the adaptation, not a context change.
-    let mut model = Literal::new();
-    let context = Context::default().after_literal(b'a');
-    let first = model.ideal_cost_bits_sse(context, b'a');
-    let second = model.ideal_cost_bits_sse(context, b'a');
-    let third = model.ideal_cost_bits_sse(context, b'a');
-    assert!(second < first);
-    assert!(third < second);
-}
-
-/// `f64::exp`, the pre-ADR-0024 reference this test diffs `exp`
-/// against. `#[cfg(test)]`-gated, so it never reaches the decode
-/// path this crate ships.
-fn reference_exp(x: f64) -> f64 {
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "test-only oracle for ADR-0024's 1% accuracy claim (issue #161); #[cfg(test)] keeps it off the decode path"
-    )]
-    {
-        x.exp()
-    }
-}
-
-#[test]
-fn exp_of_zero_is_exactly_one() {
-    // The weight update's `exp(0)` for a zero gradient must leave a weight
-    // untouched, bit for bit.
-    assert_eq!(exp(0.0).to_bits(), 1.0_f64.to_bits());
-    assert_eq!(exp(-0.0).to_bits(), 1.0_f64.to_bits());
-}
-
-#[test]
-fn exp_stays_within_1e_9_relative_of_f64_exp_across_the_clamped_range() {
-    let mut probes = vec![f64::INFINITY, f64::NEG_INFINITY];
-    // Every range-reduction tie, `(n + 1/2) * ln(2) / 64`, and its
-    // neighbours, where the nearest step changes, past the clamp both ways.
-    for n in -2_800_i32..=2_800 {
-        let tie = (f64::from(n) + 0.5) * std::f64::consts::LN_2 / 64.0;
-        probes.extend([tie.next_down(), tie, tie.next_up()]);
-    }
-    // A dense sweep of the clamped range.
-    probes.extend((-40_000_i32..=40_000).map(|step| f64::from(step) * 0.001));
-    for x in probes {
-        let got = exp(x);
-        let want = reference_exp(x.clamp(-EXP_ARG_LIMIT, EXP_ARG_LIMIT));
-        let relative = ((got - want) / want).abs();
-        assert!(
-            relative < 1e-9,
-            "exp({x:?}) = {got}, want {want}, {relative}"
-        );
-    }
-}
-
-#[test]
-fn vendored_exp_keeps_bits_per_byte_within_one_percent_of_f64_exp() {
-    // Named corpus (CLAUDE.md hard rule 4): the founding session's
-    // archived codec, real structured Rust source, 25,524 bytes.
-    let corpus: &[u8] = include_bytes!("../../research/imports/session-1/mothergod.rs");
-
-    let encoded_len = |exp_fn: fn(f64) -> f64| -> usize {
-        let mut model = Literal::new();
-        let mut context = Context::default();
-        let mut enc = Encoder::new();
-        for &b in corpus {
-            let (bank_indices, weight_index, cum) = model.banks_and_cum(context);
-            let symbol = usize::from(b);
-            enc.encode(cum[symbol], cum[symbol + 1], cum[ALPHABET]);
-            model.update(&bank_indices, weight_index, symbol, exp_fn);
-            context = context.after_literal(b);
+fn weight_index_keys_the_high_nibble_and_the_copy_flag_apart() {
+    let mut seen = [false; WEIGHT_CONTEXTS];
+    for prev1 in [0x00, 0x1F, 0x25, 0xF0, 0xFF] {
+        for after_copy in [false, true] {
+            let key = weight_index(Context {
+                prev1,
+                prev2: 0,
+                after_copy,
+            });
+            assert_eq!(key, usize::from(prev1 >> 4) + usize::from(after_copy) * 16);
+            seen[key] = true;
         }
-        enc.finish().len()
+    }
+    // Four high nibbles (0xF0 and 0xFF share one) times the copy flag.
+    assert_eq!(seen.iter().filter(|&&s| s).count(), 8);
+    // The byte two back never reaches the key.
+    let base = Context {
+        prev1: 0x25,
+        prev2: 0,
+        after_copy: false,
     };
-
-    let vendored_bytes = encoded_len(exp);
-    let reference_bytes = encoded_len(reference_exp);
-
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "encoded length is far below f64's exact integer range (2^53)"
-    )]
-    let relative_diff =
-        (vendored_bytes as f64 - reference_bytes as f64).abs() / reference_bytes as f64;
-
-    assert!(
-        relative_diff <= 0.01,
-        "vendored exp: {vendored_bytes} bytes vs f64::exp reference: {reference_bytes} \
-         bytes, {relative_diff:.4} relative difference exceeds the 1% budget (ADR-0024)"
+    assert_eq!(
+        weight_index(base),
+        weight_index(Context {
+            prev2: 0xFF,
+            ..base
+        })
     );
 }
 
@@ -229,7 +77,7 @@ fn logistic_gradient_step_matches_hand_computed_error_and_delta() {
     let stretched = [1.0, -1.0, 2.0, 0.0, 0.5, -0.25];
 
     // bit = true: error = 1.0 - p = 0.7, delta = rate * error * s.
-    let mut weights = [0.0; EXPERTS];
+    let mut weights = [0.0; 6];
     logistic_gradient_step(&mut weights, &stretched, 0.1, true, 0.3);
     let expected = [0.07, -0.07, 0.14, 0.0, 0.035, -0.0175];
     for (got, want) in weights.iter().zip(&expected) {
@@ -238,7 +86,7 @@ fn logistic_gradient_step_matches_hand_computed_error_and_delta() {
 
     // bit = false: error = 0.0 - p = -0.4, delta = rate * error * s,
     // the opposite sign from the bit = true case above.
-    let mut weights = [0.0; EXPERTS];
+    let mut weights = [0.0; 6];
     logistic_gradient_step(&mut weights, &stretched, 0.2, false, 0.4);
     let expected = [-0.08, 0.08, -0.16, 0.0, -0.04, 0.02];
     for (got, want) in weights.iter().zip(&expected) {
@@ -248,278 +96,9 @@ fn logistic_gradient_step_matches_hand_computed_error_and_delta() {
     // Nonzero starting weights: `+=` accumulates onto them rather
     // than replacing or subtracting.
     let mut weights = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-    logistic_gradient_step(&mut weights, &[1.0; EXPERTS], 0.05, true, 0.25);
+    logistic_gradient_step(&mut weights, &[1.0; 6], 0.05, true, 0.25);
     let expected = [1.0375, 2.0375, 3.0375, 4.0375, 5.0375, 6.0375];
     for (got, want) in weights.iter().zip(&expected) {
         assert!((got - want).abs() < 1e-12, "{weights:?}");
-    }
-}
-
-/// `#810`: pins [`logistic_mix_node`]'s per-expert probability and dot
-/// product against directly-chosen masses, independent of the bit-tree
-/// walk, so a mutated `/` or `+=` there lands on a wrong number instead of
-/// surviving under the walk's chained state.
-#[test]
-fn logistic_mix_node_matches_hand_computed_stretch_and_dot() {
-    // Six distinct upper-half probabilities, one per expert, each over a
-    // range of 256 so `upper` and `range` are never equal (ruling out a
-    // swapped division that happens to agree at p = 0.5).
-    let p = [0.75, 0.25, 0.5, 0.875, 0.125, 0.625];
-    let range = [256u32; EXPERTS];
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "256 * p is in [0, 256] for p in [0, 1]"
-    )]
-    let upper: [u32; EXPERTS] = p.map(|p| (256.0 * p) as u32);
-    let weights = [0.1, -0.2, 0.3, 0.05, 0.4, -0.15];
-
-    let expected_stretched: [f64; EXPERTS] =
-        std::array::from_fn(|i| stretch(clamp_probability(p[i])));
-    let expected_dot: f64 = weights
-        .iter()
-        .zip(&expected_stretched)
-        .map(|(w, s)| w * s)
-        .sum();
-
-    let (stretched, dot) = logistic_mix_node(&upper, &range, &weights);
-    for (got, want) in stretched.iter().zip(&expected_stretched) {
-        assert!((got - want).abs() < 1e-12, "{stretched:?}");
-    }
-    assert!((dot - expected_dot).abs() < 1e-12, "{dot} {expected_dot}");
-}
-
-#[test]
-fn surprise_rate_is_maximal_at_a_fresh_key_and_floor_at_a_converged_one() {
-    // A fresh key (baseline not yet established) reads as maximum
-    // surprise.
-    assert!((surprise_rate(0.0, 0.0) - LOGISTIC_INITIAL_RATE).abs() < 1e-15);
-    // `recent` tracking `baseline` (a converged, stable context) decays
-    // to the floor regardless of the shared magnitude.
-    for level in [1e-6, 0.01, 0.25, 1.0] {
-        assert!((surprise_rate(level, level) - LOGISTIC_FLOOR_RATE).abs() < 1e-12);
-    }
-    // `recent` at twice `baseline` or more (this schedule's cap) reads
-    // as maximum surprise again.
-    assert!((surprise_rate(0.02, 0.01) - LOGISTIC_INITIAL_RATE).abs() < 1e-12);
-    assert!((surprise_rate(0.05, 0.01) - LOGISTIC_INITIAL_RATE).abs() < 1e-12);
-    // Monotonic between the two endpoints.
-    let low = surprise_rate(0.010, 0.01);
-    let mid = surprise_rate(0.015, 0.01);
-    let high = surprise_rate(0.019, 0.01);
-    assert!(low < mid && mid < high, "{low} {mid} {high}");
-}
-
-#[test]
-fn surprise_ema_update_matches_hand_computed_blend() {
-    // 0.9 * 0.1 + 0.1 * 0.5 = 0.09 + 0.05 = 0.14.
-    assert!((surprise_ema_update(0.1, 0.5, 0.9) - 0.14).abs() < 1e-15);
-    // decay = 0.0 replaces the previous value outright.
-    assert!((surprise_ema_update(0.1, 0.5, 0.0) - 0.5).abs() < 1e-15);
-    // decay = 1.0 never moves.
-    assert!((surprise_ema_update(0.3, 0.9, 1.0) - 0.3).abs() < 1e-15);
-}
-
-/// `#810`: pins [`surprise_error_tracking_step`]'s error and error²
-/// arithmetic against directly-chosen `bit`/`p` pairs, independent of
-/// the bit-tree walk, comparing against [`surprise_ema_update`] (a
-/// trusted, already-tested function) fed the hand-computed error².
-#[test]
-fn surprise_error_tracking_step_matches_hand_computed_error_sq() {
-    // bit = true: error = 1.0 - 0.3 = 0.7, error_sq = 0.49.
-    let mut recent = 0.2;
-    let mut baseline = 0.1;
-    surprise_error_tracking_step(&mut recent, &mut baseline, 0.8, true, 0.3);
-    let expected_recent = surprise_ema_update(0.2, 0.49, 0.8);
-    let expected_baseline = surprise_ema_update(0.1, 0.49, SURPRISE_BASELINE_DECAY);
-    assert!((recent - expected_recent).abs() < 1e-15);
-    assert!((baseline - expected_baseline).abs() < 1e-15);
-
-    // bit = false: error = 0.0 - 0.3 = -0.3, error_sq = 0.09, the
-    // opposite sign from the bit = true case but the same square.
-    let mut recent = 0.2;
-    let mut baseline = 0.1;
-    surprise_error_tracking_step(&mut recent, &mut baseline, 0.8, false, 0.3);
-    let expected_recent = surprise_ema_update(0.2, 0.09, 0.8);
-    let expected_baseline = surprise_ema_update(0.1, 0.09, SURPRISE_BASELINE_DECAY);
-    assert!((recent - expected_recent).abs() < 1e-15);
-    assert!((baseline - expected_baseline).abs() < 1e-15);
-}
-
-#[test]
-fn surprise_logistic_mix_logit_sse_new_starts_at_uniform_weights_and_zero_error_state() {
-    let mix = SurpriseLogisticMix::new();
-    assert_eq!(
-        mix.weights,
-        vec![[LOGISTIC_INITIAL_WEIGHT; EXPERTS]; WEIGHT_CONTEXTS]
-    );
-    assert_eq!(mix.recent_sq_error, vec![0.0; WEIGHT_CONTEXTS]);
-    assert_eq!(mix.baseline_sq_error, vec![0.0; WEIGHT_CONTEXTS]);
-}
-
-fn roundtrip_bytes_logit_sse(bytes: &[u8]) {
-    let mut model = Literal::new();
-    let mut mixer = SurpriseLogisticMix::new();
-    let mut context = Context::default();
-    let mut enc = Encoder::new();
-    for &b in bytes {
-        encode_logit_sse(&mut model, &mut enc, context, b, &mut mixer);
-        context = context.after_literal(b);
-    }
-    let encoded = enc.finish();
-
-    let mut model = Literal::new();
-    let mut mixer = SurpriseLogisticMix::new();
-    let mut context = Context::default();
-    let mut dec = Decoder::new(&encoded);
-    let mut got = Vec::with_capacity(bytes.len());
-    for _ in bytes {
-        let b = decode_logit_sse(&mut model, &mut dec, context, &mut mixer);
-        context = context.after_literal(b);
-        got.push(b);
-    }
-    assert_eq!(got, bytes);
-}
-
-#[test]
-fn empty_stream_round_trips_through_logit_sse() {
-    roundtrip_bytes_logit_sse(&[]);
-}
-
-#[test]
-fn single_byte_round_trips_through_logit_sse() {
-    roundtrip_bytes_logit_sse(b"x");
-}
-
-#[test]
-fn skewed_repeat_round_trips_through_logit_sse() {
-    roundtrip_bytes_logit_sse(&b"aaaaaaaaaaaaaaaaaaaaaaaaaab".repeat(20));
-}
-
-#[test]
-fn full_alphabet_cycles_round_trip_through_logit_sse() {
-    let bytes: Vec<u8> = (0..2000).map(|i| u8::try_from(i % 256).unwrap()).collect();
-    roundtrip_bytes_logit_sse(&bytes);
-}
-
-#[test]
-fn ascii_text_round_trips_through_logit_sse() {
-    let text = b"the quick brown fox jumps over the lazy dog, again and again.".repeat(50);
-    roundtrip_bytes_logit_sse(&text);
-}
-
-#[test]
-fn pseudo_random_bytes_round_trip_through_logit_sse() {
-    let bytes: Vec<u8> = crate::test_support::Xorshift32::new(0x1234_5678)
-        .take(5000)
-        .map(|state| u8::try_from(state % 256).unwrap())
-        .collect();
-    roundtrip_bytes_logit_sse(&bytes);
-}
-
-#[test]
-fn decoding_truncated_stream_does_not_panic_through_logit_sse() {
-    let bytes: Vec<u8> = (0..200).map(|i| u8::try_from(i % 5).unwrap()).collect();
-    let mut model = Literal::new();
-    let mut mixer = SurpriseLogisticMix::new();
-    let mut context = Context::default();
-    let mut enc = Encoder::new();
-    for &b in &bytes {
-        encode_logit_sse(&mut model, &mut enc, context, b, &mut mixer);
-        context = context.after_literal(b);
-    }
-    let encoded = enc.finish();
-    let truncated = &encoded[..encoded.len() / 2];
-
-    let mut model = Literal::new();
-    let mut mixer = SurpriseLogisticMix::new();
-    let mut context = Context::default();
-    let mut dec = Decoder::new(truncated);
-    for _ in &bytes {
-        let b = decode_logit_sse(&mut model, &mut dec, context, &mut mixer);
-        context = context.after_literal(b);
-    }
-    // No panic is the assertion, same as decoding_truncated_stream_does_not_panic.
-}
-
-/// [`Literal::walk_logit_sse`] must leave the six real experts' banks
-/// and linear weights exactly where [`Literal::ideal_cost_bits_sse`] would, per
-/// the layering the walk's mixer reads the banks but never perturbs them
-/// or `self.weights`.
-#[test]
-fn encode_logit_sse_updates_the_six_real_experts_same_as_ideal_cost_bits_sse() {
-    let bytes = b"hello world hello again";
-    let mut via_logit_sse = Literal::new();
-    let mut mixer = SurpriseLogisticMix::new();
-    let mut context_logit_sse = Context::default();
-    let mut enc_logit_sse = Encoder::new();
-    for &b in bytes {
-        encode_logit_sse(
-            &mut via_logit_sse,
-            &mut enc_logit_sse,
-            context_logit_sse,
-            b,
-            &mut mixer,
-        );
-        context_logit_sse = context_logit_sse.after_literal(b);
-    }
-
-    let mut via_ideal_cost = Literal::new();
-    let mut context_ideal_cost = Context::default();
-    for &b in bytes {
-        let _ = via_ideal_cost.ideal_cost_bits_sse(context_ideal_cost, b);
-        context_ideal_cost = context_ideal_cost.after_literal(b);
-    }
-
-    assert_eq!(via_logit_sse.freq, via_ideal_cost.freq);
-    assert_eq!(via_logit_sse.total, via_ideal_cost.total);
-    assert_eq!(via_logit_sse.weights, via_ideal_cost.weights);
-}
-
-#[test]
-fn encode_logit_sse_steps_only_its_own_weight_key_once_per_node() {
-    let mut model = Literal::new();
-    let mut mixer = SurpriseLogisticMix::new();
-    let context = Context {
-        prev1: 0x25,
-        ..Context::default()
-    };
-    // Give the banks a skew first, so the stretches (and therefore the
-    // gradient step) are nonzero.
-    for _ in 0..4 {
-        encode_logit_sse(
-            &mut model,
-            &mut Encoder::new(),
-            context,
-            b'x',
-            &mut SurpriseLogisticMix::new(),
-        );
-    }
-    let (_, weight_index) = banks(context);
-    encode_logit_sse(&mut model, &mut Encoder::new(), context, b'x', &mut mixer);
-    for key in 0..WEIGHT_CONTEXTS {
-        if key == weight_index {
-            assert_ne!(mixer.recent_sq_error[key].to_bits(), 0.0f64.to_bits());
-            assert_ne!(mixer.baseline_sq_error[key].to_bits(), 0.0f64.to_bits());
-            assert_ne!(
-                mixer.weights[key].map(f64::to_bits),
-                [LOGISTIC_INITIAL_WEIGHT.to_bits(); EXPERTS]
-            );
-        } else {
-            assert_eq!(
-                mixer.recent_sq_error[key].to_bits(),
-                0.0f64.to_bits(),
-                "key {key}"
-            );
-            assert_eq!(
-                mixer.baseline_sq_error[key].to_bits(),
-                0.0f64.to_bits(),
-                "key {key}"
-            );
-            assert_eq!(
-                mixer.weights[key].map(f64::to_bits),
-                [LOGISTIC_INITIAL_WEIGHT.to_bits(); EXPERTS]
-            );
-        }
     }
 }
