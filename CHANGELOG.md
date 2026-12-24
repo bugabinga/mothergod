@@ -288,7 +288,7 @@ release.
   is the integer walk `-3` already codes literals with. Output grows by up to about
   0.75% on text and program code, and by 0.17% on seven 1 MiB Silesia slices. A
   file an earlier build wrote no longer decodes and must be re-compressed.
-  `FORMAT_VERSION` 29 to 30, ADR-0094 (#PRNUM).
+  `FORMAT_VERSION` 29 to 30, ADR-0094 (#2261).
 - perf: decompressing `-3` output takes less time, `head decode time
   -25.1%` on the speed gate's cases on one AMD EPYC 7763
   (`baseline_gate pair`), because each literal bit mixes two experts with
