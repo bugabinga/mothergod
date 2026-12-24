@@ -11738,6 +11738,10 @@ record.
   encode, train and sealed means falling, full record in its own entry.
   The six-expert model that left no frame is deleted in S2-A213, every
   frame unchanged, full record in its own entry.
+  Block-split streams decoded in parallel, candidate 2, are rejected as
+  the route in S2-R56: 2.1x to 2.8x at 4 MiB blocks for +1.73% of size,
+  with today's 16 MiB frames decoded concurrently left as a free 1.5x to
+  1.6x (#2266), full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14119,3 +14123,65 @@ record.
   six-expert model's, so the two series do not compare. | **Not
   measured:** `-4` decode time; a CPU other than this one.
   `research/progress.jsonl` it494.
+- S2-R56 | REJECTED | Charter #2131 candidate 2, block-split streams
+  decoded in parallel, priced on the whole of Silesia. Hypothesis: `-4`
+  frames cut shorter than `BLOCK_LEN`'s 16 MiB and decoded four at a time
+  buy the about 4x on decode the bar still needs, inside its size slack. |
+  Mechanism: a measurement, no code. Every Silesia file at the
+  `bench/corpus.toml` pins (SHA-256 checked), cut by `split -b` into 16, 8
+  and 4 MiB pieces, each piece one `mothergod -4 -c` run, so one stream
+  with its own frame, the shape a shorter `BLOCK_LEN` would write; main
+  `8ea1e13`, version 30, rustc 1.100.1, release, AMD EPYC 9V74 4 cores.
+  Bytes, the whole file as `-4` writes it today, against 8 and 4 MiB
+  pieces summed:
+
+  | file | input | whole | 8 MiB | 4 MiB |
+  |---|---|---|---|---|
+  | dickens | 10,192,446 | 2,270,551 | 2,296,051 (+1.12%) | 2,318,982 (+2.13%) |
+  | mozilla | 51,220,480 | 11,945,153 | 12,003,666 (+0.49%) | 12,104,977 (+1.34%) |
+  | mr | 9,970,564 | 2,162,637 | 2,169,407 (+0.31%) | 2,180,001 (+0.80%) |
+  | nci | 33,553,445 | 1,339,815 | 1,345,824 (+0.45%) | 1,354,489 (+1.10%) |
+  | ooffice | 6,152,192 | 1,868,543 | one piece | 1,889,280 (+1.11%) |
+  | osdb | 10,085,684 | 2,248,178 | 2,272,905 (+1.10%) | 2,301,374 (+2.37%) |
+  | reymont | 6,627,202 | 934,364 | one piece | 954,481 (+2.15%) |
+  | samba | 21,606,400 | 3,312,539 | 3,322,922 (+0.31%) | 3,364,968 (+1.58%) |
+  | sao | 7,251,944 | 3,827,419 | one piece | 3,840,992 (+0.35%) |
+  | webster | 41,458,703 | 6,524,704 | 6,638,832 (+1.75%) | 6,835,632 (+4.77%) |
+  | x-ray | 8,474,240 | 3,670,634 | 3,670,460 (-0.00%) | 3,669,143 (-0.04%) |
+  | xml | 5,345,280 | 358,203 | one piece | 348,638 (-2.67%) |
+  | total | 211,938,580 | 40,462,740 | 40,708,596 (+0.61%) | 41,162,957 (+1.73%) |
+
+  Aggregate **1.527338** b/B whole, 1.536619 at 8 MiB, **1.553769** at 4
+  MiB. The 16 MiB pieces of the four files over 16 MiB sum to the
+  whole-file stream byte for byte, because `compress` already cuts there
+  (S2-A116): today's `-4` streams are block-split, and what is serial is
+  `decompress_bounded`'s frame loop. Webster, dictionary-ordered, pays
+  most, as in S2-A116; `xml` at 4 MiB comes out smaller, a restart
+  helping where the statistics drift. Decode concurrency, a diagnostic,
+  hand-run and not a speed claim: four 1 MiB slices at offset 4 MiB of
+  `samba`, `nci`, `mozilla` and `webster`, each a `-4` stream decoded back
+  to its input under `cmp`; three rounds, one after another 18.21, 18.14,
+  18.19 s, two at a time 10.26, 10.45, 10.66 s, four at a time 7.80, 7.81,
+  7.76 s. Alone they take 5.62, 3.47, 4.91 and 5.07 s, so four at once run
+  each decode about 1.39x slower than alone (7.8 s against the slowest's
+  5.62), and two at once read no slowdown. Arithmetic on those parts, not
+  a measurement: four workers taking each file's frames in order, time
+  proportional to bytes, lift Silesia's aggregate decode rate 1.62x at 16
+  MiB, 1.95x at 8 MiB, 2.77x at 4 MiB and 3.50x at 2 MiB; with the 1.39x
+  applied to every file of three frames or more, 1.47x, 1.65x, 2.13x and
+  2.52x. | Verdict: **rejected** as the route. The four slices decode at
+  0.23 MB/s, about 4.3x under the bar, and 4 MiB blocks reach 2.1x to 2.8x
+  for +1.73% of size; even 2 MiB at its time-follows-bytes ceiling falls
+  short. It is a factor of a route, multiplying whatever per-byte cut
+  lands, and its first slice costs nothing on the wire: frames already
+  decode independently (ADR-0067), so running today's 16 MiB frames
+  concurrently is a decoder-only change at no size and no
+  `FORMAT_VERSION` bump (#2266), and a shorter `-4` block is an
+  encoder-only choice priced by the table above. Each concurrent `-4`
+  decode holds its own model, about 127 MB (S2-A212's RSS), so the thread
+  count is a constant memory multiple. | **Not measured:** 2 MiB pieces,
+  cut for the session's clock; a threaded decoder, this being processes;
+  Canterbury; a CPU other than this one; whether the 1.39x is memory
+  bandwidth or the shared 32 MiB L3; per-byte decode time per file, which
+  the four slices put at 3.5 to 5.6 s a MiB, so time-follows-bytes is an
+  approximation. `research/progress.jsonl` it495.
