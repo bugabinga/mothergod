@@ -4,7 +4,10 @@
 //!
 //! `baseline_gate pair <base binary>` runs `<base binary> decode-seconds`
 //! and its own build's `decode-seconds` as child processes, alternately,
-//! and reads each [`seconds_line`]. Both children run on one machine
+//! and reads each [`seconds_line`]. `pair --level <1-4>` hands both
+//! children the level, so a `-4` claim times the `Method::Cm` walk and not
+//! the default level's decoder; a base whose line names another level,
+//! or none, is refused rather than paired. Both children run on one machine
 //! moments apart, so the clock and the load cancel in each pair's
 //! [`Pair::ratio`]. Code layout and memory placement do not: each build
 //! draws its own, which is why a delta reads only past [`PairReport::margin`].
@@ -15,7 +18,9 @@
 //! This module holds the arithmetic and the line format; the binary owns
 //! the processes.
 
+use crate::field::{level_digit, level_label, level_of_digit};
 use crate::speed::{median_of_sorted, spread_of_sorted};
+use mothergod::Level;
 use std::fmt;
 
 /// The least margin a [`PairReport`] states: how far the whole `-3`
@@ -38,25 +43,60 @@ const SECONDS_INFIX: &str = " over ";
 /// Text after the byte count in a [`seconds_line`].
 const SECONDS_SUFFIX: &str = " bytes";
 
-/// The line `baseline_gate decode-seconds` prints: the gate cases' decode
-/// time ([`crate::speed::decode_seconds`]) in `f64`'s shortest round-trip
-/// form, so no digit is lost between the processes, and the bytes decoded.
-#[must_use]
-pub fn seconds_line(seconds: f64, bytes: usize) -> String {
-    format!("{SECONDS_PREFIX}{seconds}{SECONDS_INFIX}{bytes}{SECONDS_SUFFIX}")
+/// Text between [`SECONDS_SUFFIX`] and the level's digit in a
+/// [`seconds_line`].
+const LEVEL_INFIX: &str = " at -";
+
+/// One `decode-seconds` child's reading: what [`seconds_line`] prints and
+/// [`parse_seconds_line`] reads back.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reading {
+    /// The gate cases' decode time, finite and above zero.
+    pub seconds: f64,
+    /// The original bytes decoded.
+    pub bytes: usize,
+    /// The level the cases were compressed at, so the decoder timed.
+    pub level: Level,
 }
 
-/// The seconds and bytes of the first [`seconds_line`] in `output`, or
-/// `None` when it holds none. Seconds that are not finite and above zero
-/// are no line, because a ratio of them is no reading.
+/// The line `baseline_gate decode-seconds` prints: the gate cases' decode
+/// time ([`crate::speed::decode_seconds`]) in `f64`'s shortest round-trip
+/// form, so no digit is lost between the processes, the bytes decoded, and
+/// the level they were compressed at.
 #[must_use]
-pub fn parse_seconds_line(output: &str) -> Option<(f64, usize)> {
+pub fn seconds_line(reading: Reading) -> String {
+    let Reading {
+        seconds,
+        bytes,
+        level,
+    } = reading;
+    format!(
+        "{SECONDS_PREFIX}{seconds}{SECONDS_INFIX}{bytes}{SECONDS_SUFFIX}{LEVEL_INFIX}{}",
+        level_digit(level)
+    )
+}
+
+/// The first [`seconds_line`] in `output`, or `None` when it holds none.
+/// Seconds that are not finite and above zero are no line, because a ratio
+/// of them is no reading. A line with no level is a build from before the
+/// level was printed, which timed only the default level, and reads as
+/// that.
+#[must_use]
+pub fn parse_seconds_line(output: &str) -> Option<Reading> {
     output.lines().find_map(|line| {
         let rest = line.strip_prefix(SECONDS_PREFIX)?;
         let (seconds, rest) = rest.split_once(SECONDS_INFIX)?;
-        let bytes = rest.strip_suffix(SECONDS_SUFFIX)?.parse().ok()?;
+        let (bytes, level) = match rest.split_once(LEVEL_INFIX) {
+            Some((bytes, digit)) => (bytes, level_of_digit(digit)?),
+            None => (rest, Level::default()),
+        };
+        let bytes = bytes.strip_suffix(SECONDS_SUFFIX)?.parse().ok()?;
         let seconds: f64 = seconds.parse().ok()?;
-        (seconds.is_finite() && seconds > 0.0).then_some((seconds, bytes))
+        (seconds.is_finite() && seconds > 0.0).then_some(Reading {
+            seconds,
+            bytes,
+            level,
+        })
     })
 }
 
@@ -96,16 +136,19 @@ pub struct PairReport {
     /// [`crate::reference::cpu_model`] where both builds ran; `None` when
     /// unreadable.
     cpu: Option<String>,
+    /// The level both builds compressed the cases at, so the decoder whose
+    /// time the report is.
+    level: Level,
     /// At least one pair, in the order they ran.
     pairs: Vec<Pair>,
 }
 
 impl PairReport {
-    /// The report of `pairs` read on `cpu`, or `None` for no pair, which
-    /// has no median.
+    /// The report of `pairs` at `level` read on `cpu`, or `None` for no
+    /// pair, which has no median.
     #[must_use]
-    pub fn new(cpu: Option<String>, pairs: Vec<Pair>) -> Option<Self> {
-        (!pairs.is_empty()).then_some(Self { cpu, pairs })
+    pub fn new(cpu: Option<String>, level: Level, pairs: Vec<Pair>) -> Option<Self> {
+        (!pairs.is_empty()).then_some(Self { cpu, level, pairs })
     }
 
     /// Every pair's [`Pair::ratio`], ascending.
@@ -145,9 +188,9 @@ impl PairReport {
     }
 }
 
-/// The run's one line, the line a claim and its review paste: the pooled
-/// ratio, the pair count and range, the margin and where it came from, the
-/// verdict, and the CPU model.
+/// The run's one line, the line a claim and its review paste: the level
+/// timed, the pooled ratio, the pair count and range, the margin and where
+/// it came from, the verdict, and the CPU model.
 impl fmt::Display for PairReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let ratios = self.sorted_ratios();
@@ -158,8 +201,9 @@ impl fmt::Display for PairReport {
         };
         write!(
             f,
-            "bench speed pair: head/base decode time {:.4}, median of {} pairs, \
+            "bench speed pair: {} head/base decode time {:.4}, median of {} pairs, \
              range {:.4} to {:.4}, margin {:.1}% ({source}): ",
+            level_label(self.level),
             self.ratio(),
             self.pairs.len(),
             ratios[0],
@@ -187,20 +231,53 @@ mod tests {
                 head: ratio,
             })
             .collect();
-        PairReport::new(Some("A".to_string()), pairs).expect("at least one pair")
+        PairReport::new(Some("A".to_string()), Level::default(), pairs).expect("at least one pair")
     }
 
     #[test]
-    fn a_seconds_line_parses_back_to_every_digit() {
-        let seconds = 1.234_567_890_123_456_7;
-        let line = seconds_line(seconds, 550_000);
-        assert_eq!(parse_seconds_line(&line), Some((seconds, 550_000)));
-        let output = format!("a warning first\n{line}\ntrailing\n");
-        assert_eq!(parse_seconds_line(&output), Some((seconds, 550_000)));
+    fn a_seconds_line_parses_back_to_every_digit_at_every_level() {
+        for level in crate::field::LEVELS {
+            let reading = Reading {
+                seconds: 1.234_567_890_123_456_7,
+                bytes: 550_000,
+                level,
+            };
+            let line = seconds_line(reading);
+            assert_eq!(parse_seconds_line(&line), Some(reading), "{line}");
+            let output = format!("a warning first\n{line}\ntrailing\n");
+            assert_eq!(parse_seconds_line(&output), Some(reading), "{line}");
+        }
     }
 
     #[test]
-    fn a_seconds_line_of_no_usable_time_or_no_count_is_no_line() {
+    fn a_seconds_line_names_its_level() {
+        let line = seconds_line(Reading {
+            seconds: 1.5,
+            bytes: 10,
+            level: Level::Extreme,
+        });
+        assert_eq!(
+            line,
+            "bench speed pair: decode seconds 1.5 over 10 bytes at -4"
+        );
+    }
+
+    #[test]
+    fn a_seconds_line_with_no_level_is_a_default_level_reading() {
+        // The line every build printed before the level was added, so an
+        // older base pairs at the default level and is refused at another.
+        assert_eq!(
+            parse_seconds_line("bench speed pair: decode seconds 1.5 over 10 bytes"),
+            Some(Reading {
+                seconds: 1.5,
+                bytes: 10,
+                level: Level::default(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_seconds_line_of_no_usable_time_count_or_level_is_no_line() {
         for line in [
             "bench speed pair: decode seconds 0 over 10 bytes",
             "bench speed pair: decode seconds -1 over 10 bytes",
@@ -208,6 +285,10 @@ mod tests {
             "bench speed pair: decode seconds inf over 10 bytes",
             "bench speed pair: decode seconds 1.5 over ten bytes",
             "bench speed pair: decode seconds 1.5 over 10",
+            "bench speed pair: decode seconds 1.5 over 10 bytes at -",
+            "bench speed pair: decode seconds 1.5 over 10 bytes at -5",
+            "bench speed pair: decode seconds 1.5 over 10 bytes at -44",
+            "bench speed pair: decode seconds 1.5 over 10 at -4",
             "bench speed gate: decode cost 99.50 calibration steps/byte on A",
             "unknown mode \"decode-seconds\"",
         ] {
@@ -223,7 +304,7 @@ mod tests {
 
     #[test]
     fn no_pair_is_no_report() {
-        assert_eq!(PairReport::new(None, Vec::new()), None);
+        assert_eq!(PairReport::new(None, Level::default(), Vec::new()), None);
     }
 
     #[test]
@@ -267,15 +348,16 @@ mod tests {
     }
 
     #[test]
-    fn the_line_names_count_range_margin_source_verdict_and_cpu() {
+    fn the_line_names_level_count_range_margin_source_verdict_and_cpu() {
         assert_eq!(
             report(&[0.80, 0.81, 0.80]).to_string(),
-            "bench speed pair: head/base decode time 0.8000, median of 3 pairs, \
+            "bench speed pair: mothergod -3 head/base decode time 0.8000, median of 3 pairs, \
              range 0.8000 to 0.8100, margin 4.0% (PAIR_NOISE_FLOOR): \
              head decode time -20.0% on A"
         );
         let wide = PairReport::new(
             None,
+            Level::Extreme,
             vec![
                 Pair {
                     base: 2.0,
@@ -290,7 +372,7 @@ mod tests {
         .expect("two pairs");
         assert_eq!(
             wide.to_string(),
-            "bench speed pair: head/base decode time 1.2500, median of 2 pairs, \
+            "bench speed pair: mothergod -4 head/base decode time 1.2500, median of 2 pairs, \
              range 1.0000 to 1.5000, margin 50.0% (this run's spread): \
              no reading (inside the margin) on unknown CPU"
         );

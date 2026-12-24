@@ -29,6 +29,7 @@
 //! constant and saying why.
 
 use crate::baseline::Case;
+use mothergod::Level;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::hint::black_box;
@@ -233,19 +234,22 @@ pub fn best_decode_seconds(mut decode: impl FnMut() -> Vec<u8>, expected: &[u8])
     best
 }
 
-/// Decode time summed over `cases`, each compressed once outside the timer
-/// and timed by [`best_decode_seconds`], plus the total original bytes.
+/// Decode time summed over `cases`, each compressed once at `level` outside
+/// the timer and timed by [`best_decode_seconds`], plus the total original
+/// bytes. The level picks the frames and so the decoder timed: at
+/// [`Level::Extreme`] a case whose `Method::Cm` frame is the smaller times
+/// that path's walk.
 ///
 /// # Panics
 ///
 /// Panics if a case's own compressed form fails to decode to the case,
 /// which would be a round-trip bug the `ratio` gate's tests catch first.
 #[must_use]
-pub fn decode_seconds(cases: &[Case]) -> (f64, usize) {
+pub fn decode_seconds(cases: &[Case], level: Level) -> (f64, usize) {
     let mut seconds = 0.0;
     let mut bytes = 0;
     for case in cases {
-        let compressed = mothergod::compress(&case.data);
+        let compressed = mothergod::compress_level(&case.data, level);
         seconds += best_decode_seconds(
             || {
                 mothergod::decompress(black_box(&compressed))
@@ -480,9 +484,11 @@ mod tests {
             name: "zeros",
             data: vec![0; 1000],
         }];
-        let (seconds, bytes) = decode_seconds(&cases);
-        assert_eq!(bytes, 1000);
-        assert!(seconds > 0.0);
+        for level in crate::field::LEVELS {
+            let (seconds, bytes) = decode_seconds(&cases, level);
+            assert_eq!(bytes, 1000, "{level:?}");
+            assert!(seconds > 0.0, "{level:?}");
+        }
     }
 
     #[test]

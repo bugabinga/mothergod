@@ -43,7 +43,8 @@
 //! `pair <base binary>` is a decode speed claim's one line (issue #1978):
 //! it alternates the base build's `decode-seconds` with its own build's,
 //! as child processes, and prints each pair and the
-//! [`mothergod_bench::pair::PairReport`] (see [`PAIR_USAGE`]).
+//! [`mothergod_bench::pair::PairReport`] (see [`PAIR_USAGE`]); `--level
+//! <1-4>` times the frames that level writes, so a `-4` claim has a line.
 //!
 //! `instructions` is #1184's step 2, read but not yet gating: it runs this
 //! build's `decode-once` under `valgrind --tool=callgrind` and prints the
@@ -58,18 +59,19 @@
 //! decode cost, to commit as `BASELINE_DECODE_COST` after an accepted
 //! slowdown) or `... -- measure` or `... -- delta <file>` or
 //! `... -- spread [--fp] < logs` (see [`SPREAD_USAGE`]) or
-//! `... -- pair <base binary> [--pairs <n>]` or `... -- instructions`.
+//! `... -- pair <base binary> [--pairs <n>] [--level <1-4>]` or `... -- instructions`.
 //! `measure` and
 //! `delta <file>` take the [`parse_probe`] options after their own
 //! arguments.
 
+use mothergod::Level;
 use mothergod_bench::baseline::{
     CaseSet, Probe, Snapshot, deltas, format_baseline, hold_at_best, mean_delta, measure_gate,
     output_changes, parse_baseline, regressions,
 };
-use mothergod_bench::field::level_of_digit;
+use mothergod_bench::field::{level_digit, level_label, level_of_digit};
 use mothergod_bench::instructions;
-use mothergod_bench::pair::{self, Pair, PairReport};
+use mothergod_bench::pair::{self, Pair, PairReport, Reading};
 use mothergod_bench::reference::cpu_model;
 use mothergod_bench::speed;
 use std::collections::BTreeMap;
@@ -89,7 +91,8 @@ fn baseline_path() -> PathBuf {
 /// each [`speed::Kernel`] with the CPU it ran on, and returns the gating
 /// [`speed::Kernel::Walk`] cost. The candidate's line gates nothing (#1184).
 fn measure_decode_cost() -> f64 {
-    let (seconds, bytes) = speed::decode_seconds(&mothergod_bench::baseline::cases());
+    let (seconds, bytes) =
+        speed::decode_seconds(&mothergod_bench::baseline::cases(), Level::default());
     let cpu = cpu_model().unwrap_or_else(|| "unknown CPU".to_string());
     let print_cost = |kernel: speed::Kernel| {
         let cost = speed::decode_cost(kernel, seconds, bytes, kernel.seconds());
@@ -306,6 +309,29 @@ fn write(measured: &Snapshot) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The level a `--level` option's value names, the CLI's digit, for every
+/// mode that takes one. `Err` names the value when it is absent or no level.
+fn level_value(value: Option<String>) -> Result<Level, String> {
+    let value = value.unwrap_or_default();
+    level_of_digit(&value).ok_or_else(|| format!("--level {value:?}: the levels are 1 to 4"))
+}
+
+/// The level `decode-seconds`'s arguments name: none, the default level, or
+/// `--level <1-4>`. `Err` names the first argument it cannot read.
+fn parse_decode_seconds_args(args: impl IntoIterator<Item = String>) -> Result<Level, String> {
+    let mut level = Level::default();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if arg != "--level" {
+            return Err(format!(
+                "unknown decode-seconds option {arg:?}, expected --level"
+            ));
+        }
+        level = level_value(args.next())?;
+    }
+    Ok(level)
+}
+
 /// The [`Probe`] `measure`'s and `delta`'s options select, from the
 /// arguments after the mode's own: `--level <1-4>`, `--len <bytes>` (at
 /// least one) and `--sealed`, in any order, each at most once in effect
@@ -316,11 +342,7 @@ fn parse_probe(args: impl IntoIterator<Item = String>) -> Result<Probe, String> 
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--sealed" => probe.set = CaseSet::Sealed,
-            "--level" => {
-                let value = args.next().unwrap_or_default();
-                probe.level = level_of_digit(&value)
-                    .ok_or_else(|| format!("--level {value:?}: the levels are 1 to 4"))?;
-            }
+            "--level" => probe.level = level_value(args.next())?,
             "--len" => {
                 let value = args.next().unwrap_or_default();
                 probe.len = value
@@ -360,19 +382,22 @@ The `ratio` job's log of every `ci.yml` push run on main:
 /// `pair`'s `--help`: what it runs, what its line says, and how to build
 /// the base it reads.
 const PAIR_USAGE: &str = "\
-usage: baseline_gate pair <base binary> [--pairs <n>]
+usage: baseline_gate pair <base binary> [--pairs <n>] [--level <1-4>]
 
 Times the gate cases' decode in the base build and in this build, each a
 child process running `decode-seconds`, in <n> pairs (default 7), the order
-alternating base first. Prints each pair, then one line: the median of the
-pairs' head/base time ratios, the pair count and range, the margin (the
-run's own spread, never under PAIR_NOISE_FLOOR) and the head's change in
-decode time, or no reading inside the margin, on the CPU model named.
-A decode speed claim and its review each paste that line from their own
-runner.
+alternating base first. The cases are compressed at the level of the
+digit (default 3), so `--level 4` times the frames -4 writes. Prints each
+pair, then one line: the level, the median of the pairs' head/base time
+ratios, the pair count and range, the margin (the run's own spread, never
+under PAIR_NOISE_FLOOR) and the head's change in decode time, or no
+reading inside the margin, on the CPU model named. A decode speed claim
+and its review each paste that line from their own runner.
 
-The base must be a build with the `decode-seconds` mode (issue #1978).
-Build it once from the commit the head is compared against:
+The base must be a build with the `decode-seconds` mode (issue #1978);
+at a level other than 3, one whose `decode-seconds` takes `--level`, and
+an older base is refused. Build it once from the commit the head is
+compared against:
 
   git worktree add ../base <commit>
   cargo build --manifest-path ../base/Cargo.toml -p mothergod-bench \\
@@ -385,42 +410,78 @@ Build it once from the commit the head is compared against:
 /// ratio.
 const DEFAULT_PAIRS: NonZeroUsize = NonZeroUsize::new(7).expect("nonzero");
 
-/// The base binary and pair count `pair`'s arguments name: the binary
-/// first, then `--pairs <n>` with `n` at least 1. `Err` names the first
-/// argument it cannot read.
-fn parse_pair_args(
-    args: impl IntoIterator<Item = String>,
-) -> Result<(PathBuf, NonZeroUsize), String> {
+/// What `pair`'s arguments name: the base binary, the pair count and the
+/// level the cases are compressed at.
+#[derive(Debug, PartialEq)]
+struct PairArgs {
+    base: PathBuf,
+    pairs: NonZeroUsize,
+    level: Level,
+}
+
+/// The [`PairArgs`] `pair`'s arguments name: the binary first, then
+/// `--pairs <n>` with `n` at least 1 and `--level <1-4>`, in any order.
+/// `Err` names the first argument it cannot read.
+fn parse_pair_args(args: impl IntoIterator<Item = String>) -> Result<PairArgs, String> {
     let mut args = args.into_iter();
     let base = args
         .next()
         .filter(|base| !base.starts_with("--"))
         .ok_or("pair needs the base binary first; see `pair --help`")?;
-    let mut pairs = DEFAULT_PAIRS;
+    let mut read = PairArgs {
+        base: PathBuf::from(base),
+        pairs: DEFAULT_PAIRS,
+        level: Level::default(),
+    };
     while let Some(arg) = args.next() {
-        if arg != "--pairs" {
-            return Err(format!("unknown pair option {arg:?}, expected --pairs"));
+        match arg.as_str() {
+            "--pairs" => {
+                let value = args.next().unwrap_or_default();
+                read.pairs = value
+                    .parse()
+                    .map_err(|_| format!("--pairs {value:?}: a count of at least 1"))?;
+            }
+            "--level" => read.level = level_value(args.next())?,
+            _ => {
+                return Err(format!(
+                    "unknown pair option {arg:?}, expected --pairs or --level"
+                ));
+            }
         }
-        let value = args.next().unwrap_or_default();
-        pairs = value
-            .parse()
-            .map_err(|_| format!("--pairs {value:?}: a count of at least 1"))?;
     }
-    Ok((PathBuf::from(base), pairs))
+    Ok(read)
 }
 
-/// `binary`'s `decode-seconds` reading, its seconds and bytes, the child's
-/// stderr passed through. `Err` names the binary when it cannot run or
-/// prints no seconds line.
-fn decode_seconds_of(binary: &Path) -> Result<(f64, usize), String> {
+/// `reading`, `binary`'s, when it timed `level`; `Err` naming both levels
+/// otherwise, because a pair of two levels times two decoders. A build
+/// from before `decode-seconds` took `--level` ignores it and times the
+/// default level, which its line reads as.
+fn reading_at(binary: &Path, reading: Reading, level: Level) -> Result<Reading, String> {
+    if reading.level == level {
+        return Ok(reading);
+    }
+    Err(format!(
+        "{} timed {} where the pair reads {}; \
+         a build whose `decode-seconds` takes no `--level` times only the default level",
+        binary.display(),
+        level_label(reading.level),
+        level_label(level)
+    ))
+}
+
+/// `binary`'s `decode-seconds` reading at `level`, the child's stderr
+/// passed through. `Err` names the binary when it cannot run, prints no
+/// seconds line, or timed another level ([`reading_at`]).
+fn decode_seconds_of(binary: &Path, level: Level) -> Result<Reading, String> {
     let output = Command::new(binary)
         .arg("decode-seconds")
+        .args(["--level", &level_digit(level).to_string()])
         .stderr(Stdio::inherit())
         .output()
         .map_err(|err| format!("failed to run {}: {err}", binary.display()))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     match pair::parse_seconds_line(&stdout) {
-        Some(reading) if output.status.success() => Ok(reading),
+        Some(reading) if output.status.success() => reading_at(binary, reading, level),
         _ => Err(format!(
             "{} decode-seconds ({}) printed no seconds line; \
              a build without issue #1978's `decode-seconds` mode cannot be a base",
@@ -430,27 +491,32 @@ fn decode_seconds_of(binary: &Path) -> Result<(f64, usize), String> {
     }
 }
 
-/// The `pair` mode: `pairs` pairs of `base` and this build's own binary,
-/// each printed as it lands, pooled into the report. `Err` when either
-/// build cannot be read, or when the two decode different byte counts,
-/// because their times would be of two workloads.
-fn run_pairs(base: &Path, pairs: NonZeroUsize) -> Result<PairReport, String> {
+/// The `pair` mode: `args.pairs` pairs of `args.base` and this build's own
+/// binary at `args.level`, each printed as it lands, pooled into the
+/// report. `Err` when either build cannot be read or timed another level,
+/// or when the two decode different byte counts, because their times would
+/// be of two workloads.
+fn run_pairs(args: &PairArgs) -> Result<PairReport, String> {
+    let PairArgs { base, pairs, level } = args;
+    let (pairs, level) = (*pairs, *level);
     let head =
         std::env::current_exe().map_err(|err| format!("failed to locate this build: {err}"))?;
     let mut read = Vec::with_capacity(pairs.get());
     for index in 0..pairs.get() {
         let head_first = pair::head_first(index);
-        let ((base_seconds, base_bytes), (head_seconds, head_bytes)) = if head_first {
-            let head = decode_seconds_of(&head)?;
-            (decode_seconds_of(base)?, head)
+        let (base_read, head_read) = if head_first {
+            let head = decode_seconds_of(&head, level)?;
+            (decode_seconds_of(base, level)?, head)
         } else {
-            let base = decode_seconds_of(base)?;
-            (base, decode_seconds_of(&head)?)
+            let base = decode_seconds_of(base, level)?;
+            (base, decode_seconds_of(&head, level)?)
         };
-        if base_bytes != head_bytes {
+        let (base_seconds, head_seconds) = (base_read.seconds, head_read.seconds);
+        if base_read.bytes != head_read.bytes {
             return Err(format!(
-                "base decoded {base_bytes} bytes and head {head_bytes}: \
-                 the gate cases differ, so the times are of two workloads"
+                "base decoded {} bytes and head {}: \
+                 the gate cases differ, so the times are of two workloads",
+                base_read.bytes, head_read.bytes
             ));
         }
         let pair = Pair {
@@ -465,7 +531,7 @@ fn run_pairs(base: &Path, pairs: NonZeroUsize) -> Result<PairReport, String> {
         );
         read.push(pair);
     }
-    Ok(PairReport::new(cpu_model(), read).expect("a nonzero count ran at least one pair"))
+    Ok(PairReport::new(cpu_model(), level, read).expect("a nonzero count ran at least one pair"))
 }
 
 /// The `instructions` mode: this build's `decode-once` under callgrind,
@@ -513,6 +579,29 @@ fn instructions_mode() -> ExitCode {
     }
 }
 
+/// The `decode-seconds` mode over the arguments after it: the gate cases'
+/// [`speed::decode_seconds`] at the level they name, as the
+/// [`pair::seconds_line`] `pair` reads from its children.
+fn decode_seconds_mode(args: impl IntoIterator<Item = String>) -> ExitCode {
+    let level = match parse_decode_seconds_args(args) {
+        Ok(level) => level,
+        Err(err) => {
+            eprintln!("{err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (seconds, bytes) = speed::decode_seconds(&mothergod_bench::baseline::cases(), level);
+    println!(
+        "{}",
+        pair::seconds_line(Reading {
+            seconds,
+            bytes,
+            level
+        })
+    );
+    ExitCode::SUCCESS
+}
+
 /// The `pair` mode over the arguments after it: its usage on `--help`,
 /// else [`run_pairs`] and the report's line.
 fn pair_mode(args: Vec<String>) -> ExitCode {
@@ -520,7 +609,7 @@ fn pair_mode(args: Vec<String>) -> ExitCode {
         print!("{PAIR_USAGE}");
         return ExitCode::SUCCESS;
     }
-    match parse_pair_args(args).and_then(|(base, pairs)| run_pairs(&base, pairs)) {
+    match parse_pair_args(args).and_then(|args| run_pairs(&args)) {
         Ok(report) => {
             println!("{report}");
             ExitCode::SUCCESS
@@ -566,9 +655,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if mode == "decode-seconds" {
-        let (seconds, bytes) = speed::decode_seconds(&mothergod_bench::baseline::cases());
-        println!("{}", pair::seconds_line(seconds, bytes));
-        return ExitCode::SUCCESS;
+        return decode_seconds_mode(args);
     }
     if mode == "decode-once" {
         speed::decode_once(&mothergod_bench::baseline::cases());
@@ -634,10 +721,9 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        BTreeMap, CaseSet, DEFAULT_PAIRS, PathBuf, Probe, Snapshot, delta_report, format_baseline,
-        parse_pair_args, parse_probe,
+        BTreeMap, CaseSet, DEFAULT_PAIRS, Level, PathBuf, Probe, Reading, Snapshot, delta_report,
+        format_baseline, parse_decode_seconds_args, parse_pair_args, parse_probe, reading_at,
     };
-    use mothergod::Level;
     use mothergod_bench::baseline::Entry;
 
     fn scratch_baseline(name: &str, text: &str) -> PathBuf {
@@ -825,20 +911,32 @@ mod tests {
         assert!(result.is_err());
     }
 
-    fn pair_args(args: &[&str]) -> Result<(PathBuf, usize), String> {
+    fn pair_args(args: &[&str]) -> Result<(PathBuf, usize, Level), String> {
         parse_pair_args(args.iter().map(ToString::to_string))
-            .map(|(base, pairs)| (base, pairs.get()))
+            .map(|read| (read.base, read.pairs.get(), read.level))
     }
 
     #[test]
-    fn pair_reads_the_base_and_an_optional_count() {
+    fn pair_reads_the_base_an_optional_count_and_an_optional_level() {
         assert_eq!(
             pair_args(&["base/baseline_gate"]),
-            Ok((PathBuf::from("base/baseline_gate"), DEFAULT_PAIRS.get()))
+            Ok((
+                PathBuf::from("base/baseline_gate"),
+                DEFAULT_PAIRS.get(),
+                Level::default()
+            ))
         );
         assert_eq!(
             pair_args(&["b", "--pairs", "3"]),
-            Ok((PathBuf::from("b"), 3))
+            Ok((PathBuf::from("b"), 3, Level::default()))
+        );
+        assert_eq!(
+            pair_args(&["b", "--level", "4", "--pairs", "3"]),
+            Ok((PathBuf::from("b"), 3, Level::Extreme))
+        );
+        assert_eq!(
+            pair_args(&["b", "--pairs", "3", "--level", "1"]),
+            Ok((PathBuf::from("b"), 3, Level::Fastest))
         );
     }
 
@@ -847,14 +945,49 @@ mod tests {
         for (args, named) in [
             (&[][..], "base binary first"),
             (&["--pairs", "3"], "base binary first"),
+            (&["--level", "4"], "base binary first"),
             (&["b", "--pairs", "0"], "\"0\""),
             (&["b", "--pairs", "-1"], "\"-1\""),
             (&["b", "--pairs"], "\"\""),
+            (&["b", "--level", "5"], "\"5\""),
+            (&["b", "--level"], "\"\""),
             (&["b", "--rounds", "3"], "\"--rounds\""),
         ] {
             let err = pair_args(args).expect_err(&format!("{args:?}"));
             assert!(err.contains(named), "{args:?}: {err}");
         }
+    }
+
+    #[test]
+    fn decode_seconds_reads_no_option_as_the_default_level_and_one_level() {
+        let read = |args: &[&str]| parse_decode_seconds_args(args.iter().map(ToString::to_string));
+        assert_eq!(read(&[]), Ok(Level::default()));
+        assert_eq!(read(&["--level", "4"]), Ok(Level::Extreme));
+        for (args, named) in [
+            (&["--level", "0"][..], "\"0\""),
+            (&["--level"], "\"\""),
+            (&["--pairs", "3"], "\"--pairs\""),
+        ] {
+            let err = read(args).expect_err(&format!("{args:?}"));
+            assert!(err.contains(named), "{args:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_reading_at_another_level_is_refused_naming_both() {
+        let binary = PathBuf::from("base/baseline_gate");
+        // What a build from before `--level` prints when asked for -4.
+        let old = Reading {
+            seconds: 1.0,
+            bytes: 10,
+            level: Level::default(),
+        };
+        assert_eq!(reading_at(&binary, old, Level::default()), Ok(old));
+        let err = reading_at(&binary, old, Level::Extreme).expect_err("-3 is not -4");
+        assert!(
+            err.contains("base/baseline_gate timed mothergod -3 where the pair reads mothergod -4"),
+            "{err}"
+        );
     }
 
     fn probe(args: &[&str]) -> Result<Probe, String> {
