@@ -53,9 +53,5 @@ required-features = ["corpus-fetch"]
 name = "silesia_report"
 required-features = ["corpus-fetch"]
 
-[[bin]]
-name = "frame_size_probe"
-required-features = ["corpus-fetch"]
-
 [lints]
 workspace = true

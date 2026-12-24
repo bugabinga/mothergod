@@ -11745,6 +11745,9 @@ record.
   Those frames decoded up to four at once in `decompress_bounded` are
   accepted in S2-A214, decoder only: 1.7x to 2.2x on `mozilla` at the
   default level and `-1`, `-4` not timed, full record in its own entry.
+  Shorter frames at the default level, charter #2273, are rejected in
+  S2-R57: 4 MiB reads 0.49 to 0.51 of xz -9e's Silesia decode rate and
+  fails rung 1, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14297,3 +14300,81 @@ record.
   S2-A214's `decompress` gains 1.8x on `mozilla`, a different input and
   CPU, whether the streamed first frame or the absent output merge.
   `research/progress.jsonl` it497.
+- S2-R57 | REJECTED | Charter #2273, M9: `-3` frames cut at 8 or 4 MiB
+  instead of `BLOCK_LEN`'s 16 MiB, so that S2-A214's concurrent decode
+  reaches the eight Silesia files that are one frame today. Hypothesis:
+  a size exists where rung 1 holds on both finals and Silesia's decode
+  share of xz -9e reads 0.5 or more; keep rule the charter's, written
+  before the numbers. | Mechanism: a measurement, no code kept. A scratch
+  child of `field`'s instrument cut each file into pieces of the frame
+  length, ran `mothergod::compress_level` at `-3` on each and
+  concatenated the streams, the stream a shorter `BLOCK_LEN` writes;
+  `mothergod::decompress` decoded it in a second process, checked equal
+  to the file. Rows: that cut at 16, 8 and 4 MiB, `compress -3` itself,
+  and `xz -9e` (as `field` runs it, and with `-T0` and `-T1`) and
+  `zstd -19`, every process one at a time, two rounds, each process's
+  quicker time kept (`FieldPoint::faster`), aggregated and shared by
+  `frontier::Row::aggregate` and `speed_shares`. Main `fd98572`,
+  version 30, rustc 1.101.0, release, AMD EPYC 9V74, 4 logical cores on
+  2 physical, xz 5.8.3, zstd 1.6.0, both finals at the
+  `bench/corpus.toml` pins (SHA-256 checked). Silesia:
+
+  | row | bytes | b/B | decode MB/s | decode share | encode MB/s | peak KiB |
+  |---|---|---|---|---|---|---|
+  | `compress -3` | 52,597,032 | 1.985369 | 49.691 | 0.411 | 1.568 | 930,848 |
+  | cut at 16 MiB | 52,597,032 | 1.985369 | 48.623 | 0.402 | 1.677 | 907,072 |
+  | cut at 8 MiB | 52,922,153 | 1.997641 | 51.267 | 0.424 | 1.633 | 494,200 |
+  | cut at 4 MiB | 53,394,924 | 2.015487 | 59.721 | 0.494 | 1.410 | 290,184 |
+  | `zstd -19` | 52,895,306 | 1.996628 | 590.623 | 4.881 | 2.611 | 146,184 |
+  | `xz -9e` | 48,456,100 | 1.829062 | 121.007 | 1.000 | 1.991 | 581,724 |
+
+  Each round alone reads the cut's decode share at 0.411 and 0.409 (16
+  MiB), 0.434 and 0.434 (8 MiB), **0.506 and 0.507** (4 MiB); the table's
+  lower figures are the two rounds folded, xz's quicker time included.
+  The 16 MiB cut writes `compress`'s bytes file for file, so the
+  instrument is the codec's. Seconds to decode, folded, with each cut's
+  frame count and its bytes against 16 MiB:
+
+  | file | frames | 16 MiB | 8 MiB | 4 MiB | xz -9e | 8 MiB bytes | 4 MiB bytes |
+  |---|---|---|---|---|---|---|---|
+  | dickens | 1, 2, 3 | 0.212 | 0.177 | 0.119 | 0.077 | +1.48% | +3.23% |
+  | mozilla | 4, 7, 13 | 1.116 | 1.113 | 1.070 | 0.496 | +0.64% | +1.39% |
+  | mr | 1, 2, 3 | 0.286 | 0.244 | 0.203 | 0.107 | -2.30% | -7.89% |
+  | nci | 2, 4, 8 | 0.159 | 0.132 | 0.139 | 0.093 | +1.37% | +2.96% |
+  | ooffice | 1, 1, 2 | 0.241 | 0.240 | 0.178 | 0.082 | 0 | +1.01% |
+  | osdb | 1, 2, 3 | 0.389 | 0.332 | 0.204 | 0.095 | +1.11% | +2.34% |
+  | reymont | 1, 1, 2 | 0.104 | 0.103 | 0.069 | 0.041 | 0 | +3.02% |
+  | samba | 2, 3, 6 | 0.434 | 0.358 | 0.357 | 0.129 | +0.42% | +2.24% |
+  | sao | 1, 1, 2 | 0.650 | 0.652 | 0.391 | 0.126 | 0 | +0.34% |
+  | webster | 3, 5, 10 | 0.385 | 0.406 | 0.356 | 0.317 | +2.01% | +4.86% |
+  | x-ray | 1, 2, 3 | 0.334 | 0.328 | 0.428 | 0.170 | 0 | -0.00% |
+  | xml | 1, 1, 2 | 0.050 | 0.051 | 0.035 | 0.020 | 0 | +0.01% |
+
+  Two walls. Ratio: `-3` sits 0.011 b/B under `zstd -19` on Silesia, and
+  the 8 MiB cut spends 0.012 of it, so rung 1 fails by 0.05%; 4 MiB
+  spends 0.030 and fails by 0.94%. Cores: the files already split gain
+  next to nothing from more frames, `mozilla` 1.116 s at four frames and
+  1.070 s at thirteen, `webster` 0.385 and 0.356, so two physical cores
+  are the ceiling and the 4 MiB share comes mostly from the files that
+  were one frame, 0.64 of its 0.81 s saved. Canterbury: every file is under 4 MiB, so each cut writes
+  `compress`'s 475,401 bytes, 1.353077 b/B against `zstd -19`'s 1.469332,
+  and decodes at 0.562 to 0.568 of xz -9e's rate, as today. xz's threads:
+  the default writes `-T0`'s bytes, and neither `-T0` (1.007) nor `-T1`
+  (0.998) moves its Silesia decode past the rounds' spread; xz's man page
+  puts the threaded block at three times the 64 MiB dictionary, over
+  every Silesia file. Encode: the cut runs its pieces one after another,
+  each spending both encode workers on its trials, where `compress` runs
+  two blocks at once, so its rates compare only among the cuts; the
+  encode peak follows the piece, 4 MiB holding a third of 16 MiB's. The
+  decode peak stays at 84,808 to 87,136 KiB in every row. | Verdict:
+  **rejected**, no size passes. The best share is 4 MiB's, 0.494 folded
+  and 0.506 to 0.507 per round, at +1.52% of Silesia's size and 0.94%
+  over `zstd -19`; the best that holds rung 1 is today's 16 MiB, 0.40 to
+  0.41 on this runner class against the published 0.275 that predates
+  #2270. The measured ceiling of the route goes to #2183. | **Not
+  measured:** 2 MiB, which pays more than 4 MiB's ratio, already over
+  rung 1; a runner with more than 2 physical cores; the CLI, whose
+  look-ahead (S2-A215) differs from `decompress`'s batches; why `x-ray`
+  decodes slower in three frames than in one; encode through
+  `write::Encoder` at a shorter block, which no public API reaches.
+  `research/progress.jsonl` it498.
