@@ -25,7 +25,7 @@ fn fixture() -> Vec<u8> {
 #[test]
 #[cfg_attr(
     not(target_os = "linux"),
-    ignore = "needs /usr/bin/time -f and gzip/zstd/xz on PATH"
+    ignore = "needs /usr/bin/time -f and every field tool on PATH"
 )]
 fn measure_all_measures_every_file_and_preserves_input_order() {
     let files = vec![
@@ -55,7 +55,7 @@ fn measure_all_measures_every_file_and_preserves_input_order() {
 #[test]
 #[cfg_attr(
     not(target_os = "linux"),
-    ignore = "needs /usr/bin/time -f and gzip/zstd/xz on PATH"
+    ignore = "needs /usr/bin/time -f and every field tool on PATH"
 )]
 fn frontier_section_has_a_row_per_level_and_mothergod() {
     let files = vec![("a.txt".to_string(), fixture())];
@@ -104,7 +104,7 @@ fn frontier_section_has_a_row_per_level_and_mothergod() {
 #[test]
 #[cfg_attr(
     not(target_os = "linux"),
-    ignore = "needs /usr/bin/time -f and gzip/zstd/xz on PATH"
+    ignore = "needs /usr/bin/time -f and every field tool on PATH"
 )]
 fn apart_section_names_its_own_machine_and_carries_its_own_matrix() {
     let files = vec![("a.txt".to_string(), fixture())];

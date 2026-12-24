@@ -24,8 +24,10 @@ Outcome metrics (the product):
   region coverage, each with trend (ADR-0043). Published: the trust ledger
   on /status, written by the test workflows themselves (#449).
 - **SPEED**: encode and decode MB/s and peak RSS on the finals, mothergod's
-  row beside every level of pinned `gzip`, `zstd` and `xz` on the same
-  machine (ADR-0074). Success is position on the field's frontier, read as
+  row beside every level of pinned `gzip`, `zstd` and `xz`, and beside
+  `bzip2 -9` and `brotli -q 11`, the one level each that JOURNAL S2-A203
+  read on a frontier (#2274), on the same machine (ADR-0074). Success is
+  position on the field's frontier, read as
   two neighbours per corpus: the fastest competitor level that compresses
   at least as well, and the best-compressing level that is at least as
   fast; a win moves a neighbour. Success ladder, the mission's "best"

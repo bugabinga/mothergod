@@ -90,6 +90,10 @@ impl Row {
     }
 }
 
+/// What the frontier headings call [`crate::field::competitors`], as a
+/// reader names it. Prose, so a test holds it to the tools the list holds.
+const FIELD: &str = "every level of gzip, zstd and xz, bzip2 -9 and brotli -q 11";
+
 /// The field row the default level's rates are read against (issue #1921):
 /// release 0.1 waits on the default encoding and decoding at a share of this
 /// level's rate in the same report pass. A label [`crate::field::competitors`]
@@ -312,7 +316,7 @@ fn neighbour_lines(out: &mut String, row: &Row, of: &str, field: &[Row]) {
 #[must_use]
 pub fn format_section(mothergod: &Row, others: &[Row], field: &[Row]) -> String {
     format!(
-        "\n## Frontier: every level of gzip, zstd and xz beside mothergod\n\n\
+        "\n## Frontier: {FIELD} beside mothergod\n\n\
          Each row sums this corpus's files. Every process ran one at a time, \
          on the machine named above, from a file on stdin: encode and decode \
          MB/s are total bytes over total wall-clock seconds, and peak MiB is \
@@ -360,7 +364,7 @@ pub fn format_level_section(level: &Row, field: &[Row], machine: Machine<'_>) ->
         ),
     };
     format!(
-        "\n## Frontier of {label}: every level of gzip, zstd and xz beside it\n\n\
+        "\n## Frontier of {label}: {FIELD} beside it\n\n\
          Each row sums this corpus's files and was timed as the section above \
          describes, {timed}. `{label}` is timed apart from the default level \
          because it is the pass's longest row, and the default's share lines \
@@ -373,7 +377,7 @@ pub fn format_level_section(level: &Row, field: &[Row], machine: Machine<'_>) ->
 #[cfg(test)]
 mod tests {
     use super::{
-        Machine, Neighbours, Row, SPEED_REFERENCE, format_level_section, format_level_table,
+        FIELD, Machine, Neighbours, Row, SPEED_REFERENCE, format_level_section, format_level_table,
         format_section, format_table, neighbours, speed_shares, stalled_rows,
     };
     use crate::field::{FieldPoint, Tool};
@@ -698,6 +702,14 @@ best level at least as fast as mothergod -4: xz -9e
                 ),
                 "{field:?}"
             );
+        }
+    }
+
+    #[test]
+    fn the_heading_names_every_tool_of_the_field() {
+        for competitor in crate::field::competitors() {
+            let tool = competitor.tool.command();
+            assert!(FIELD.contains(tool), "{FIELD:?} omits {tool}");
         }
     }
 

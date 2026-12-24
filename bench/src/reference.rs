@@ -9,7 +9,7 @@
 use crate::field::{
     Competitor, FieldPoint, LEVELS, Tool, competitors, level_label, measure, measure_mothergod,
 };
-use crate::finals::FileMeasurement;
+use crate::finals::{FileMeasurement, Versions};
 use crate::frontier::{Machine, Row, format_level_section, format_section, stalled_rows};
 use mothergod::Level;
 use std::io;
@@ -193,6 +193,30 @@ pub fn tool_version(cmd: &str) -> io::Result<String> {
         .filter(|line| !line.is_empty())
         .map(str::to_string)
         .ok_or_else(|| io::Error::other(format!("{cmd} --version produced no output")))
+}
+
+/// [`tool_version`] of every tool a finals report names in its header: the
+/// three pinned reference compressors and the field's other tools.
+///
+/// # Errors
+///
+/// Returns every tool's result in one message if any probe fails.
+pub fn versions() -> Result<Versions, String> {
+    let probe = |tool: Tool| tool_version(tool.command());
+    let all = [Tool::Gzip, Tool::Zstd, Tool::Xz, Tool::Bzip2, Tool::Brotli].map(probe);
+    match all {
+        [Ok(gzip), Ok(zstd), Ok(xz), Ok(bzip2), Ok(brotli)] => Ok(Versions {
+            gzip,
+            zstd,
+            xz,
+            bzip2,
+            brotli,
+        }),
+        [gzip, zstd, xz, bzip2, brotli] => Err(format!(
+            "failed to read a compressor's version: gzip={gzip:?} zstd={zstd:?} \
+             xz={xz:?} bzip2={bzip2:?} brotli={brotli:?}"
+        )),
+    }
 }
 
 /// gzip's pinned arguments: level 9 as POLICY.md pins it, `-n` so the
@@ -411,7 +435,7 @@ fn field_points(
         .collect()
 }
 
-/// A row for every level of gzip, zstd and xz over `files`, each row
+/// A row for every one of [`competitors`] over `files`, each row
 /// [`stalled_rows`] names timed once more and kept at each process's quicker
 /// time (issue #2069): one timing per process published 5.1 MB/s for an
 /// `xz -5` decode its neighbours ran at 55 to 68. One extra timing per
@@ -441,8 +465,8 @@ fn field_rows(files: &[(String, Vec<u8>)]) -> Result<Vec<Row>, String> {
     Ok(rows(&points).into_iter().map(|(_, row)| row).collect())
 }
 
-/// The frontier sections of a finals report (issue #1340): every level of
-/// gzip, zstd and xz measured on `files`, one process at a time, beside the
+/// The frontier sections of a finals report (issue #1340): every one of
+/// [`competitors`] measured on `files`, one process at a time, beside the
 /// mothergod row `measurements` already holds and a row for each other
 /// level but [`APART`], timed in a child of `mothergod_program` as
 /// [`measure_all`] times the default (issue #1708). With `apart` set, the
@@ -478,8 +502,8 @@ pub fn frontier_section(
     Ok(section)
 }
 
-/// The [`APART`] section alone (issue #1926): the level and every level of
-/// gzip, zstd and xz timed on `files` on this machine, which the section
+/// The [`APART`] section alone (issue #1926): the level and every one of
+/// [`competitors`] timed on `files` on this machine, which the section
 /// names with [`machine_info`], because the report it is appended to was
 /// timed on another runner.
 ///
@@ -503,7 +527,7 @@ pub fn apart_section(
 mod tests {
     use super::{
         GZIP_ARGS, Part, compressed_len, decode_threads, generated_at, machine_info, run_to_stdout,
-        tool_version,
+        tool_version, versions,
     };
 
     #[test]
@@ -637,6 +661,17 @@ mod tests {
                 !version.is_empty(),
                 "{cmd} --version returned an empty line"
             );
+        }
+    }
+
+    // bzip2 and brotli are on the Linux CI images, not FreeBSD's base system
+    // or the macOS and Windows lanes', as `field`'s measure test states.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs every field tool on PATH")]
+    fn versions_names_every_tool_the_report_header_records() {
+        let versions = versions().unwrap_or_else(|err| panic!("{err}"));
+        for (tool, line) in [("bzip2", &versions.bzip2), ("brotli", &versions.brotli)] {
+            assert!(line.contains(tool), "{tool}: {line:?}");
         }
     }
 
