@@ -158,6 +158,23 @@ second build block at the bottom would be a second copy of the commands.
 - **The audience, restated**: single digits on the site, sixteen repo
   uniques, no external actor, nothing in the wild.
 
+## 2026-12-24: Editorial: a core count on the price cards is a constant's, not a sentence's
+
+#2278. The "Decoding is slow too" card said "Decoding runs on one core."
+#2288 made `mothergod -d` decode a stream's frames up to four at once, so
+the card understated what a reader's build does.
+
+- **The card says "up to four cores"**, parallel to the encode card's "up
+  to two". "Up to" carries the conditions: a file of one 16 MiB block, or
+  a host with fewer cores, decodes on fewer. Spelling those out belongs to
+  the README's memory paragraph, not a three-line card.
+- **The word is bound to `MAX_CONCURRENT_DECODES`**, the constant the
+  bench machine line already reads (#2271), so the next change to the cap
+  fails `cargo test --test claims decode_card` instead of waiting for a
+  reader.
+- No changelog line: the site is not a release artifact, and #2288 carries
+  the product change.
+
 ## 2026-12-20: Editorial: the read-back time is a measurement, so its band centres on it
 
 #2236. The speed paragraph said Silesia reads back in "about ten seconds";
