@@ -252,9 +252,16 @@ release.
   three full frames followed by `webster`'s first, on one 4-core Intel Xeon
   6975P-C, where that stream decodes 2.6x faster (320 s down to 124 s).
   Four is the cap, so a longer stream raises the peak no further. Output
-  and errors are unchanged. `decompress_to_writer`, which the CLI decodes
-  through, still decodes one frame at a time and stays the route for a
-  caller with a tight memory budget (#2270).
+  and errors are unchanged (#2270).
+- perf: `mothergod -d` and `decompress_to_writer` decode input over 16 MiB
+  faster, 64 MiB of system binaries at the default level 2.35 s down to
+  0.96 s on one 4-core Intel Xeon Platinum 8573C, because while the first
+  of each four 16 MiB frames streams, the three after it decode beside it.
+  The cost is memory: those three frames' outputs and models are held
+  until their turn to be written, 36,476 to 86,224 KiB peak on that input,
+  and about 127 MB more per frame at `-4`. A frame declaring over 16 MiB never decodes
+  ahead, so no input raises that. Output and errors are unchanged, and an
+  input of up to 16 MiB starts no thread (#2271).
 - perf: compressing a short input takes less time, 180 bytes at the default
   level 694 to 703 us down to 400 to 406 us on one Intel Xeon Platinum 8573C,
   because the filter shortlist prices each pair count once instead of once

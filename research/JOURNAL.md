@@ -14258,3 +14258,42 @@ record.
   0.85 MiB, gains 1.8x of about 3x at `-3`, whether unequal frame costs
   or shared cache.
   `research/progress.jsonl` it496.
+- S2-A215 | ACCEPTED | Issue #2271 item 1, M9: `decompress_to_writer`,
+  and so `mothergod -d`, decodes a stream's frames concurrently, as
+  `decompress_bounded` has since S2-A214, no format or encoder change.
+  Hypothesis: the CLI's serial frame loop was the only reason a user of
+  the binary got none of S2-A214's gain, and a bounded look-ahead buys it
+  without giving up the streaming bound on any frame `compress` writes. |
+  Mechanism: the same `Batch` of up to four admitted frames. The first
+  frame streams onto the writer on the calling thread, as the serial loop
+  wrote it; each later frame that is coded and declares 64 KiB to 16 MiB
+  (`Frame::decodes_ahead`, `BLOCK_LEN` the cap) decodes whole on a helper
+  thread meanwhile, and once the first ends the rest are written in frame
+  order. The cap is the memory bound: a hostile frame declaring up to
+  `codec::MAX_DECODED_LEN` streams in its turn, so the look-ahead holds at
+  most three 16 MiB outputs and their decode state. A frame decoded ahead
+  that failed is written again by the serial path, so the partial output
+  and the error are the serial loop's by construction, at the cost of one
+  more decode of the stream's last frame. | Measured, main `d3b2974`,
+  rustc 1.101.0, release, Intel Xeon Platinum 8573C 4 cores: 64 MiB of
+  system binaries (`cat /usr/bin/* /usr/lib/x86_64-linux-gnu/*.so* |
+  head -c 64MiB`, the runner image of 2026-12-24), compressed once at
+  `-3` by main's CLI to 17,188,880 bytes, four frames, decoded by
+  `mothergod -d -c` under main's build and this one, three interleaved
+  runs, `/usr/bin/time`: main 2.34, 2.35, 2.36 s and 36,336 to 36,476
+  KiB peak; this build 0.95, 0.97, 0.96 s and 86,100 to 86,224 KiB,
+  **2.45x** faster for 49,748 KiB more, about three 16 MiB outputs. Both outputs
+  `cmp`-identical to the input. `memory-check` on this build: decode peak
+  54,992 KiB on zeros (256 MiB plus one byte, 17 frames) and 52,296 KiB
+  on its words input, the 1 GiB bound unchanged. `baseline_gate check`:
+  13 cases, no regression, output unchanged.
+  `concurrent_write_is_the_serial_write` checks the written bytes and the
+  first error against the serial loop over the S2-A214 pool with tight
+  bounds, and fails when a failed look-ahead frame returns its error
+  without the serial rewrite. | Verdict: **accepted**, decoder only. |
+  **Not measured:** `-4`, where each frame decoded ahead adds about
+  127 MB of model (S2-A212); Silesia, whose next report pass times
+  `decompress`, not the CLI; why the CLI gains 2.45x on four frames where
+  S2-A214's `decompress` gains 1.8x on `mozilla`, a different input and
+  CPU, whether the streamed first frame or the absent output merge.
+  `research/progress.jsonl` it497.

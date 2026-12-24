@@ -29,7 +29,7 @@
 // `read` and `write` are the library idiom matrix's front page (ADR-0064,
 // #979).
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 pub(crate) mod bittree;
 #[doc(hidden)]
@@ -347,10 +347,33 @@ impl Frame<'_> {
     fn worth_a_thread(&self) -> bool {
         self.method != Method::Stored && self.output_len >= CONCURRENT_MIN_OUTPUT
     }
+
+    /// Whether [`decompress_to_writer`] may decode the frame whole on a
+    /// thread while an earlier frame streams: [`Frame::worth_a_thread`] and
+    /// declaring at most [`BLOCK_LEN`], the most [`compress`] puts in one
+    /// frame. The cap is what bounds the held output: a hostile frame
+    /// declaring up to [`codec::MAX_DECODED_LEN`] streams in its turn
+    /// instead.
+    fn decodes_ahead(&self) -> bool {
+        self.worth_a_thread() && self.output_len <= BLOCK_LEN as u64
+    }
+
+    /// Writes the frame's output to `writer` as [`decompress_to_writer`]'s
+    /// serial loop does: `Stored` from its payload slice, `Lz` streamed,
+    /// `Cm` decoded whole and written once.
+    fn write_to<W: std::io::Write>(&self, writer: &mut W) -> Result<(), WriteError> {
+        match self.method {
+            Method::Stored => writer.write_all(stored_data(self.payload))?,
+            Method::Lz => codec::decode_to_writer(self.payload, codec::MAX_DECODED_LEN, writer)?,
+            Method::Cm => writer.write_all(&self.decode()?)?,
+        }
+        Ok(())
+    }
 }
 
-/// Frames of one stream that [`decompress_bounded`] decodes at once at most:
-/// four, the cores of the host `research/JOURNAL.md` S2-R56 priced them on.
+/// Frames of one stream that [`decompress_bounded`] and
+/// [`decompress_to_writer`] decode at once at most: four, the cores of the
+/// host `research/JOURNAL.md` S2-R56 priced them on.
 /// Each decode holds its own model, about 127 MB for a `Method::Cm` frame
 /// (S2-A212), so four full `-4` frames peak about 380 MB above a serial
 /// decode, measured on four 16 MiB Silesia frames (#2272). A constant,
@@ -450,6 +473,83 @@ impl<'a> Batch<'a> {
                 unreachable!("every frame of a batch is decoded before its scope ends")
             };
             append(output, data?)?;
+        }
+        Ok(())
+    }
+
+    /// How many of the batch's frames [`Batch::write_onto`] decodes at once
+    /// at most: the first if [`Frame::worth_a_thread`], streaming on the
+    /// calling thread, and every later one that [`Frame::decodes_ahead`].
+    fn writer_heavy(&self) -> usize {
+        let mut frames = self.frames.iter().map_while(Option::as_ref);
+        let first = frames.next().is_some_and(Frame::worth_a_thread);
+        usize::from(first) + frames.filter(|frame| frame.decodes_ahead()).count()
+    }
+
+    /// Writes the batch onto `writer`, in frame order, with the output and
+    /// the first error [`decompress_to_writer`]'s serial loop would leave.
+    /// When [`decode_threads`] grants two or more threads for
+    /// [`Batch::writer_heavy`], the first frame streams on the calling thread
+    /// while every later frame that [`Frame::decodes_ahead`] decodes whole on
+    /// the others, at most one per core, and each is written in its turn once
+    /// the first ends. A frame decoded ahead that failed is written again by
+    /// [`Frame::write_to`], so the partial output and the error are the
+    /// serial loop's; that costs one more decode of one frame, and only on
+    /// the stream's last. Otherwise each frame is written in turn on the
+    /// calling thread and none starts.
+    fn write_onto<W: std::io::Write>(&self, writer: &mut W) -> Result<(), WriteError> {
+        let frames = self.frames.iter().map_while(Option::as_ref);
+        let cores = || std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+        let Some(threads) = decode_threads(self.writer_heavy(), cores) else {
+            for frame in frames {
+                frame.write_to(writer)?;
+            }
+            return Ok(());
+        };
+        let decoded: [OnceLock<Result<Vec<u8>, Error>>; MAX_CONCURRENT_DECODES] =
+            [const { OnceLock::new() }; MAX_CONCURRENT_DECODES];
+        // From 1: the first frame is the calling thread's, streamed.
+        let next = AtomicUsize::new(1);
+        let stop = AtomicBool::new(false);
+        let work = || {
+            // Relaxed, both: the counter hands out each index once and the
+            // flag only saves work; the scope's join publishes every slot.
+            while !stop.load(Ordering::Relaxed) {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some((Some(frame), slot)) = self.frames.get(index).zip(decoded.get(index))
+                else {
+                    break;
+                };
+                if frame.decodes_ahead() {
+                    // Empty: its index was handed out once, to this thread.
+                    let _ = slot.set(frame.decode());
+                }
+            }
+        };
+        let mut frames = frames.zip(&decoded);
+        std::thread::scope(|scope| {
+            let helpers = spawn_helpers(scope, threads, work);
+            let first = frames
+                .next()
+                .map_or(Ok(()), |(frame, _)| frame.write_to(writer));
+            if first.is_ok() {
+                work();
+            } else {
+                stop.store(true, Ordering::Relaxed);
+            }
+            for helper in helpers {
+                rejoin(helper.join());
+            }
+            first
+        })?;
+        for (frame, slot) in frames {
+            match slot.get() {
+                Some(Ok(data)) => writer.write_all(data)?,
+                // Unset only for a frame that does not decode ahead: the
+                // first frame wrote, so `stop` stayed clear and `work` ran
+                // on this thread until the counter passed the batch.
+                Some(Err(_)) | None => frame.write_to(writer)?,
+            }
         }
         Ok(())
     }
@@ -734,21 +834,32 @@ pub(crate) fn rejoin<T>(joined: std::thread::Result<T>) -> T {
     joined.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-/// Runs `work` on up to `threads` threads of `scope`, the calling thread
-/// being one, and returns every run's value: the caller's first, then each
-/// helper's in spawn order. A refused spawn (the process is out of threads)
-/// leaves the work to the threads that did start, this one included.
+/// Runs `work` on up to `threads` threads of `scope`, as [`spawn_helpers`]
+/// starts them, and returns every run's value: the caller's first, then each
+/// helper's in spawn order.
 pub(crate) fn fan_out<'scope, T: Send + 'scope>(
     scope: &'scope std::thread::Scope<'scope, '_>,
     threads: usize,
     work: impl Fn() -> T + Copy + Send + 'scope,
 ) -> Vec<T> {
-    let helpers: Vec<_> = (1..threads)
-        .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, work).ok())
-        .collect();
+    let helpers = spawn_helpers(scope, threads, work);
     let mut values = vec![work()];
     values.extend(helpers.into_iter().map(|helper| rejoin(helper.join())));
     values
+}
+
+/// Starts `work` on up to `threads - 1` threads of `scope`, the calling
+/// thread being the remaining one, and returns their handles in spawn order.
+/// A refused spawn (the process is out of threads) is skipped: the work goes
+/// to the threads that did start, the caller included.
+fn spawn_helpers<'scope, T: Send + 'scope>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    threads: usize,
+    work: impl Fn() -> T + Copy + Send + 'scope,
+) -> Vec<std::thread::ScopedJoinHandle<'scope, T>> {
+    (1..threads)
+        .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, work).ok())
+        .collect()
 }
 
 /// Fallible `data.to_vec()`: `Err` instead of an abort if the allocator
@@ -1112,6 +1223,19 @@ impl<W: std::io::Write> Drop for TryBufWriter<'_, W> {
 /// [`decodes_incrementally`] tells a caller which case a frame is without
 /// decoding it, though this function does not require calling it first.
 ///
+/// Up to four frames decode at once, as under [`decompress_bounded`], but
+/// only the first of each four streams. The frames after it that are coded
+/// and declare from 64 KiB to 16 MiB of output, the blocks [`compress`]
+/// cuts a longer input into, decode whole beside it, one thread each and at
+/// most one per core, and are written in order once it ends. That holds up
+/// to three such frames' outputs and decode state above the bounds named
+/// here: up to 48 MiB of output, plus about 127 MB of model each for
+/// [`Method::Cm`]. A frame declaring more than 16 MiB never decodes ahead,
+/// so no input raises that. The bytes written and the error returned are a
+/// serial decode's: a frame decoded ahead that failed is decoded again in
+/// its turn, so the partial output it leaves is the serial one. A stream of
+/// one frame, all an input of up to 16 MiB makes, starts no thread.
+///
 /// Decode time is bounded by the output times the dearest method's
 /// per-byte rate, [`Method::Cm`]'s. A `max_len` at or above
 /// [`codec::MAX_DECODED_LEN`] caps no total of coded output, so there the
@@ -1136,19 +1260,16 @@ pub fn decompress_to_writer<W: std::io::Write>(
 
     let mut budget = Budget::new(max_len, false);
     let mut writer = TryBufWriter::try_new(writer).map_err(Error::from)?;
-    for frame in Frames::new(input) {
-        let frame = frame?;
-        budget.admit(frame.method, frame.output_len)?;
-        match frame.method {
-            Method::Stored => writer.write_all(stored_data(frame.payload))?,
-            Method::Lz => {
-                codec::decode_to_writer(frame.payload, codec::MAX_DECODED_LEN, &mut writer)?;
-            }
-            Method::Cm => writer.write_all(&frame.decode()?)?,
+    let mut frames = Frames::new(input);
+    loop {
+        let batch = Batch::next(&mut frames, &mut budget);
+        batch.write_onto(&mut writer)?;
+        if let Some(end) = batch.end {
+            end?;
+            writer.flush()?;
+            return Ok(());
         }
     }
-    writer.flush()?;
-    Ok(())
 }
 
 /// Reports whether every frame of `input` streams under
