@@ -189,7 +189,7 @@ release.
 - library: `mothergod::MAX_CONCURRENT_DECODES` names the most frames one
   decode runs at once, the multiple a caller's memory budget scales by, and
   the benchmark reports' machine line names a decode's threads from it
-  (#2271).
+  (#2289).
 - cli: `--help` and `--version` (or `-h` and `-V`) are the rest of the
   interface beside the levels, with no tuning knobs (#1036).
   `--version` prints the frame format version the build reads, the one fact
