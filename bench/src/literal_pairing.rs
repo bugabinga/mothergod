@@ -10,25 +10,48 @@
 //! `baseline::cases()` plus `access_log`/`gradient_image` sealed at
 //! `sealed_seed(baseline::CASE_SEED)`, same length, denominated by
 //! `research/README.md`'s schema (`CASE_LEN`, never the literal count).
+//!
+//! [`champion`] prices through [`BitMix`], the literal model every frame
+//! codes through; it replaced the six-expert model's ideal cost, which no
+//! frame coded through any more (issue #2260).
 
 use crate::baseline::{self, CASE_LEN};
-use mothergod::literal::{Context, Literal};
+use crate::cm_path::cost_bits;
+use mothergod::coder::binary::PROBABILITY_BITS;
+use mothergod::literal::Context;
+use mothergod::literal::bit_mix::BitMix;
 use mothergod::lz::{self, Token};
+
+/// The champion's pricer: a fresh [`BitMix`], the walk every frame's
+/// literals take. Each node's probability is priced as the walk computes
+/// it, in [`PROBABILITY_BITS`] fixed point, exact in `f64`.
+pub fn champion() -> impl FnMut(Context, u8) -> f64 {
+    let mut model = BitMix::new();
+    move |context, byte| {
+        let symbol = usize::from(byte);
+        let mut bits = 0.0;
+        model.walk(context, |mid, p| {
+            let bit = symbol >= mid;
+            bits += cost_bits(bit, f64::from(p) / f64::from(1u32 << PROBABILITY_BITS));
+            bit
+        });
+        bits
+    }
+}
 
 /// Walks `data`'s real optimal parse in coding order
 /// (`lz::parse_optimal`, `Context::after_literal`/`after_copy`), pricing
-/// each literal byte through `price` against a freshly constructed
-/// [`Literal`] model, and returns the literal bytes in coding order
-/// alongside `price`'s summed bits. Match/rep spans advance the walked
+/// each literal byte through `price`, and returns the literal bytes in
+/// coding order alongside `price`'s summed bits. A pricer with state holds
+/// it in the closure, fresh per call. Match/rep spans advance the walked
 /// `Context` without pricing: this measures the literal sub-stream alone,
 /// same convention every ideal-cost pairing in `research/JOURNAL.md`'s
 /// S2-A1xx line has used.
 pub fn literal_replay<P>(data: &[u8], mut price: P) -> (Vec<u8>, f64)
 where
-    P: FnMut(&mut Literal, Context, u8) -> f64,
+    P: FnMut(Context, u8) -> f64,
 {
     let tokens = lz::parse_optimal(data);
-    let mut model = Literal::new();
     let mut context = Context::default();
     let mut pos = 0usize;
     let mut literal_bytes = Vec::new();
@@ -37,7 +60,7 @@ where
     for token in &tokens {
         match *token {
             Token::Literal(byte) => {
-                bits += price(&mut model, context, byte);
+                bits += price(context, byte);
                 literal_bytes.push(byte);
                 context = context.after_literal(byte);
                 pos += 1;
@@ -62,8 +85,8 @@ where
 )]
 pub fn case_delta_bpb<C, D>(data: &[u8], champion: C, candidate: D) -> f64
 where
-    C: FnMut(&mut Literal, Context, u8) -> f64,
-    D: FnMut(&mut Literal, Context, u8) -> f64,
+    C: FnMut(Context, u8) -> f64,
+    D: FnMut(Context, u8) -> f64,
 {
     let (_, champion_bits) = literal_replay(data, champion);
     let (_, candidate_bits) = literal_replay(data, candidate);
@@ -135,24 +158,19 @@ pub(crate) fn pair_cases(mut delta_for_case: impl FnMut(&[u8]) -> f64) -> Pairin
 }
 
 /// The standard ideal-cost pairing: every `baseline::cases()` train case
-/// plus both sealed cases, each priced twice from independent fresh state
-/// (a new [`Literal`] per [`literal_replay`] call, a new `champion_for_case`/
-/// `candidate_for_case` instance per data case so neither pricer's own
-/// extra state, e.g. a mixer `Literal`'s ideal-cost methods take alongside
-/// `Context`, carries over between unrelated corpora). `champion_for_case`/
-/// `candidate_for_case` build a fresh pricing closure for each case in
-/// turn; a pricer with no extra state beyond `Literal` itself (e.g.
-/// `Literal::ideal_cost_bits_sse`) can return the same method reference
-/// every time.
+/// plus both sealed cases, each priced twice from independent fresh state:
+/// `champion_for_case`/`candidate_for_case` build a fresh pricing closure
+/// for each case in turn, so neither pricer's model carries over between
+/// unrelated corpora. [`champion`] is the champion's.
 pub fn train_and_sealed_delta_bpb<CF, C, DF, D>(
     mut champion_for_case: CF,
     mut candidate_for_case: DF,
 ) -> PairingReport
 where
     CF: FnMut() -> C,
-    C: FnMut(&mut Literal, Context, u8) -> f64,
+    C: FnMut(Context, u8) -> f64,
     DF: FnMut() -> D,
-    D: FnMut(&mut Literal, Context, u8) -> f64,
+    D: FnMut(Context, u8) -> f64,
 {
     pair_cases(|data| case_delta_bpb(data, champion_for_case(), candidate_for_case()))
 }
@@ -173,17 +191,12 @@ mod tests {
     fn case_delta_bpb_divides_by_case_length_not_literal_count() {
         let data = vec![b'x'; 10_000];
         let extra_bits_per_literal = 3.0;
-        let delta = case_delta_bpb(
-            &data,
-            |model: &mut Literal, context, byte| model.ideal_cost_bits_sse(context, byte),
-            |model: &mut Literal, context, byte| {
-                model.ideal_cost_bits_sse(context, byte) + extra_bits_per_literal
-            },
-        );
-
-        let (literal_bytes, _) = literal_replay(&data, |model: &mut Literal, context, byte| {
-            model.ideal_cost_bits_sse(context, byte)
+        let mut priced = champion();
+        let delta = case_delta_bpb(&data, champion(), move |context, byte| {
+            priced(context, byte) + extra_bits_per_literal
         });
+
+        let (literal_bytes, _) = literal_replay(&data, champion());
         let literal_count = literal_bytes.len();
         assert!(
             literal_count < data.len(),
@@ -216,11 +229,7 @@ mod tests {
     )]
     fn case_delta_bpb_is_zero_when_candidate_equals_champion() {
         let data = baseline::cases().into_iter().next().unwrap().data;
-        let delta = case_delta_bpb(
-            &data,
-            |model: &mut Literal, context, byte| model.ideal_cost_bits_sse(context, byte),
-            |model: &mut Literal, context, byte| model.ideal_cost_bits_sse(context, byte),
-        );
+        let delta = case_delta_bpb(&data, champion(), champion());
         assert_eq!(delta, 0.0);
     }
 
@@ -231,10 +240,7 @@ mod tests {
                   so every delta, and the mean/sum of all-zero deltas, is the literal 0.0"
     )]
     fn train_and_sealed_delta_bpb_covers_every_baseline_case_plus_both_sealed_kinds() {
-        let report = train_and_sealed_delta_bpb(
-            || |model: &mut Literal, context, byte| model.ideal_cost_bits_sse(context, byte),
-            || |model: &mut Literal, context, byte| model.ideal_cost_bits_sse(context, byte),
-        );
+        let report = train_and_sealed_delta_bpb(champion, champion);
         assert_eq!(report.train.len(), baseline::cases().len());
         assert_eq!(report.sealed.len(), 2);
         assert_eq!(report.sealed[0].name, "access_log (sealed)");
@@ -245,5 +251,32 @@ mod tests {
         assert_eq!(report.train_mean, 0.0);
         assert_eq!(report.train_sum, 0.0);
         assert!(report.sealed.iter().all(|c| c.delta_bpb == 0.0));
+    }
+
+    /// A text whose parse leaves literals: words recombined, so the parse
+    /// copies some and codes the rest.
+    fn text() -> Vec<u8> {
+        let words = ["mother", "god", "literal", "coder", "class", "bit", "mix"];
+        (0..2_000)
+            .flat_map(|i: usize| {
+                let word = words[(i * 7 + i / 3) % words.len()];
+                word.bytes().chain(std::iter::once(b' '))
+            })
+            .collect()
+    }
+
+    /// The walk clamps every coded probability to `2^-12`, so a node
+    /// costs under 12 bits and a literal under 96.
+    #[test]
+    fn the_champion_charges_every_literal_a_positive_cost_under_twelve_bits_a_node() {
+        let (literals, total) = literal_replay(&text(), champion());
+        assert!(!literals.is_empty(), "the parse left no literal");
+        #[allow(clippy::cast_precision_loss, reason = "a test buffer's literal count")]
+        let ceiling = 8.0 * 12.0 * literals.len() as f64;
+        assert!(
+            total > 0.0 && total < ceiling,
+            "{total} bits for {} literals",
+            literals.len()
+        );
     }
 }

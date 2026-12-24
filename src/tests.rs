@@ -1244,7 +1244,8 @@ fn try_filled_vec_fills_exactly_n_without_regrowing() {
     for n in 0..=13 {
         check(n, [0xA5u8; 4096]);
     }
-    // The table type `Literal` fills, either side of its chunk multiples.
+    // `u32`, the element of #1862's 2.4M-entry table, either side of its
+    // chunk multiples.
     for n in [0, 1, 4095, 4096, 4097, 8191, 8192, 8193, 3 * 4096 + 5] {
         check(n, 0xA5A5_0001u32);
     }

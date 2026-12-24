@@ -106,3 +106,43 @@ fn squash_stays_strictly_inside_zero_one() {
     }
     assert!(squash(-1.0) < squash(1.0));
 }
+
+/// `f64::exp`, the pre-ADR-0024 reference this test diffs [`exp`]
+/// against. `#[cfg(test)]`-gated, so it never reaches any coding path.
+fn reference_exp(x: f64) -> f64 {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "test-only oracle for exp's accuracy claim (issue #161); #[cfg(test)] keeps it off every coding path"
+    )]
+    {
+        x.exp()
+    }
+}
+
+#[test]
+fn exp_of_zero_is_exactly_one() {
+    assert_eq!(exp(0.0).to_bits(), 1.0_f64.to_bits());
+    assert_eq!(exp(-0.0).to_bits(), 1.0_f64.to_bits());
+}
+
+#[test]
+fn exp_stays_within_1e_9_relative_of_f64_exp_across_the_clamped_range() {
+    let mut probes = vec![f64::INFINITY, f64::NEG_INFINITY];
+    // Every range-reduction tie, `(n + 1/2) * ln(2) / 64`, and its
+    // neighbours, where the nearest step changes, past the clamp both ways.
+    for n in -2_800_i32..=2_800 {
+        let tie = (f64::from(n) + 0.5) * std::f64::consts::LN_2 / 64.0;
+        probes.extend([tie.next_down(), tie, tie.next_up()]);
+    }
+    // A dense sweep of the clamped range.
+    probes.extend((-40_000_i32..=40_000).map(|step| f64::from(step) * 0.001));
+    for x in probes {
+        let got = exp(x);
+        let want = reference_exp(x.clamp(-EXP_ARG_LIMIT, EXP_ARG_LIMIT));
+        let relative = ((got - want) / want).abs();
+        assert!(
+            relative < 1e-9,
+            "exp({x:?}) = {got}, want {want}, {relative}"
+        );
+    }
+}

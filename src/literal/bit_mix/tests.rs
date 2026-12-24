@@ -69,7 +69,7 @@ fn walk_lands_on_every_byte_value_with_each_probability_inside_the_clamp() {
 }
 
 #[test]
-fn the_walk_hands_its_coder_walk_nodes_midpoints_for_every_byte() {
+fn the_walk_hands_its_coder_the_bisection_midpoints_for_every_byte() {
     let mut model = BitMix::new();
     for byte in 0..=255u8 {
         let symbol = usize::from(byte);
@@ -78,11 +78,18 @@ fn the_walk_hands_its_coder_walk_nodes_midpoints_for_every_byte() {
             mids.push(mid);
             symbol >= mid
         });
+        // The oracle: halve `[lo, hi)` toward the byte, eight times.
+        let (mut lo, mut hi) = (0, bittree::ALPHABET);
         let mut expected = Vec::new();
-        bittree::walk_nodes(|_, _, _, mid, _| {
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2;
             expected.push(mid);
-            symbol >= mid
-        });
+            if symbol >= mid {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
         assert_eq!(mids, expected, "byte {byte}");
     }
 }
@@ -101,9 +108,7 @@ fn a_byte_repeated_under_one_context_gets_cheaper() {
     let context = Context {
         prev1: b'q',
         prev2: b'e',
-        position: 8,
         after_copy: false,
-        word_hash: 0,
     };
     let symbol = usize::from(b'u');
     let mut price = || {

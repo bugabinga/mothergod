@@ -534,27 +534,6 @@ fn stored_data(payload: &[u8]) -> &[u8] {
     payload.get(STORED_LEN_BYTES..).unwrap_or_default()
 }
 
-/// How fast an adaptive frequency table learns: the increment each
-/// observation adds and the total above which every count halves. The two
-/// travel as one value so a table cannot pair one rate's increment with
-/// another's ceiling.
-#[derive(Clone, Copy)]
-pub(crate) struct Rate {
-    increment: u32,
-    limit: u32,
-}
-
-impl Rate {
-    /// The archive's original rate, shared by every adaptive frequency table
-    /// but [`literal::Literal`]'s fast-rate bank 0 (`INC`/`LIM` in
-    /// `research/imports/session-1/mothergod.rs`).
-    pub(crate) const DEFAULT: Self = Self::new(12, 65536);
-
-    pub(crate) const fn new(increment: u32, limit: u32) -> Self {
-        Self { increment, limit }
-    }
-}
-
 /// `-log2(p)`: the Shannon price, in bits, of an outcome of probability `p`.
 /// Every pricing path calls this one function, so the ADR-0024
 /// `disallowed-methods` exemption for `log2` is stated once.
@@ -565,25 +544,6 @@ impl Rate {
 )]
 pub(crate) fn surprisal(p: f64) -> f64 {
     -p.log2()
-}
-
-/// Increments `freq[symbol]`/`*total` by `rate`'s increment, then halves
-/// every entry of `freq` once `*total` exceeds `rate`'s limit, recomputing
-/// `*total` from the halved counts.
-///
-/// The halving is `(f+1) >> 1`, so a symbol with any evidence keeps
-/// frequency at least 1 and stays codable.
-pub(crate) fn rescale_bank(freq: &mut [u32], total: &mut u32, symbol: usize, rate: Rate) {
-    freq[symbol] += rate.increment;
-    *total += rate.increment;
-    if *total > rate.limit {
-        let mut new_total = 0u32;
-        for f in freq.iter_mut() {
-            *f = (*f + 1) >> 1;
-            new_total += *f;
-        }
-        *total = new_total;
-    }
 }
 
 /// An empty `Vec<T>` with room for exactly `n`, or `Err` where
@@ -603,8 +563,8 @@ pub(crate) fn try_with_capacity<T>(n: usize) -> Result<Vec<T>, std::collections:
 /// memcpys that chunk across the rest, about `n * size_of::<T>() / 16 KiB`
 /// copies: under the fuzz build's trace-compares every loop iteration calls
 /// into the sanitizer runtime, and a per-element fill of a fresh
-/// [`literal::Literal`]'s 2.4M-entry table cost most of an empty input's
-/// execution (#1862). The source stays one cache-sized chunk because a
+/// 2.4M-entry literal table (a model since deleted, issue #2260) cost most
+/// of an empty input's execution (#1862). The source stays one cache-sized chunk because a
 /// doubling copy's source outgrows the cache and costs release time
 /// (`research/JOURNAL.md` S2-R40).
 pub(crate) fn try_filled_vec<T: Copy>(

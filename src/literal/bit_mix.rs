@@ -28,17 +28,18 @@
 //! (`research/JOURNAL.md` S2-A160).
 //!
 //! Every `Method::Lz` frame's literals code through it since version 23
-//! (ADR-0085); `mothergod_bench` prices [`BitMix::walk`] against
-//! [`super::Literal::walk_logit_sse`] on the literal stream. The tables come from [`crate::logistic`]'s vendored
+//! (ADR-0085), and every `Method::Cm` frame's literal input since version
+//! 30 (ADR-0094); `mothergod_bench`'s literal pairing prices candidates
+//! against [`BitMix::walk`]. The tables come from [`crate::logistic`]'s vendored
 //! [`stretch`] and [`squash`], never libm (ADR-0024), and the walk is
 //! integer operations and one exact division by a power of two, so the
 //! walk an encoder and a decoder run is bit-identical.
 
-use super::{Context, WEIGHT_CONTEXTS, clamp_probability, weight_index};
-use crate::bittree::{self, SSE_CONTEXTS};
+use super::{Context, WEIGHT_CONTEXTS, weight_index};
+use crate::bittree::{self, NODES};
 use crate::cm_path::COUNTER_LIMIT;
 use crate::logistic::{squash, stretch};
-use crate::sse::MIN_PROBABILITY;
+use crate::sse::{MIN_PROBABILITY, clamp_probability};
 use std::sync::LazyLock;
 
 /// The experts, in mixer order: order 1, the byte two back.
@@ -362,15 +363,14 @@ impl BitMix {
     /// (hard rule 2): the decoder's constructor.
     pub(crate) fn try_new() -> Result<Self, std::collections::TryReserveError> {
         Ok(Self {
-            order1: Slots::try_new(BYTE_KEYS * SSE_CONTEXTS)?,
-            back2: Slots::try_new(BYTE_KEYS * SSE_CONTEXTS)?,
+            order1: Slots::try_new(BYTE_KEYS * NODES)?,
+            back2: Slots::try_new(BYTE_KEYS * NODES)?,
             weights: crate::try_filled_vec(DEPTHS * WEIGHT_CONTEXTS, [INITIAL_WEIGHT; INPUTS])?,
             tables: &TABLES,
         })
     }
 
-    /// One byte's walk under `context`, the shape of
-    /// [`super::Literal::walk_logit_sse`]: `code_bit` receives each node's
+    /// One byte's walk under `context`: `code_bit` receives each node's
     /// midpoint and the probability that the node's bit is `1`, in
     /// [`crate::coder::binary::PROBABILITY_BITS`] fixed point, and returns
     /// the bit the node resolved to; every table learns that bit before
@@ -381,16 +381,15 @@ impl BitMix {
     /// bits.
     pub fn walk(&mut self, context: Context, mut code_bit: impl FnMut(usize, u32) -> bool) -> u8 {
         let bases = [
-            usize::from(context.prev1) * SSE_CONTEXTS,
-            usize::from(context.prev2) * SSE_CONTEXTS,
+            usize::from(context.prev1) * NODES,
+            usize::from(context.prev2) * NODES,
         ];
         let key = weight_index(context);
-        // The tree `bittree::walk_nodes` walks, by heap index: one at the
-        // root, `2h + bit` below `h`. A node's slot `h - 1` is
-        // `bittree::sse_context` of its depth and prefix, and its midpoint
-        // is its right child's leftmost leaf, less the alphabet. Shifts
-        // only: `walk_nodes`'s `lo / width` compiles to a `div` a node, on
-        // the walk's serial chain (`research/JOURNAL.md` S2-A170).
+        // The tree of `crate::bittree`, by heap index: one at the root,
+        // `2h + bit` below `h`, slot `h - 1`. A node's midpoint is its
+        // right child's leftmost leaf, less the alphabet. Shifts only: a
+        // `lo / width` prefix compiled to a `div` a node, on the walk's
+        // serial chain (`research/JOURNAL.md` S2-A170).
         let mut heap = 1usize;
         for depth in 0..DEPTHS {
             let node = heap - 1;

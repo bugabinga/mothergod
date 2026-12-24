@@ -6,9 +6,8 @@
 //! the true rate in this context is 85%").
 //!
 //! Calibration quantizes `p` into two neighboring bins, interpolates for a
-//! read, and nudges both toward the observed outcome on a write. [`Spacing`]
-//! is the only axis the two tables differ on: [`Sse`] spaces its bins evenly
-//! in linear probability, [`LogitSse`] evenly in [`stretch`]-space, which
+//! read, and nudges both toward the observed outcome on a write.
+//! [`LogitSse`] spaces its bins evenly in [`stretch`]-space, which
 //! concentrates resolution near 0 and 1.
 //!
 //! Every probability here feeds the coder, so it must be bit-exact between
@@ -17,8 +16,8 @@
 //! [`crate::logistic`]'s deterministic `stretch`/`squash`, never a libm
 //! transcendental (ADR-0024).
 //!
-//! Consumers: [`crate::bittree`]'s binary walk ([`Sse`]) and
-//! [`crate::literal::SurpriseLogisticMix`] ([`LogitSse`]).
+//! Consumer: [`crate::cm_path`]'s calibration stage, five [`LogitSse`]
+//! tables.
 
 use std::marker::PhantomData;
 use std::sync::LazyLock;
@@ -26,7 +25,7 @@ use std::sync::LazyLock;
 use crate::logistic::{squash, stretch};
 
 /// Bins per context: 33 points across `[0.0, 1.0]` (32 intervals, the classic
-/// APM count), so under [`Linear`] bin `i` starts at exactly `i / 32.0`.
+/// APM count).
 const BINS: usize = 33;
 
 /// Index of the last bin as a float: the span `[0.0, 1.0]` covers in bin
@@ -60,9 +59,9 @@ pub(crate) fn clamp_probability(p: f64) -> f64 {
 /// a context's row and the fraction past it ([`Spacing::position`]).
 pub(crate) type Position = (usize, f64);
 
-/// How a calibration table spaces its `BINS` bins across `[0.0, 1.0]`:
-/// the only thing [`Sse`] and [`LogitSse`] differ in. Construction, the
-/// interpolating read and the nudging write are [`Table`]'s, once.
+/// How a calibration table spaces its `BINS` bins across `[0.0, 1.0]`.
+/// Construction, the interpolating read and the nudging write are
+/// [`Table`]'s, once.
 pub trait Spacing {
     /// Names the table in its caller-bug panic messages.
     const NAME: &'static str;
@@ -85,8 +84,8 @@ pub trait Spacing {
 /// lower bin index and the fraction past it. The last bin pairs with its
 /// predecessor (fraction `1.0`) so `lower + 1` is always a valid index.
 fn split_position(scaled: f64) -> (usize, f64) {
-    // The truncating cast is `floor` for every `scaled` either spacing
-    // produces: both clamp first, so `scaled` is never below `0.0`, and the
+    // The truncating cast is `floor` for every `scaled` a spacing
+    // produces: it clamps first, so `scaled` is never below `0.0`, and the
     // cast saturates a NaN or a negative to 0, where `floor` would agree
     // anyway.
     #[allow(
@@ -108,22 +107,6 @@ fn bin_fraction(bin: usize) -> f64 {
     #[allow(clippy::cast_precision_loss, reason = "bin < BINS (33): exact in f64")]
     {
         bin as f64 / LAST_BIN
-    }
-}
-
-/// Evenly spaced bins in linear probability space.
-#[derive(Debug, Clone)]
-pub struct Linear;
-
-impl Spacing for Linear {
-    const NAME: &'static str = "Sse";
-
-    fn position(p: f64) -> (usize, f64) {
-        split_position(p.clamp(0.0, 1.0) * LAST_BIN)
-    }
-
-    fn identity() -> [f64; BINS] {
-        std::array::from_fn(bin_fraction)
     }
 }
 
@@ -177,9 +160,6 @@ pub struct Table<S> {
     spacing: PhantomData<S>,
 }
 
-/// [`Table`] over [`Linear`] bins.
-pub type Sse = Table<Linear>;
-
 /// [`Table`] over [`Logit`] bins.
 pub type LogitSse = Table<Logit>;
 
@@ -187,7 +167,7 @@ impl<S: Spacing> Table<S> {
     /// A fresh table over `contexts` independent contexts, every bin
     /// initialized to `S`'s identity mapping (see the struct docs), returning
     /// `Err` instead of aborting if the allocator cannot satisfy
-    /// `contexts * BINS` entries. [`crate::literal::Literal::try_new`] uses
+    /// `contexts * BINS` entries. [`crate::cm_path`]'s calibration uses
     /// this on the real decode path (hard rule 2, `rust-craft` skill's
     /// allocation-discipline, `tests/torture.rs`, #453).
     ///
@@ -297,29 +277,6 @@ impl<S: Spacing> Table<S> {
     pub fn update(&mut self, context: usize, p: f64, outcome: bool) {
         let (lower, fraction) = self.locate(context, p);
         self.learn(lower, fraction, outcome);
-    }
-
-    /// [`Self::refine`] at `(context, p)`, `decide` on the refined
-    /// probability, then [`Self::update`] at the same `(context, p)` on the
-    /// outcome `decide` returns, which this returns: a binary walk's node
-    /// step, bit-identical to the two calls in sequence because nothing
-    /// writes the bins between the read and the write. `p`'s bins are
-    /// located once instead of twice, which [`Logit`] pays for in a
-    /// [`stretch`] per locate (issue #1928).
-    ///
-    /// # Panics
-    ///
-    /// Panics as [`Self::refine`] does.
-    pub fn refine_then_update(
-        &mut self,
-        context: usize,
-        p: f64,
-        decide: impl FnOnce(f64) -> bool,
-    ) -> bool {
-        let (lower, fraction) = self.locate(context, p);
-        let outcome = decide(self.interpolate(lower, fraction));
-        self.learn(lower, fraction, outcome);
-        outcome
     }
 
     /// The read half of [`Self::refine`], at a [`Self::locate`]d bin pair.
