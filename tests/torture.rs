@@ -33,10 +33,14 @@
 //! [`mothergod::read::Decoder`] (one frame read whole, its buffer grown
 //! through `try_reserve`). The paths allocate different things for the
 //! same frame, so a green run on one is not a claim about the others.
-//! On the buffered path, every allocation is
-//! fallible: `output`'s capacity — the one allocation whose size is
+//! On the buffered path, every allocation of a frame's decode is
+//! fallible. The exception is the thread start `decompress` pays to decode
+//! two or more frames of at least 64 KiB at once (#2266): std allocates its
+//! scope and thread handles infallibly, in sizes no input sets, and no
+//! fixture here is such a stream, because one sabotaged call there would
+//! abort by construction. `output`'s capacity, the one allocation whose size is
 //! attacker-controlled (`declared_len`, up to `codec::MAX_DECODED_LEN`)
-//! rather than fixed by a constant — is reserved through
+//! rather than fixed by a constant, is reserved through
 //! `try_reserve_exact`. `Models::try_new` (`BitMix::try_new`,
 //! `Decisions::try_new`, `ResidualTree::try_new`) and the
 //! `Delta`/`Bcj`/`Transpose`/`Base64` filters' `try_decode` undo
