@@ -1146,7 +1146,7 @@ pub(crate) fn declared_extent(bytes: &[u8]) -> Result<Extent, Error> {
 /// before any trial.
 #[must_use]
 pub fn encode_payload(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
-    let candidates = filters::select::pick(data);
+    let candidates = screen(data, &filters::select::pick(data), workers);
     let next = AtomicUsize::new(0);
     let (_, candidate, declared_len, stream) = thread::scope(|scope| {
         let work = || {
@@ -1160,6 +1160,13 @@ pub fn encode_payload(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
                 };
                 let filtered = codec::apply_filter(candidate, data);
                 let stream = encode(&filtered);
+                if std::env::var_os("MG_SCRATCH_LOG").is_some() {
+                    eprintln!(
+                        "SCRATCH whole len={} cand={candidate:?} bytes={}",
+                        data.len(),
+                        stream.len()
+                    );
+                }
                 if kept.as_ref().is_none_or(|(.., incumbent)| {
                     crate::candidate_beats_incumbent(stream.len(), incumbent.len())
                 }) {
@@ -1182,6 +1189,57 @@ pub fn encode_payload(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
     out.extend_from_slice(&coded_len.to_le_bytes());
     out.extend(stream);
     out
+}
+
+/// SCRATCH margin screen.
+fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<Candidate> {
+    if data.len() < codec::SCREEN_MIN_LEN || candidates.len() < 2 {
+        return candidates.to_vec();
+    }
+    let margin: u128 = std::env::var("MG_SCRATCH_MARGIN")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1_000_000);
+    let next = AtomicUsize::new(0);
+    let work = || -> Vec<(usize, u64)> {
+        let mut scored = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(&candidate) = candidates.get(index) else {
+                break;
+            };
+            let filtered = codec::apply_filter(candidate, data);
+            let body = encode(&codec::screen_sample(&filtered));
+            scored.push((index, body.len() as u64 * filtered.len() as u64));
+        }
+        scored
+    };
+    let mut scores: Vec<(usize, u64)> =
+        thread::scope(|scope| fan_out(scope, workers.get().min(candidates.len()), work))
+            .into_iter()
+            .flatten()
+            .collect();
+    scores.sort_unstable();
+    let best = scores
+        .iter()
+        .map(|&(_, score)| score)
+        .min()
+        .expect("two or more scored");
+    if std::env::var_os("MG_SCRATCH_LOG").is_some() {
+        for &(index, score) in &scores {
+            eprintln!(
+                "SCRATCH sample len={} cand={:?} score={score} ratio={:.6}",
+                data.len(),
+                candidates[index],
+                score as f64 / best as f64
+            );
+        }
+    }
+    scores
+        .into_iter()
+        .filter(|&(_, score)| u128::from(score) * 1000 <= u128::from(best) * (1000 + margin))
+        .map(|(index, _)| candidates[index])
+        .collect()
 }
 
 /// The bytes a [`crate::Method::Cm`] `payload` decodes to: its stream

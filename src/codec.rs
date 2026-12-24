@@ -742,7 +742,7 @@ const SCREEN_SLICES: usize = 4;
 
 /// Input shorter than this skips [`screen`]: a trial of every candidate is
 /// cheap there, and the screen's own parses would cost about what they save.
-const SCREEN_MIN_LEN: usize = 4 * SCREEN_SLICES * SCREEN_SLICE_LEN;
+pub(crate) const SCREEN_MIN_LEN: usize = 4 * SCREEN_SLICES * SCREEN_SLICE_LEN;
 
 /// `stream`'s [`SCREEN_SLICES`] slices of [`SCREEN_SLICE_LEN`] bytes, evenly
 /// spaced with the first at byte 0 and the last at its end, joined.
@@ -752,7 +752,7 @@ const SCREEN_MIN_LEN: usize = 4 * SCREEN_SLICES * SCREEN_SLICE_LEN;
 /// `Candidate::Base64`, whose stream is at least three quarters of it less two
 /// bytes ([`Candidate::output_len`]): 12 slices, less two bytes, at the
 /// minimum.
-fn screen_sample(stream: &[u8]) -> Vec<u8> {
+pub(crate) fn screen_sample(stream: &[u8]) -> Vec<u8> {
     let span = stream.len() - SCREEN_SLICE_LEN;
     (0..SCREEN_SLICES)
         .flat_map(|slice| {
