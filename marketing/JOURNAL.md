@@ -132,8 +132,8 @@ miss it.
 
 **Rejected: (2).** Every part of mothergod is the same maturity, pre-alpha,
 and the badge beside the name already says it once. Labels per level would
-imply that `-1` to `-3` are further along, and the format, which all four
-share, is still on version 29.
+imply that `-1` to `-3` are further along, and the format is one
+`FORMAT_VERSION` that all four share.
 
 **Rejected: (4).** mothergod reads no format but its own, so the honest
 version is the opposite, already on `/`: a compressor, not an archiver,
