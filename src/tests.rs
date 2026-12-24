@@ -1250,3 +1250,34 @@ fn try_filled_vec_fills_exactly_n_without_regrowing() {
         check(n, 0xA5A5_0001u32);
     }
 }
+
+/// `decompress_bounded`'s rustdoc contract for a batch: two or more frames
+/// worth a thread decode on one thread each, at most one per core; fewer,
+/// or one core, decode serially and never ask for the core count. Output
+/// cannot show it, because a serial decode returns the same bytes
+/// (`proptests`' `concurrent_decode_is_the_serial_decode`), so a mutation
+/// that silently disables #2270's concurrency survives every output test
+/// (#2275).
+#[test]
+fn decode_threads_is_one_per_heavy_frame_up_to_the_cores_and_never_one() {
+    let unasked = || -> usize { panic!("fewer than two heavy frames ask for no core count") };
+    assert_eq!(decode_threads(0, unasked), None);
+    assert_eq!(decode_threads(1, unasked), None);
+    for heavy in 2..=MAX_CONCURRENT_DECODES {
+        assert_eq!(
+            decode_threads(heavy, || 1),
+            None,
+            "{heavy} frames, one core"
+        );
+        assert_eq!(
+            decode_threads(heavy, || 2),
+            Some(2),
+            "{heavy} frames, two cores"
+        );
+        assert_eq!(
+            decode_threads(heavy, || 64),
+            Some(heavy),
+            "{heavy} frames, 64 cores"
+        );
+    }
+}
