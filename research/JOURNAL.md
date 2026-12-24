@@ -11742,6 +11742,9 @@ record.
   the route in S2-R56: 2.1x to 2.8x at 4 MiB blocks for +1.73% of size,
   with today's 16 MiB frames decoded concurrently left as a free 1.5x to
   1.6x (#2266), full record in its own entry.
+  Those frames decoded up to four at once in `decompress_bounded` are
+  accepted in S2-A214, decoder only: 1.7x to 2.2x on `mozilla` at the
+  default level and `-1`, `-4` not timed, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14185,3 +14188,66 @@ record.
   bandwidth or the shared 32 MiB L3; per-byte decode time per file, which
   the four slices put at 3.5 to 5.6 s a MiB, so time-follows-bytes is an
   approximation. `research/progress.jsonl` it495.
+- S2-A214 | ACCEPTED | Charter #2131 candidate 2, S2-R56's free slice
+  (issue #2266): the frames of one stream decoded concurrently by
+  `decompress_bounded`, no format or encoder change. Hypothesis: a stream
+  `compress` cut into 16 MiB frames decodes in a fraction of the serial
+  time, because each frame restarts its models (ADR-0067) and nothing but
+  the frame loop was serial. | Mechanism: frames are split and admitted by
+  the `Budget` in batches of up to four (`MAX_CONCURRENT_DECODES`), as the
+  serial loop did, before any decode. A batch with two or more coded frames
+  declaring at least 64 KiB (`CONCURRENT_MIN_OUTPUT`) decodes on `fan_out`
+  threads, at most one per core, each taking the next frame off an atomic
+  counter into its own slot; the outputs append in frame order, so the
+  first error is the one a serial decode meets, and a split or budget
+  error after the batch waits for the batch's decode errors. Any other
+  batch decodes on the calling thread and starts none, so a one-frame
+  stream allocates only what its decode does. The threshold is measured
+  here: a thread start and join cost about 32 us, a tiny `Lz` frame's
+  decode 0.2 us, so a `cat` of small frames spawning threads would run
+  about 500x slower. `decompress_to_writer`, and so the CLI, is unchanged.
+  | Measured, main `5635234`, rustc 1.100.1, release, AMD EPYC 7763 4
+  cores, the four Silesia files over 16 MiB at the `bench/corpus.toml`
+  pins (SHA-256 checked), each compressed once by main's library, then
+  decoded by `mothergod::decompress` under main's build and this one, two
+  interleaved rounds of three decodes each, every output compared with
+  its file. Seconds, the median of each round's three:
+
+  | file | frames | `-3` main | `-3` this | `-1` main | `-1` this |
+  |---|---|---|---|---|---|
+  | mozilla | 4 | 2.181, 2.199 | 1.269, 1.236 | 3.015, 3.000 | 1.363, 1.362 |
+  | webster | 3 | 0.806, 0.788 | 0.402, 0.397 | 0.742, 0.732 | 0.373, 0.375 |
+  | nci | 2 | 0.282, 0.281 | 0.144, 0.145 | 0.401, 0.399 | 0.203, 0.197 |
+  | samba | 2 | 0.554, 0.553 | 0.482, 0.483 | 0.537, 0.538 | 0.480, 0.480 |
+
+  The four together decode **1.66x to 1.69x** faster at `-3` and 1.99x
+  to 2.02x at `-1`. samba gains least because its second frame is 4.6
+  MiB, so the first frame alone sets the time; nci, two frames of 16 MiB,
+  is near its 2x ceiling. Peak RSS of the `mozilla`
+  `-3` decode, the probe process holding the file and its stream too:
+  134,520 KiB main, 134,336 KiB this build, so an `Lz` decode's model adds
+  nothing visible at four. `baseline_gate check`: 13 cases, no
+  regression, output unchanged; its decode cost reads medians 7.30 main
+  and 7.50 this build over 4 and 5 alternating runs, ranges 7.22 to 7.50
+  and 7.10 to 7.73, overlapping. `baseline_gate pair <main's gate
+  binary>` on the one-frame cases: `bench speed pair: mothergod -3
+  head/base decode time 0.9957, median of 7 pairs, range 0.9852 to
+  1.0027, margin 4.0% (PAIR_NOISE_FLOOR): no reading (inside the
+  margin)`, so the one-frame path costs nothing measurable.
+  `concurrent_decode_is_the_serial_decode`
+  checks the output and the first error against the serial loop over
+  streams drawn from good, corrupt, damaged, `Stored` and truncated frames
+  with tight bounds, and fails on each of three mutants: the merge
+  reversed, the end error reported before the batch's, and the threaded
+  path keeping one frame. | Verdict: **accepted**, decoder only, every
+  frame unchanged. The Silesia files under 16 MiB are one frame and
+  decode as before by construction, and so does all of Canterbury. |
+  **Not measured:** `-4`, whose four files take about 2.5 hours to
+  encode; there each concurrent decode holds about 127 MB (S2-A212), so
+  four add about 380 MB over a serial decode, arithmetic and not a
+  reading, and S2-R56's 1.39x contention applies. Also not measured:
+  Silesia's aggregate rate, which the next report pass reads; a CPU
+  other than this one; why `mozilla`, three frames of 16 MiB and one of
+  0.85 MiB, gains 1.8x of about 3x at `-3`, whether unequal frame costs
+  or shared cache.
+  `research/progress.jsonl` it496.

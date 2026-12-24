@@ -242,6 +242,13 @@ release.
 
 ### Changed
 
+- perf: the library's `decompress` and `decompress_bounded` decode input
+  over 16 MiB faster, the four such Silesia files together 1.7x at the
+  default level on one 4-core AMD EPYC 7763 (`mozilla` 2.18 to 2.20 s down
+  to 1.24 to 1.27 s), because a stream's 16 MiB frames decode side by side,
+  up to four at once. Output and errors are unchanged; the CLI decodes
+  through `decompress_to_writer`, which still decodes one frame at a time
+  (#PR).
 - perf: compressing a short input takes less time, 180 bytes at the default
   level 694 to 703 us down to 400 to 406 us on one Intel Xeon Platinum 8573C,
   because the filter shortlist prices each pair count once instead of once

@@ -28,6 +28,9 @@
 // (`research/JOURNAL.md`).
 // `read` and `write` are the library idiom matrix's front page (ADR-0064,
 // #979).
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 pub(crate) mod bittree;
 #[doc(hidden)]
 pub mod cm_path;
@@ -337,6 +340,137 @@ impl Frame<'_> {
             Method::Cm => cm_path::decode_payload(self.payload, codec::MAX_DECODED_LEN),
         }
     }
+
+    /// Whether the frame's decode outweighs starting a thread for it: a
+    /// coded frame of at least [`CONCURRENT_MIN_OUTPUT`] bytes. A `Stored`
+    /// frame's decode is one copy.
+    fn worth_a_thread(&self) -> bool {
+        self.method != Method::Stored && self.output_len >= CONCURRENT_MIN_OUTPUT
+    }
+}
+
+/// Frames of one stream that [`decompress_bounded`] decodes at once at most:
+/// four, because each decode holds its own model, about 127 MB for a
+/// `Method::Cm` frame (`research/JOURNAL.md` S2-A212), so four of them and
+/// the 256 MiB of output [`codec::MAX_DECODED_LEN`] caps stay under the
+/// 1 GiB the encoder is held to (`write::MAX_CONCURRENT_ENCODES`). A
+/// constant, never read from the stream, so the input cannot raise the
+/// memory multiple.
+const MAX_CONCURRENT_DECODES: usize = 4;
+
+/// The least output a coded frame declares for [`decompress_bounded`] to
+/// decode it beside others. Below it a stream of small frames, as `cat`
+/// makes, would pay a thread's start, about 32 us, for a decode that can
+/// take 0.2 us; 64 KiB at the slowest level's decode rate is several
+/// milliseconds.
+const CONCURRENT_MIN_OUTPUT: u64 = 64 * 1024;
+
+/// Up to [`MAX_CONCURRENT_DECODES`] frames split off a stream, each admitted
+/// by its [`Budget`], and how the stream goes on after them.
+struct Batch<'a> {
+    frames: [Option<Frame<'a>>; MAX_CONCURRENT_DECODES],
+    /// `None` when the batch filled and frames may follow; `Some(Ok)` when
+    /// the stream ended in it; `Some(Err)` when the next frame failed to
+    /// split or was refused by the budget. A serial decode meets that error
+    /// only after every earlier frame decoded, so it is reported after the
+    /// batch's own decode errors.
+    end: Option<Result<(), Error>>,
+}
+
+impl<'a> Batch<'a> {
+    /// The next batch of `frames`, each admitted by `budget` before any
+    /// decode work.
+    fn next(frames: &mut Frames<'a>, budget: &mut Budget) -> Self {
+        let mut batch = Self {
+            frames: [const { None }; MAX_CONCURRENT_DECODES],
+            end: None,
+        };
+        for slot in &mut batch.frames {
+            let admitted = frames.next().map(|split| {
+                let frame = split?;
+                budget.admit(frame.method, frame.output_len)?;
+                Ok(frame)
+            });
+            match admitted {
+                Some(Ok(frame)) => *slot = Some(frame),
+                Some(Err(err)) => {
+                    batch.end = Some(Err(err));
+                    break;
+                }
+                None => {
+                    batch.end = Some(Ok(()));
+                    break;
+                }
+            }
+        }
+        batch
+    }
+
+    /// Decodes the batch onto `output`, in frame order, returning the first
+    /// error a serial loop would meet. Two or more frames
+    /// [`Frame::worth_a_thread`] decode on as many threads, up to the
+    /// machine's cores; otherwise the calling thread decodes each in turn and
+    /// starts none, so a stream of one frame allocates only what its decode
+    /// does (`tests/torture.rs`).
+    fn decode_onto(&self, output: &mut Option<Vec<u8>>) -> Result<(), Error> {
+        let frames = self.frames.iter().map_while(Option::as_ref);
+        let heavy = frames
+            .clone()
+            .filter(|frame| frame.worth_a_thread())
+            .count();
+        let threads = if heavy < 2 {
+            1
+        } else {
+            std::thread::available_parallelism().map_or(1, |cores| cores.get().min(heavy))
+        };
+        if threads < 2 {
+            for frame in frames {
+                append(output, frame.decode()?)?;
+            }
+            return Ok(());
+        }
+        let decoded: [OnceLock<Result<Vec<u8>, Error>>; MAX_CONCURRENT_DECODES] =
+            [const { OnceLock::new() }; MAX_CONCURRENT_DECODES];
+        let next = AtomicUsize::new(0);
+        let work = || {
+            loop {
+                // Relaxed: the counter hands out each index once and orders
+                // nothing else; the scope's join publishes every slot.
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some((Some(frame), slot)) = self.frames.get(index).zip(decoded.get(index))
+                else {
+                    break;
+                };
+                // Empty: its index was handed out once, to this thread.
+                let _ = slot.set(frame.decode());
+            }
+        };
+        std::thread::scope(|scope| fan_out(scope, threads, work));
+        for (_, slot) in frames.zip(decoded) {
+            // Set: the calling thread ran `work` until the counter passed the
+            // batch's last frame, every index below it went to a thread that
+            // set its slot before taking another, and the scope joined them
+            // all; a panic in one resumed on this thread instead.
+            let Some(data) = slot.into_inner() else {
+                unreachable!("every frame of a batch is decoded before its scope ends")
+            };
+            append(output, data?)?;
+        }
+        Ok(())
+    }
+}
+
+/// Appends a frame's decoded `data` to `output`, whose first frame's buffer
+/// becomes the output itself.
+fn append(output: &mut Option<Vec<u8>>, data: Vec<u8>) -> Result<(), Error> {
+    match output {
+        None => *output = Some(data),
+        Some(output) => {
+            output.try_reserve(data.len())?;
+            output.extend_from_slice(&data);
+        }
+    }
+    Ok(())
 }
 
 /// Width of the declared-length field that opens a [`Method::Stored`]
@@ -845,6 +979,15 @@ pub fn decompress(input: &[u8]) -> Result<Vec<u8>, Error> {
 /// method's per-byte rate, [`Method::Cm`]'s, so `max_len` is the lever on
 /// both costs (ADR-0090).
 ///
+/// Up to four frames decode at once, one thread each and at most one per
+/// core, whenever two or more of them are coded frames declaring at least
+/// 64 KiB: the 16 MiB blocks [`compress`] cuts a longer input into decode
+/// side by side. Each holds its own model while it runs, so memory peaks at
+/// up to four frames' decodes beside the output, about 127 MB each for
+/// [`Method::Cm`]. The output and the error are a serial decode's; a
+/// stream of one frame, all an input of up to 16 MiB makes, starts no
+/// thread.
+///
 /// # Errors
 ///
 /// Same as [`decompress`], plus [`Error::TooLarge`] whenever the output so
@@ -857,20 +1000,16 @@ pub fn decompress(input: &[u8]) -> Result<Vec<u8>, Error> {
 /// declared length it cannot be spoofed past the bytes present.
 pub fn decompress_bounded(input: &[u8], max_len: u32) -> Result<Vec<u8>, Error> {
     let mut budget = Budget::new(max_len, true);
-    let mut output: Option<Vec<u8>> = None;
-    for frame in Frames::new(input) {
-        let frame = frame?;
-        budget.admit(frame.method, frame.output_len)?;
-        let data = frame.decode()?;
-        match &mut output {
-            None => output = Some(data),
-            Some(output) => {
-                output.try_reserve(data.len())?;
-                output.extend_from_slice(&data);
-            }
+    let mut frames = Frames::new(input);
+    let mut output = None;
+    loop {
+        let batch = Batch::next(&mut frames, &mut budget);
+        batch.decode_onto(&mut output)?;
+        if let Some(end) = batch.end {
+            end?;
+            return output.ok_or(Error::Truncated);
         }
     }
-    output.ok_or(Error::Truncated)
 }
 
 /// [`std::io::BufWriter`] for [`decompress_to_writer`], with its buffer built

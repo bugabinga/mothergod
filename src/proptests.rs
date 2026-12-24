@@ -77,6 +77,106 @@ proptest! {
         .unwrap();
         prop_assert_eq!(read, input);
     }
+
+    /// `decompress_bounded` decodes a batch's frames on several threads
+    /// (#2266) and must return what a serial loop over the same frames
+    /// does, output and first error alike, whatever the frames and the
+    /// bound: a tight `max_len` refuses a frame in the middle of a batch.
+    #[test]
+    fn concurrent_decode_is_the_serial_decode(
+        picks in proptest::collection::vec(0..POOL_LEN, 0..=9),
+        max_len in prop_oneof![
+            Just(codec::MAX_DECODED_LEN),
+            0..=6 * POOL_TEXT_LEN,
+        ],
+    ) {
+        let stream: Vec<u8> = picks.iter().flat_map(|&pick| pool()[pick].iter().copied()).collect();
+        prop_assert_eq!(
+            decompress_bounded(&stream, max_len),
+            serial_decompress_bounded(&stream, max_len)
+        );
+    }
+}
+
+/// `decompress_bounded` as the serial frame loop it was before batches
+/// decoded concurrently (#2266), the oracle its output and its first error
+/// must equal.
+fn serial_decompress_bounded(input: &[u8], max_len: u32) -> Result<Vec<u8>, Error> {
+    let mut budget = Budget::new(max_len, true);
+    let mut output: Option<Vec<u8>> = None;
+    for frame in Frames::new(input) {
+        let frame = frame?;
+        budget.admit(frame.method, frame.output_len)?;
+        let data = frame.decode()?;
+        match &mut output {
+            None => output = Some(data),
+            Some(output) => output.extend_from_slice(&data),
+        }
+    }
+    output.ok_or(Error::Truncated)
+}
+
+/// Bytes of text each coded frame of [`pool`] decodes to: past
+/// [`CONCURRENT_MIN_OUTPUT`], so two such frames in a batch decode on two
+/// threads.
+const POOL_TEXT_LEN: u32 = 96 * 1024;
+
+/// How many frames [`pool`] holds.
+const POOL_LEN: usize = 6;
+
+/// Frames to build streams from, in order: two coded frames of different
+/// text, a coded frame whose check value holds but whose decode fails, a
+/// coded frame whose check value fails, a `Stored` frame, and the first
+/// half of a coded frame.
+fn pool() -> &'static [Vec<u8>; POOL_LEN] {
+    static POOL: std::sync::LazyLock<[Vec<u8>; POOL_LEN]> = std::sync::LazyLock::new(|| {
+        let coded = |seed: u32| {
+            let lines = test_support::Xorshift32::new(seed)
+                .flat_map(|word| format!("line {} of the pool\n", word % 64).into_bytes());
+            let text: Vec<u8> = lines.take(POOL_TEXT_LEN as usize).collect();
+            let frame = compress_level(&text, Level::Fastest);
+            let split: Vec<_> = Frames::new(&frame).map(Result::unwrap).collect();
+            assert!(
+                split.len() == 1 && split[0].method == Method::Lz && split[0].worth_a_thread(),
+                "a pool frame is one coded frame worth a thread"
+            );
+            assert_eq!(decompress(&frame), Ok(text));
+            frame
+        };
+        let (first, second) = (coded(1), coded(2));
+        // One byte more declared than the tokens produce, the check value
+        // recomputed over it, so only the decode can refuse the frame.
+        let mut payload = first[HEADER_LEN..first.len() - CHECK_LEN].to_vec();
+        let declared = codec::SELECTOR_LEN..codec::SELECTOR_LEN + size_of::<u32>();
+        let len = u32::from_le_bytes(payload[declared.clone()].try_into().unwrap());
+        payload[declared].copy_from_slice(&(len + 1).to_le_bytes());
+        let corrupt = build_frame(Method::Lz, &[&payload]);
+        assert!(matches!(
+            decompress(&corrupt),
+            Err(err) if err != Error::BadChecksum
+        ));
+        let mut damaged = second.clone();
+        *damaged.last_mut().unwrap() ^= 1;
+        let half = first[..first.len() / 2].to_vec();
+        [first, second, corrupt, damaged, compress(b"hi"), half]
+    });
+    &POOL
+}
+
+#[test]
+fn a_corrupt_frame_before_a_damaged_one_fails_the_stream_with_its_own_error() {
+    let [first, second, corrupt, damaged, stored, _] = pool();
+    let stream = [first, corrupt, second, damaged]
+        .map(Vec::as_slice)
+        .concat();
+    assert_eq!(decompress(&stream), decompress(corrupt));
+    let parts = [first, second, first, second, stored, first];
+    let stream = parts.map(Vec::as_slice).concat();
+    let plain: Vec<u8> = parts
+        .iter()
+        .flat_map(|part| decompress(part).unwrap())
+        .collect();
+    assert_eq!(decompress(&stream), Ok(plain));
 }
 
 fn apis_agree(frame: &[u8], input: &[u8]) -> Result<(), TestCaseError> {
