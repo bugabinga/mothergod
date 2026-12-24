@@ -24,7 +24,7 @@ every design decision traces to a recorded experiment in
 Aggregate bits per byte, lower is better, on the held-out final corpora:
 Canterbury (11 files, 2.8 MB) and Silesia (12 files, 212 MB), each pinned by
 URL and SHA-256 in [`bench/corpus.toml`](bench/corpus.toml), fetched at
-measurement time and never committed. Measured 2026-12-19 against
+measurement time and never committed. Measured 2026-12-20 against
 `gzip 1.14`, `Zstandard 1.6.0` and `XZ Utils 5.8.3` at the flags below.
 
 | corpus | **mothergod -3** | gzip -9 | zstd -19 | xz -9e |
@@ -47,11 +47,11 @@ is open-ended research with no date attached. Every file's numbers:
 [Silesia](docs/benchmarks/silesia.md).
 
 **It is slow, single-run, on one CI machine.** mothergod encoded Canterbury at
-1.176 MB/s and decoded it at 39.733 MB/s; it encoded Silesia at 1.677 MB/s and
-decoded it at 37.881 MB/s. In the same run, `xz -9e` encoded Silesia at 1.762
-MB/s and decoded it at 116.487 MB/s, faster to encode and more than twice as
+1.262 MB/s and decoded it at 42.315 MB/s; it encoded Silesia at 1.715 MB/s and
+decoded it at 39.433 MB/s. In the same run, `xz -9e` encoded Silesia at 1.899
+MB/s and decoded it at 123.962 MB/s, faster to encode and more than twice as
 fast to decode.
-Memory is the second price: peak memory on Silesia was 892.3 MiB, against
+Memory is the second price: peak memory on Silesia was 878.5 MiB, against
 567.9 MiB for `xz -9e`.
 Speed heads [`ROADMAP.md`](ROADMAP.md#m9-speed-adr-0084): the first release
 waits until the default level encodes and decodes at half of `xz -9e`'s speed
@@ -112,15 +112,15 @@ deletes the input. It is a compressor, not an archiver, so a folder goes
 through `tar` first, as with `xz` and `zstd`: pipe `tar -cf - DIR` into it.
 `--help` lists the rest on one screen: flags you know from `gzip`, four encoder
 levels, and no tuning knobs. On Silesia, `-2` writes
-2.196 bits/byte at 4.465 MB/s and `-1` writes 2.372 bits/byte at 6.183 MB/s,
-against the default `-3`'s 1.985 bits/byte at 1.677 MB/s. `zstd -6` still
+2.196 bits/byte at 4.915 MB/s and `-1` writes 2.372 bits/byte at 6.395 MB/s,
+against the default `-3`'s 1.985 bits/byte at 1.715 MB/s. `zstd -6` still
 writes smaller files than `-1`, and faster: the levels shorten the wait, they
 do not make mothergod fast. `-4` goes the other way: it also codes every
 byte through one context-mixing model and keeps that file where it is
-smaller. On Silesia, `-4` writes 1.521 bits/byte at 0.030 MB/s and reads it
-back at 0.082 MB/s, timed on another machine than the rates above; on
-that machine, `xz -9e` writes at 2.218 MB/s and
-reads at 125.239 MB/s. Every level writes frames the
+smaller. On Silesia, `-4` writes 1.521 bits/byte at 0.062 MB/s and reads it
+back at 0.187 MB/s, timed on another machine than the rates above; on
+that machine, `xz -9e` writes at 2.126 MB/s and
+reads at 124.112 MB/s. Every level writes frames the
 one decoder reads.
 `--version` also prints the format version the build reads; put it in a bug
 report.
