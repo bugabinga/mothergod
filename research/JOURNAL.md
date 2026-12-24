@@ -11724,6 +11724,9 @@ record.
   `stretch` as an interpolated table, no divide and no `ln`, is accepted
   in S2-A208 (version 29): about -32% encode and -35% decode at equal
   size, full record in its own entry.
+  `baseline_gate pair --level 4`, the line a `-4` decode claim pastes in
+  place of hand-run CLI seconds, is accepted in S2-A210 as a capability
+  patch, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -13880,3 +13883,43 @@ record.
   `ratio` job's minutes with valgrind in it, a different glibc than 2.43
   (the runner image's libc is 0.6% of the total when pinned).
   `research/progress.jsonl` it479.
+- S2-A210 | ACCEPTED | Charter #2131, capability patch: `baseline_gate
+  pair --level <1-4>`. A `-4` decode speed claim had no driver line:
+  `pair` timed the default level only, so S2-A205, S2-A207 and S2-A208
+  each stated `-4`'s speed as hand-run CLI user seconds, the alternation
+  #1978 retired for `-3`, and S2-A208's one `pair` line read the integer
+  walk `-4` does not use. Hypothesis: the gate cases compressed at the
+  level named time that level's decoder, and a base that cannot honour
+  the level is refused rather than paired. | Mechanism:
+  `speed::decode_seconds` takes the level and compresses through
+  `compress_level`; `decode-seconds --level <1-4>` prints the level as
+  the seconds line's last field (`... bytes at -4`); `pair --level` hands
+  it to both children and refuses a reading at another level. A build
+  from before this patch ignores the option and prints no level, which
+  reads as the default, so an old base still pairs at `-3` and is refused
+  at `-4` with both levels named. The report line opens with the level
+  (`mothergod -4 head/base decode time ...`). | Measured, this build,
+  release, rustc 1.100.1, AMD EPYC 9V74 4 cores: `decode-seconds --level
+  4` read 2.915735478 s over the 11 `baseline::cases()`' 550,000 bytes,
+  25 s wall a child, where the default level read 0.0299 s, so the level
+  reaches the decoder timed. Against main `22e9bf2`'s build as base,
+  `--level 4 --pairs 1` exits 1 with `timed mothergod -3 where the pair
+  reads mothergod -4`, and the default level pairs: `bench speed pair:
+  mothergod -3 head/base decode time 0.9921, median of 3 pairs, range
+  0.9888 to 0.9962, margin 4.0% (PAIR_NOISE_FLOOR): no reading (inside
+  the margin) on AMD EPYC 9V74 80-Core Processor`. This build against a
+  copy of itself: `bench speed pair: mothergod -4 head/base decode time
+  0.9999, median of 7 pairs, range 0.9933 to 1.0237, margin 4.0%
+  (PAIR_NOISE_FLOOR): no reading (inside the margin) on AMD EPYC 9V74
+  80-Core Processor`, about six minutes. | Verdict: **accepted**; bench
+  only, no `src/`, frame or ratio change. The first `-4` claim a base
+  can carry is one whose base is main after this patch. Profile of `-4`
+  decode at `22e9bf2` on a 262,144-byte local text sample, `perf` flat,
+  same CPU, for the next slice's choice: `Contexts::claim_nibble` 18.6%,
+  the wire model's `refine_then_update` 17.0%, the calibration's
+  `refine`, `position` and `update` 7.1%, 7.1% and 2.1%,
+  `Contexts::update` 9.3%, `Contexts::map` with `stretch` 7.7%, libm
+  `round` 3.7% (`Slot::update`). **Not measured:** the `-4` pair's
+  layout spread across builds of one commit, the reading
+  `PAIR_NOISE_FLOOR` rests on for `-3` (S2-A174, S2-A176); a CPU other
+  than this one. `research/progress.jsonl` it488.

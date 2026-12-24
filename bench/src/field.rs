@@ -259,7 +259,8 @@ const CHILD_FLAG: &str = "--child";
 pub const LEVELS: [Level; 4] = [Level::Fastest, Level::Fast, Level::Best, Level::Extreme];
 
 /// The digit the CLI selects `level` by.
-pub(crate) fn level_digit(level: Level) -> char {
+#[must_use]
+pub fn level_digit(level: Level) -> char {
     match level {
         Level::Fastest => '1',
         Level::Fast => '2',
