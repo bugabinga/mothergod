@@ -1251,6 +1251,54 @@ fn try_filled_vec_fills_exactly_n_without_regrowing() {
     }
 }
 
+/// `decompress_to_writer`'s rustdoc contract for a batch: the first frame
+/// counts if it is worth a thread, since it streams beside the rest, and a
+/// later one only if it may decode ahead, coded and declaring 64 KiB to
+/// 16 MiB. Output cannot show it, because a serial write leaves the same
+/// bytes (`proptests`' `concurrent_write_is_the_serial_write`), and a
+/// later frame over 16 MiB decoded ahead would hold up to
+/// `codec::MAX_DECODED_LEN` that the streaming bound does not admit.
+/// Header-only frames: the count reads declared lengths and decodes nothing.
+#[test]
+fn writer_heavy_counts_a_streamed_first_frame_and_later_frames_of_a_block_at_most() {
+    let coded = |len: u64| {
+        let len = u32::try_from(len).expect("fits");
+        lz_frame(&test_support::lz_payload(
+            filters::select::Candidate::Identity.to_header_bytes(),
+            len,
+            len,
+            &[],
+        ))
+    };
+    let block = coded(BLOCK_LEN as u64);
+    let least = coded(CONCURRENT_MIN_OUTPUT);
+    let small = coded(CONCURRENT_MIN_OUTPUT - 1);
+    let huge = coded(BLOCK_LEN as u64 + 1);
+    let stored = compress(b"hi");
+    for (frames, heavy) in [
+        (vec![&block, &least], 2),
+        (vec![&stored, &block, &least], 2),
+        (vec![&small, &block], 1),
+        (vec![&block, &huge], 1),
+        (vec![&huge, &block], 2),
+        (vec![&huge, &huge, &huge, &huge], 1),
+        (vec![&block, &small, &stored, &block], 2),
+        (vec![&block, &block, &block, &block], 4),
+    ] {
+        let stream: Vec<u8> = frames
+            .iter()
+            .flat_map(|frame| frame.iter().copied())
+            .collect();
+        let batch = Batch::next(&mut Frames::new(&stream), &mut Budget::new(u32::MAX, false));
+        assert_eq!(
+            batch.frames.iter().flatten().count(),
+            frames.len(),
+            "every frame splits"
+        );
+        assert_eq!(batch.writer_heavy(), heavy, "{} frames", frames.len());
+    }
+}
+
 /// `decompress_bounded`'s rustdoc contract for a batch: two or more frames
 /// worth a thread decode on one thread each, at most one per core; fewer,
 /// or one core, decode serially and never ask for the core count. Output
