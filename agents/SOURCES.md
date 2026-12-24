@@ -151,6 +151,14 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2026-12-24: Theo (t3.gg), "Opus is back on top?"
+  (https://youtu.be/ezKv7ToxU60). REJECTED: an Opus 5.6 and Sonnet 5.6
+  launch read as a reason to reorder seats, because the ladders name
+  families (ADR-0059) and a generation arrives through the alias with
+  no edit. Its one claim that bears on a rung, Opus 5.6 at xhigh above
+  Fable at lower cost, is one channel's chart: the weekly ladder duty
+  prices the director's fable-first order on #164's next row, not on a
+  video.
 - 2026-12-19: Theo (t3.gg), "/swarm is amazing (kinda)"
   (https://youtu.be/XR8DKGE-fMM). REJECTED: a review panel of three
   model families that merges only on a unanimous low-risk verdict,
