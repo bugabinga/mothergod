@@ -94,7 +94,9 @@ pub fn generated_at() -> io::Result<String> {
 
 /// Best-effort description of the machine [`measure_all`] ran on: CPU
 /// model, logical core count, whether the process looks like it ran on a
-/// CI runner, and the timing shape. Named in the
+/// CI runner, and the timing shape, including the threads one mothergod
+/// decode may use (issue #2271), because a decode MB/s is a multi-core rate
+/// for a file of two or more frames since #2270 and #2288. Named in the
 /// report next to the throughput columns (issue #432): an MB/s number
 /// without its hardware is the same defect CLAUDE.md rule 4 already
 /// forbids for a bits/byte number without its corpus, so a reader compares
@@ -113,10 +115,21 @@ pub fn machine_info() -> String {
     } else {
         "non-CI machine"
     };
+    let threads = decode_threads(cores);
     format!(
         "{cpu}, {cores} logical core(s), {runner}, mothergod timed one file at a time, \
-         no other measurement running (`reference::measure_all`)"
+         its decode on up to {threads} thread(s), one per 16 MiB frame \
+         (`mothergod::MAX_CONCURRENT_DECODES`), no other measurement running \
+         (`reference::measure_all`)"
     )
+}
+
+/// The most threads one mothergod decode runs on, given the machine's
+/// logical `cores`: one per frame up to [`mothergod::MAX_CONCURRENT_DECODES`]
+/// and at most one per core. An unknown count (`0`) is one, as the library
+/// decodes serially when it cannot read the cores.
+fn decode_threads(cores: usize) -> usize {
+    mothergod::MAX_CONCURRENT_DECODES.min(cores.max(1))
 }
 
 /// `/proc/cpuinfo`'s `model name` field. `None` if unreadable or absent
@@ -489,7 +502,8 @@ pub fn apart_section(
 #[cfg(test)]
 mod tests {
     use super::{
-        GZIP_ARGS, Part, compressed_len, generated_at, machine_info, run_to_stdout, tool_version,
+        GZIP_ARGS, Part, compressed_len, decode_threads, generated_at, machine_info, run_to_stdout,
+        tool_version,
     };
 
     #[test]
@@ -660,6 +674,31 @@ mod tests {
         assert!(
             info.contains("one file at a time"),
             "expected the timing shape named, got {info:?}"
+        );
+        let threads = decode_threads(
+            std::thread::available_parallelism().map_or(0, std::num::NonZeroUsize::get),
+        );
+        assert!(
+            info.contains(&format!("its decode on up to {threads} thread(s)")),
+            "expected the decode threads named, got {info:?}"
+        );
+    }
+
+    #[test]
+    fn decode_threads_is_the_cores_up_to_the_crates_limit_and_never_zero() {
+        let limit = mothergod::MAX_CONCURRENT_DECODES;
+        assert_eq!(
+            decode_threads(0),
+            1,
+            "an unknown core count decodes serially"
+        );
+        assert_eq!(decode_threads(1), 1);
+        assert_eq!(decode_threads(2), 2.min(limit));
+        assert_eq!(decode_threads(limit), limit);
+        assert_eq!(
+            decode_threads(limit + 1),
+            limit,
+            "more cores than the limit add no thread"
         );
     }
 }

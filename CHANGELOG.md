@@ -186,6 +186,10 @@ release.
   method's per-byte rate, so a few kilobytes of hostile `-4` input cost
   minutes of CPU, and `decompress_bounded`'s `max_len` is the lever on both
   (#2133).
+- library: `mothergod::MAX_CONCURRENT_DECODES` names the most frames one
+  decode runs at once, the multiple a caller's memory budget scales by, and
+  the benchmark reports' machine line names a decode's threads from it
+  (#2271).
 - cli: `--help` and `--version` (or `-h` and `-V`) are the rest of the
   interface beside the levels, with no tuning knobs (#1036).
   `--version` prints the frame format version the build reads, the one fact
