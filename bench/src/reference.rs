@@ -10,7 +10,7 @@ use crate::field::{
     Competitor, FieldPoint, LEVELS, Tool, competitors, level_label, measure, measure_mothergod,
 };
 use crate::finals::{FileMeasurement, Versions};
-use crate::frontier::{Machine, Row, format_level_section, format_section, stalled_rows};
+use crate::frontier::{Machine, Row, format_level_section, format_section, rows_to_retime};
 use mothergod::Level;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -436,7 +436,7 @@ fn field_points(
 }
 
 /// A row for every one of [`competitors`] over `files`, each row
-/// [`stalled_rows`] names timed once more and kept at each process's quicker
+/// [`rows_to_retime`] names timed once more and kept at each process's quicker
 /// time (issue #2069): one timing per process published 5.1 MB/s for an
 /// `xz -5` decode its neighbours ran at 55 to 68. One extra timing per
 /// named row, not best-of-N on every row, because this matrix is serial
@@ -456,7 +456,7 @@ fn field_rows(files: &[(String, Vec<u8>)]) -> Result<Vec<Row>, String> {
             })
             .collect()
     };
-    for i in stalled_rows(&rows(&points)) {
+    for i in rows_to_retime(&rows(&points)) {
         let again = field_points(&competitors[i], files, "re-timing")?;
         for ((_, first), (_, second)) in points[i].iter_mut().zip(again) {
             *first = first.faster(second);
