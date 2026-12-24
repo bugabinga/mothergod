@@ -300,7 +300,7 @@
           <p class="lede">
             A lossless compressor in Rust, built for ratio first. At its top
             level, <code>-4</code>, it writes Silesia
-            <span class="pct">17%</span> smaller than <code>xz -9e</code>, and
+            <span class="pct">16%</span> smaller than <code>xz -9e</code>, and
             Canterbury <span class="pct">25%</span> smaller.
           </p>
           <p class="lede-note">
@@ -328,7 +328,7 @@
               </text>
               <text class="lab ours" x="0" y="42">mothergod -4</text>
               <text class="val ours" x="360" y="42" text-anchor="end">
-                1.521
+                1.527
               </text>
               <rect
                 class="track"
@@ -343,7 +343,7 @@
                 style="animation-delay:0ms"
                 x="0"
                 y="49"
-                width="210.6"
+                width="211.5"
                 height="9"
                 rx="4.5"
               />
@@ -412,7 +412,7 @@
               </text>
               <text class="lab ours" x="0" y="246">mothergod -4</text>
               <text class="val ours" x="360" y="246" text-anchor="end">
-                1.048
+                1.051
               </text>
               <rect
                 class="track"
@@ -427,7 +427,7 @@
                 style="animation-delay:0ms"
                 x="0"
                 y="253"
-                width="145.1"
+                width="145.5"
                 height="9"
                 rx="4.5"
               />
@@ -572,10 +572,10 @@ cargo build --release --bin mothergod</pre>
         </div>
         <div class="prose">
           <p>
-            On Silesia, <code>-4</code> writes 1.521 bits/byte at 0.062 MB/s and
-            reads it back at 0.187 MB/s, timed on another machine than the rates
+            On Silesia, <code>-4</code> writes 1.527 bits/byte at 0.070 MB/s and
+            reads it back at 0.219 MB/s, timed on another machine than the rates
             in the table below; on that machine,
-            <code>xz -9e</code> writes at 2.126 MB/s and reads at 124.112 MB/s.
+            <code>xz -9e</code> writes at 1.842 MB/s and reads at 115.804 MB/s.
           </p>
           <p>
             If speed is what keeps you from using mothergod,
@@ -600,9 +600,9 @@ cargo build --release --bin mothergod</pre>
         </div>
         <div class="prose">
           <p>
-            On Silesia, <code>-2</code> writes 2.196 bits/byte at 4.915 MB/s and
-            <code>-1</code> writes 2.372 bits/byte at 6.395 MB/s, against the
-            default <code>-3</code>'s 1.985 bits/byte at 1.715 MB/s.
+            On Silesia, <code>-2</code> writes 2.196 bits/byte at 4.545 MB/s and
+            <code>-1</code> writes 2.372 bits/byte at 6.888 MB/s, against the
+            default <code>-3</code>'s 1.985 bits/byte at 1.552 MB/s.
             <code>zstd -6</code> still writes smaller files than <code
             >-1</code>, and faster: the levels shorten the wait, they do not
             make mothergod fast.
@@ -624,7 +624,7 @@ cargo build --release --bin mothergod</pre>
               Aggregate bits per byte on the two named corpora, lower is better.
               Canterbury is 11 files and 2.8 MB, Silesia is 12 files and 212 MB;
               both are pinned by URL and SHA-256, fetched at measurement time
-              and never committed. Measured 2026-12-20 against
+              and never committed. Measured 2026-12-24 against
               <code>gzip 1.14</code>, <code>Zstandard 1.6.0</code> and
               <code>XZ Utils 5.8.3</code>, at the flags in the header row.
             </p>
@@ -686,10 +686,10 @@ cargo build --release --bin mothergod</pre>
             </div>
             <p>
               The reports time mothergod one file at a time, with nothing else
-              running, on one CI machine (Intel(R) Xeon(R) 6973P-C, 4 logical
-              cores), so each rate is comparable between files. A one-core
-              machine encodes slower than these rates. These are single-run
-              figures from one machine, not a cross-machine claim.
+              running, on one CI machine (AMD EPYC 9V74 80-Core Processor, 4
+              logical cores), so each rate is comparable between files. A
+              one-core machine encodes slower than these rates. These are
+              single-run figures from one machine, not a cross-machine claim.
             </p>
             <table class="bench" id="speed">
               <caption class="visually-hidden">
@@ -706,13 +706,13 @@ cargo build --release --bin mothergod</pre>
               <tbody>
                 <tr>
                   <th scope="row">Canterbury</th>
-                  <td>1.262</td>
-                  <td>42.315</td>
+                  <td>1.164</td>
+                  <td>35.330</td>
                 </tr>
                 <tr>
                   <th scope="row">Silesia</th>
-                  <td>1.715</td>
-                  <td>39.433</td>
+                  <td>1.552</td>
+                  <td>34.276</td>
                 </tr>
               </tbody>
             </table>
@@ -720,10 +720,10 @@ cargo build --release --bin mothergod</pre>
               Silesia's 212 MB took about two minutes to compress and about six
               seconds to read back. Encoding carries the optimal parse, so it
               runs about twenty times slower than decoding. In the same run,
-              <code>xz -9e</code> encoded Silesia at 1.899 MB/s and decoded it
-              at 123.962 MB/s, faster to encode and more than twice as fast to
+              <code>xz -9e</code> encoded Silesia at 2.122 MB/s and decoded it
+              at 124.493 MB/s, faster to encode and more than twice as fast to
               decode. Memory is the second price: peak memory on Silesia was
-              878.5 MiB, against 567.9 MiB for
+              897.7 MiB, against 568.1 MiB for
               <code>xz -9e</code>.
             </p>
             <p>
@@ -740,7 +740,7 @@ cargo build --release --bin mothergod</pre>
               Silesia is open-ended research with no date attached. An aggregate
               is total bytes over total time, so it is not a typical file:
               per-file decode rates in the reports run from
-              <span class="rate">2.4 to 119.1 MB/s</span>.
+              <span class="rate">1.8 to 110.6 MB/s</span>.
             </p>
             <p class="small-print">
               The first release waits until the default level encodes and
