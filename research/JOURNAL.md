@@ -13996,8 +13996,11 @@ record.
   0.9607 to 1.0085, margin 5.0% (this run's spread): no reading (inside
   the margin) on AMD EPYC 9V74 80-Core Processor`. Arithmetic on the
   profile: 262,144 bytes, two nibbles, 20 contexts are 10.5M claims in
-  about 0.30 s of `claim_nibble`, about 28 ns a claim, so main's misses
-  already overlap; this host's miss latency was not measured. A
+  about 0.30 s of `claim_nibble`, about 28 ns a claim. That is an average
+  over all 20 tables, whose low orders are small enough to stay in cache,
+  so it fits overlapped DRAM misses and serialized cache hits alike, and
+  57% of samples on the first way's check is what a stalled load looks
+  like; whether main's misses overlap is not measured. A
   diagnostic, hand-run and not a speed claim: main's binary under
   `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` read 1.41, 1.41, 1.42 user
   seconds against 1.47, 1.48, 1.45 without, so TLB walks are a small part
@@ -14009,13 +14012,19 @@ record.
   head/base decode time 0.9962, median of 7 pairs, range 0.9663 to 1.0567,
   margin 9.4% (this run's spread): no reading (inside the margin) on AMD
   EPYC 9V74 80-Core Processor`; `speed`, three reads each, 5.31, 5.28,
-  5.29 to 5.25, 5.25, 5.24 fp steps a byte. | Verdict: **rejected**, no
-  code. (1) and
-  (2) add a pass for no reading, which is entanglement and not work
-  removed; (3) buys no reading, so it does not pay for a version bump.
-  `claim_nibble`'s time is memory the tables' size sets, not loop shape:
-  what moves it changes the tables, fewer or smaller, and so the ratio.
-  The `fma` lead is closed. | **Not measured:** encode; Silesia and
-  Canterbury; a CPU other than this one; this host's DRAM latency;
-  try (3)'s sealed delta and its default-level delta, being no keeper.
+  5.29 to 5.25, 5.25, 5.24 fp steps a byte, so `decode_cost_delta`
+  -0.04 is the change in the median of three. (1) and (2) carry no
+  `decode_cost_delta` on purpose: their frames are main's, and
+  research/README.md asks for it only on a kept slice that changes what
+  `decode` does. | Verdict: **rejected**, no code. (1) and (2) add a pass
+  for no reading, which is entanglement and not work removed. What they
+  show is a bound: a bit-identical reordering of the claim gains less
+  than 4.5% and 5.0% on this host, and nothing about another CPU. Why
+  `claim_nibble` costs what it does, overlapped misses or serialized
+  ones, remains to be tested, so a loop-shape cut is not closed. (3)
+  shows `fma` at 0.56% of samples and no reading at a 9.4% margin, so on
+  this host it does not pay for a version bump. | **Not measured:**
+  encode; Silesia and Canterbury; a CPU other than this one; this host's
+  miss latency and whether `claim_nibble`'s misses overlap; try (3)'s
+  sealed delta and its default-level delta, being no keeper.
   `research/progress.jsonl` it490 to it492.
