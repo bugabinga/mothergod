@@ -11748,6 +11748,10 @@ record.
   Shorter frames at the default level, charter #2273, are rejected in
   S2-R57: 4 MiB reads 0.49 to 0.51 of xz -9e's Silesia decode rate and
   fails rung 1, full record in its own entry.
+  A BWT front end with a context-mixing back end, candidate 5, is
+  rejected as the route in S2-R58: bsc and bzip3 at whole-file blocks
+  clear 1 MB/s by 5x or more but sit 5.8% over the bar's size on
+  Silesia and 2.4% on Canterbury, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14378,3 +14382,78 @@ record.
   decodes slower in three frames than in one; encode through
   `write::Encoder` at a shorter block, which no public API reaches.
   `research/progress.jsonl` it498.
+- S2-R58 | REJECTED | Charter #2131 candidate 5, a BWT front end with a
+  context-mixing back end, read first as a ceiling: the class's two
+  public members built here, at blocks spanning each whole file, on both
+  finals. Hypothesis: a block-sorting compressor reaches the bar's size,
+  10% under xz -9e on each final (1.6462 b/B on Silesia, 1.2633 on
+  Canterbury), at 1 MB/s or more both ways, so the route's cost is a
+  back end and not a model the class cannot carry. | Mechanism: a
+  measurement, no code. `field::measure_processes` (the instrument of
+  `frontier_section`) driven by a scratch binary, deleted with its one
+  `pub` edit to `field.rs`; one process at a time on stdin, GNU `time -f
+  %M`, every decode equal to its input. main `fd98572`, version 30,
+  rustc 1.101.0, AMD EPYC 9V74 4 cores, one runner, one timing per row;
+  the four whole-file rows of each corpus were run a second time and
+  read byte-identical sizes. Tools built from source: bsc 3.4.1
+  (libbsc `6542faa`), no OpenMP, native compilation off, through a `/tmp`
+  shell wrapper that copies stdin to a temp file and the output back,
+  both inside the timed process; bzip3 1.5.3 (`53984ef`), CMake Release,
+  native off, one thread. `-e2` is bsc's adaptive QLFC coder, `p` turns
+  off its LZP and other preprocessing, `s` adds segmentation and `r`
+  structured reordering; `-b2047` and bzip3's `-b 64` hold every file in
+  one block (`mozilla`, 48.8 MiB, is the largest). xz 5.8.3 `-9e` and
+  bzip3 `-b 16` reproduce S2-A203's sizes to the byte. Silesia,
+  211,938,580 bytes:
+
+  | row | bytes | b/B | vs xz -9e | encode MB/s | decode MB/s | peak MiB |
+  |---|---|---|---|---|---|---|
+  | xz -9e | 48,456,100 | 1.8291 | 0 | 2.002 | 120.696 | 567.9 |
+  | bsc `-b25e1` (default) | 47,428,196 | 1.7903 | -2.12% | 27.143 | 39.164 | 136.8 |
+  | bsc `-b2047e2` | 46,536,916 | 1.7566 | -3.96% | 19.714 | 22.181 | 231.5 |
+  | bsc `-b2047e2p` | 46,635,908 | 1.7604 | -3.76% | 19.849 | 22.409 | 249.7 |
+  | bsc `-b2047e2sr` | 46,859,995 | 1.7688 | -3.29% | 16.365 | 22.384 | 231.8 |
+  | bzip3 `-b 16` | 46,929,960 | 1.7715 | -3.15% | 12.811 | 11.795 | 100.4 |
+  | bzip3 `-b 64` | **46,426,530** | **1.7525** | -4.19% | 11.672 | 10.263 | 358.3 |
+  | best of the last four, per file | 46,129,111 | 1.7412 | -4.80% | | | |
+
+  Canterbury, 2,810,784 bytes, every file under 16 MiB, so bzip3's
+  block size moves no byte (`-b 64` and `-b 511` read 459,337 too):
+
+  | row | bytes | b/B | vs xz -9e | encode MB/s | decode MB/s | peak MiB |
+  |---|---|---|---|---|---|---|
+  | xz -9e | 493,168 | 1.4036 | 0 | 1.879 | 68.356 | 45.1 |
+  | bsc `-b25e1` (default) | 494,208 | 1.4066 | +0.21% | 14.466 | 16.803 | 9.3 |
+  | bsc `-b2047e2` | 457,620 | 1.3025 | -7.21% | 12.526 | 13.272 | 9.2 |
+  | bsc `-b2047e2p` | 456,962 | 1.3006 | -7.34% | 12.892 | 13.477 | 9.3 |
+  | bsc `-b2047e2sr` | **456,502** | **1.2993** | -7.43% | 10.599 | 13.129 | 8.7 |
+  | bzip3 `-b 16` | 459,337 | 1.3074 | -6.86% | 5.284 | 5.357 | 70.1 |
+  | best of the four bsc `-b2047` and bzip3 `-b 64` rows, per file | 454,689 | 1.2941 | -7.80% | | | |
+
+  Per Silesia file, the best block-sorting size against `-4`'s whole-file
+  bytes in S2-R56 (version 30, whose total is the published 1.527338):
+  smaller on `nci` -9.77%, `mr` -1.97%, `dickens` -1.61%, `osdb` -1.30%,
+  `webster` -1.19% and `x-ray` -0.37%; larger on `mozilla` +32.55%,
+  `ooffice` +32.35%, `sao` +22.10%, `samba` +18.03%, `reymont` +4.93% and
+  `xml` +4.17%. | Verdict: **rejected** as the route. Rate is not the
+  binding axis: on one core every `-e2` row clears 1 MB/s by 10x or
+  more, and bzip3 by 5x. Size is: the per-file best of these tools sits **5.78%
+  over the bar on Silesia** and 2.44% over it on Canterbury, and 14.0%
+  and 23.2% over `-4`'s published 1.527338 and 1.050719 (the report pass
+  of 2026-12-24T07:23:20Z). The class loses where the input is code and
+  mixed binary (`mozilla`, `ooffice`, `samba`, `sao`) and wins on text
+  and records; why is not measured. A re-run of
+  the route cites a block-sorting back end measured at least 5.8% under
+  the best row above on Silesia. Arithmetic on the per-file lines, not a
+  measurement: `-4` with each file coded by whichever is smaller comes to
+  40,132,432 bytes, 1.514870 b/B, -0.82% against `-4`, with 46.3% of
+  Silesia's bytes still on the context-mixing path; if those decode at
+  `-4`'s rate and the rest in negligible time, the aggregate rate rises
+  at most 2.16x, under the bar's need on decode and encode both, so a
+  per-frame choice is a factor of a route like S2-R56's, not a route. |
+  **Not measured:** mothergod's own model as the back end over a BWT;
+  bcm and other members of the class, not built; bsc's sort transform
+  (`-m3` to `-m8`) and its OpenMP build; a per-frame BWT method beside
+  `Cm`, a format change, and the rate of `-4` per file, which the
+  arithmetic above assumes follows bytes; any CPU but this one.
+  `research/progress.jsonl` it499.
