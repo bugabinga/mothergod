@@ -350,12 +350,10 @@ impl Frame<'_> {
 }
 
 /// Frames of one stream that [`decompress_bounded`] decodes at once at most:
-/// four, because each decode holds its own model, about 127 MB for a
-/// `Method::Cm` frame (`research/JOURNAL.md` S2-A212), so four of them and
-/// the 256 MiB of output [`codec::MAX_DECODED_LEN`] caps stay under the
-/// 1 GiB the encoder is held to (`write::MAX_CONCURRENT_ENCODES`). A
-/// constant, never read from the stream, so the input cannot raise the
-/// memory multiple.
+/// four, the cores of the host `research/JOURNAL.md` S2-R56 priced them on.
+/// Each decode holds its own model, about 127 MB for a `Method::Cm` frame
+/// (S2-A212), so four add about 380 MB over a serial decode. A constant,
+/// never read from the stream, so no input raises the memory multiple.
 const MAX_CONCURRENT_DECODES: usize = 4;
 
 /// The least output a coded frame declares for [`decompress_bounded`] to

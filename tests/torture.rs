@@ -38,9 +38,9 @@
 //! two or more frames of at least 64 KiB at once (#2266): std allocates its
 //! scope and thread handles infallibly, in sizes no input sets, and no
 //! fixture here is such a stream, because one sabotaged call there would
-//! abort by construction. `output`'s capacity — the one allocation whose size is
+//! abort by construction. `output`'s capacity, the one allocation whose size is
 //! attacker-controlled (`declared_len`, up to `codec::MAX_DECODED_LEN`)
-//! rather than fixed by a constant — is reserved through
+//! rather than fixed by a constant, is reserved through
 //! `try_reserve_exact`. `Models::try_new` (`BitMix::try_new`,
 //! `Decisions::try_new`, `ResidualTree::try_new`) and the
 //! `Delta`/`Bcj`/`Transpose`/`Base64` filters' `try_decode` undo
