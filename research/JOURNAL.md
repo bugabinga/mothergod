@@ -13730,9 +13730,13 @@ record.
   is about 13.9 ms of 17.0, decode 2.7, writer 0.4 to 0.6. Release, the
   same three calls, a scratch crate depending on this one by path, 200
   calls three times: 329.8, 322.7, 322.4 us, so the issue's ratio, the
-  unmodified 15.9 ms over those, reads **49x** (48.2 to 49.3), from
-  #2225's 12.6x on another CPU: release fell further than the fuzz build
-  did, the moving denominator S2-A199 named. Profile of the compress leg, 9,822
+  unmodified 15.9 ms over those, reads **49x** (48.2 to 49.3). The
+  like-for-like prior reading is S2-A199's **18.6x**, the same quantity (a
+  `roundtrip` execution over release) on README bytes and a Xeon Platinum
+  8573C: the fuzz side reads about the same, 15.9 ms against 15.7 to 18.2,
+  and release fell from 0.91 ms (`compress` plus `decompress`) to about
+  0.32 ms (the target's three calls), so the move to 49x is the moving
+  denominator S2-A199 named. Profile of the compress leg, 9,822
   samples, all threads: libFuzzer's five compare hooks
   (`__sanitizer_cov_trace_const_cmp1`, `cmp8`, `const_cmp8`,
   `const_cmp4`, `cmp4`) are **57%** of them, before `ValueBitMap::AddValue`
@@ -13749,13 +13753,16 @@ record.
   pick, with no fill or allocation left that stands out (`try_filled_vec`
   8.2% is the models' slot fills S2-A199 priced, and needs a zero-niche
   slot to go). The issue's bar, a ratio to release, falls as release
-  gets faster. Unexplained: this entry reads 49x on 180 bytes, while
-  S2-A199's fuzz-flag probe (ASan, coverage, trace-compares, README bytes,
-  Xeon Platinum 8573C) read compress at 7.6x release; that entry does not
-  say whether the runtime hooks were present. The cause of the gap is not
-  measured, and whether removing work alone can meet the bar is open: a
-  build with the hooks stubbed would split instrumentation from the rest.
-  The cause #2177 named, the 512 KiB `head` fill, is gone (#2225). **Not measured:** other CPU models, `-1`, `-2`, `-4`, inputs
+  gets faster. S2-A199's 7.6x is a different quantity, its probe's own:
+  a scratch build with the fuzz flags (ASan, coverage, trace-compares)
+  timed the compress leg alone, 6.6 to 6.8 ms against release `compress`,
+  while this target's compress leg reads about 13.9 ms on another CPU and
+  input, so probe and target differ by about 2x before any ratio; that
+  entry does not say whether the runtime hooks were present. A build with
+  the hooks stubbed would split instrumentation from the rest and price
+  that 2x; whether removing work alone can meet the bar is open. The
+  cause #2177 named, the 512 KiB `head` fill, is gone (#2225).
+  **Not measured:** other CPU models, `-1`, `-2`, `-4`, inputs
   between 180 bytes and 512 (the target's cap, #1865), `frame_recipe` and
   `frame_mutate`, a build with the hooks stubbed to split instrumentation
   from the rest. `research/progress.jsonl` it484.
