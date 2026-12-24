@@ -247,12 +247,14 @@ release.
   default level on one 4-core AMD EPYC 7763 (`mozilla` 2.18 to 2.20 s down
   to 1.24 to 1.27 s), because a stream's 16 MiB frames decode side by side,
   up to four at once. The cost is memory: each concurrent frame holds its
-  own model, so a `-4` stream of four frames peaks about 334 MB higher,
-  Silesia `mozilla` 188,184 to 514,192 KiB on one 4-core Intel Xeon
-  Platinum 8573C, where it decodes 2.2x faster (294 to 298 s down to 131
-  to 133 s). Output and errors are unchanged. `decompress_to_writer`, which
-  the CLI decodes through, still decodes one frame at a time and stays the
-  route for a caller with a tight memory budget (#2270).
+  own model, so a `-4` stream peaks up to about 380 MB higher, reached at
+  four full 16 MiB frames: 206,140 to 576,556 KiB on Silesia `mozilla`'s
+  three full frames followed by `webster`'s first, on one 4-core Intel Xeon
+  6975P-C, where that stream decodes 2.6x faster (320 s down to 124 s).
+  Four is the cap, so a longer stream raises the peak no further. Output
+  and errors are unchanged. `decompress_to_writer`, which the CLI decodes
+  through, still decodes one frame at a time and stays the route for a
+  caller with a tight memory budget (#2270).
 - perf: compressing a short input takes less time, 180 bytes at the default
   level 694 to 703 us down to 400 to 406 us on one Intel Xeon Platinum 8573C,
   because the filter shortlist prices each pair count once instead of once
