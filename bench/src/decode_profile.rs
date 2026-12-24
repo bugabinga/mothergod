@@ -848,12 +848,16 @@ mod tests {
                 &["mothergod", "codec", "StreamingSink", "copy"],
             ),
             ("update<mothergod::sse::Logit>", &["update"]),
+            // The next two are built, not recorded: their recorded walk
+            // left main with S2-A213. They keep its shapes, a path whose
+            // turbofish opens a qualified path, and a closure named by
+            // its environment.
             (
-                "mothergod::bittree::walk_nodes::<<mothergod::literal::Literal>::walk_logit_sse<<mothergod::literal::Literal>::decode_logit_sse::{closure#0}>::{closure#0}>",
-                &["mothergod", "bittree", "walk_nodes"],
+                "mothergod::filters::transpose::for_each_column_major::<<mothergod::literal::bit_mix::BitMix>::walk<<mothergod::codec::VecSink as mothergod::codec::DecodeSink>::literal::{closure#0}>::{closure#0}>",
+                &["mothergod", "filters", "transpose", "for_each_column_major"],
             ),
             (
-                "{closure#0}<mothergod::literal::{impl#5}::decode_logit_sse::{closure_env#0}>",
+                "{closure#0}<mothergod::filters::transpose::try_decode::{closure_env#0}>",
                 &["{closure#0}"],
             ),
             ("apply<fn(u8) -> u8>", &["apply"]),
