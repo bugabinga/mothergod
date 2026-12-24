@@ -31,28 +31,35 @@ fn round_trips(data: &[u8]) {
     assert_eq!(decode(&stream, len, MAX_DECODED_LEN).as_deref(), Ok(data));
 }
 
-/// A fresh mixer weighs the wire model 1 and every other input 0, so the
-/// first decision codes at the wire model's probability. Only the first:
-/// the bias input is never 0, so its weight learns from the first bit on.
+/// A fresh mixer weighs the literal model 1 and every other input 0, so
+/// the first decision codes at the literal model's probability. Only the
+/// first: the bias input is never 0, so its weight learns from the first
+/// bit on.
+///
+/// Up to the fresh calibration's error: its bins interpolate `squash`
+/// linearly at nodes `h = 2 stretch(1 - MIN_PROBABILITY) / 32`, about 0.52
+/// apart in the logit domain, so a fresh table moves `p` by at most
+/// `h^2 / 8` times `squash''`'s peak `1 / (6 sqrt 3)`, 3.26e-3. It is
+/// exact only at a node, and the literal model's first probability is not
+/// one. A mixer weighing the literal model 0 codes 1/2 here, about 0.012
+/// away, so the bound still tells the two apart.
 #[test]
-fn a_fresh_model_codes_the_first_decision_at_the_wire_models_probability() {
+fn a_fresh_model_codes_the_first_decision_at_the_literal_models_probability() {
     let byte = b'q';
-    let mut wire = Literal::new();
-    let mut wire_mixer = SurpriseLogisticMix::new();
-    let mut wire_p = Vec::new();
-    wire.walk_logit_sse(Context::default(), &mut wire_mixer, |mid, p| {
-        wire_p.push(clamp_probability(p));
+    let mut literal_p = Vec::new();
+    BitMix::new().walk(Context::default(), |mid, units| {
+        literal_p.push(literal_probability(units));
         usize::from(byte) >= mid
     });
 
     let p = probabilities(&mut CmPath::new(), &[byte]);
 
-    assert_eq!(p.len(), wire_p.len());
+    assert_eq!(p.len(), literal_p.len());
     assert!(
-        (p[0] - wire_p[0]).abs() < 1e-12,
-        "weight 1 on the wire model, 0 elsewhere: {} vs {}",
+        (p[0] - literal_p[0]).abs() < 3.3e-3,
+        "weight 1 on the literal model, 0 elsewhere: {} vs {}",
         p[0],
-        wire_p[0]
+        literal_p[0]
     );
 }
 
@@ -71,7 +78,7 @@ fn every_probability_is_inside_the_floor_and_a_rerun_walks_identically() {
     assert_eq!(first, second, "no state leaks between fresh models");
 }
 
-/// The match model is what a whole-stream path has that the wire model
+/// The match model is what a whole-stream path has that the literal model
 /// alone lacks: on a long verbatim repeat of random bytes, which no short
 /// context predicts, the second copy must code far smaller than the
 /// first, measured as real coded bytes.
@@ -426,7 +433,7 @@ fn the_coded_stream_of_a_mixed_input_is_pinned() {
 
     assert_eq!(
         (stream.len(), crate::crc32::crc32(&stream)),
-        (66_673, 997_373_024),
+        (66_674, 4_167_910_815),
         "the model changed: re-read it as a candidate"
     );
 }
