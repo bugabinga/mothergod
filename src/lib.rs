@@ -352,7 +352,8 @@ impl Frame<'_> {
 /// Frames of one stream that [`decompress_bounded`] decodes at once at most:
 /// four, the cores of the host `research/JOURNAL.md` S2-R56 priced them on.
 /// Each decode holds its own model, about 127 MB for a `Method::Cm` frame
-/// (S2-A212), so four add about 380 MB over a serial decode. A constant,
+/// (S2-A212), so four full `-4` frames peak about 380 MB above a serial
+/// decode, measured on four 16 MiB Silesia frames (#2272). A constant,
 /// never read from the stream, so no input raises the memory multiple.
 const MAX_CONCURRENT_DECODES: usize = 4;
 
