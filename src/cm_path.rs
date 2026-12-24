@@ -1132,13 +1132,13 @@ pub(crate) fn declared_extent(bytes: &[u8]) -> Result<Extent, Error> {
     })
 }
 
-/// The [`crate::Method::Cm`] payload for `data`: every filter
-/// [`filters::select::pick`] shortlists, applied and coded by [`encode`]
-/// through a fresh model, the shortest stream kept and a tie to the earlier
-/// candidate, so the payload is the one a serial search writes. Up to
-/// `workers` trials run at once, the calling thread being one; a trial holds
-/// its filtered copy and one model's constant tables, not the block-sized
-/// working set of a `Method::Lz` trial.
+/// The [`crate::Method::Cm`] payload for `data`: every filter [`screen`]
+/// keeps of those [`filters::select::pick`] shortlists, applied and coded by
+/// [`encode`] through a fresh model, the shortest stream kept and a tie to the
+/// earlier candidate, so the payload is the one a serial search of the kept
+/// filters writes. Up to `workers` trials run at once, the calling thread
+/// being one; a trial holds its filtered copy and one model's constant
+/// tables, not the block-sized working set of a `Method::Lz` trial.
 ///
 /// # Panics
 ///
@@ -1160,13 +1160,6 @@ pub fn encode_payload(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
                 };
                 let filtered = codec::apply_filter(candidate, data);
                 let stream = encode(&filtered);
-                if std::env::var_os("MG_SCRATCH_LOG").is_some() {
-                    eprintln!(
-                        "SCRATCH whole len={} cand={candidate:?} bytes={}",
-                        data.len(),
-                        stream.len()
-                    );
-                }
                 if kept.as_ref().is_none_or(|(.., incumbent)| {
                     crate::candidate_beats_incumbent(stream.len(), incumbent.len())
                 }) {
@@ -1191,54 +1184,54 @@ pub fn encode_payload(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
     out
 }
 
-/// SCRATCH margin screen.
+/// How far over the best [`screen`] score a candidate may sit and still be
+/// coded whole, in thousandths of that score. Set on `bench/`'s train cases
+/// alone, never on a final (`research/JOURNAL.md` S2-A216): about twice the
+/// widest spread of sample scores among filters whose whole codings tie
+/// within 0.01%, so a near-tie is coded whole and a clear loser is not.
+const SCREEN_MARGIN_PER_MILLE: u64 = 1;
+
+/// The filters of `candidates` worth a whole coding: all of them on input
+/// shorter than [`codec::SCREEN_MIN_LEN`], else every one whose
+/// [`codec::screen_sample`] codes within [`SCREEN_MARGIN_PER_MILLE`] of the
+/// smallest, in `candidates`' order, so [`encode_payload`]'s tie to the
+/// earlier candidate is the serial one.
+///
+/// A score is the sample's stream length through a fresh model, scaled to the
+/// whole filtered stream as `codec`'s screen scales its parse
+/// (`Candidate::Base64` shortens it). The sample is about a mebibyte of
+/// coding where a trial codes the block, at least four. Unlike `codec`'s
+/// screen, which keeps one, this keeps every near-tie: a context-mixing
+/// coding of a sample is mostly the model's warm-up, and near-equal filters
+/// rank the other way on it (`research/JOURNAL.md` S2-A188).
 fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<Candidate> {
     if data.len() < codec::SCREEN_MIN_LEN || candidates.len() < 2 {
         return candidates.to_vec();
     }
-    let margin: u128 = std::env::var("MG_SCRATCH_MARGIN")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(1_000_000);
-    let next = AtomicUsize::new(0);
-    let work = || -> Vec<(usize, u64)> {
-        let mut scored = Vec::new();
-        loop {
-            let index = next.fetch_add(1, Ordering::Relaxed);
-            let Some(&candidate) = candidates.get(index) else {
-                break;
-            };
-            let filtered = codec::apply_filter(candidate, data);
-            let body = encode(&codec::screen_sample(&filtered));
-            scored.push((index, body.len() as u64 * filtered.len() as u64));
-        }
-        scored
-    };
-    let mut scores: Vec<(usize, u64)> =
-        thread::scope(|scope| fan_out(scope, workers.get().min(candidates.len()), work))
-            .into_iter()
-            .flatten()
-            .collect();
-    scores.sort_unstable();
-    let best = scores
-        .iter()
-        .map(|&(_, score)| score)
-        .min()
-        .expect("two or more scored");
-    if std::env::var_os("MG_SCRATCH_LOG").is_some() {
-        for &(index, score) in &scores {
-            eprintln!(
-                "SCRATCH sample len={} cand={:?} score={score} ratio={:.6}",
-                data.len(),
-                candidates[index],
-                score as f64 / best as f64
-            );
-        }
-    }
-    scores
+    // The sample's stream is under 2^21 bytes and the filtered stream under
+    // 2^33, so the product is exact.
+    let scores = codec::screen_scores(candidates, workers, |candidate| {
+        let filtered = codec::apply_filter(candidate, data);
+        encode(&codec::screen_sample(&filtered)).len() as u64 * filtered.len() as u64
+    });
+    within_margin(&scores)
         .into_iter()
-        .filter(|&(_, score)| u128::from(score) * 1000 <= u128::from(best) * (1000 + margin))
-        .map(|(index, _)| candidates[index])
+        .map(|index| candidates[index])
+        .collect()
+}
+
+/// The indices of `scores`, `(score, index)` pairs, whose score is at most
+/// [`SCREEN_MARGIN_PER_MILLE`] thousandths over the smallest, in the order
+/// given. Widened to `u128`, so no `u64` score overflows the bound.
+fn within_margin(scores: &[(u64, usize)]) -> Vec<usize> {
+    let Some(best) = scores.iter().map(|&(score, _)| score).min() else {
+        return Vec::new();
+    };
+    let bound = u128::from(best) * u128::from(1000 + SCREEN_MARGIN_PER_MILLE);
+    scores
+        .iter()
+        .filter(|&&(score, _)| u128::from(score) * 1000 <= bound)
+        .map(|&(_, index)| index)
         .collect()
 }
 

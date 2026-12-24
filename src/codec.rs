@@ -740,14 +740,15 @@ const SCREEN_SLICE_LEN: usize = 256 * 1024;
 /// first byte to its last.
 const SCREEN_SLICES: usize = 4;
 
-/// Input shorter than this skips [`screen`]: a trial of every candidate is
-/// cheap there, and the screen's own parses would cost about what they save.
+/// Input shorter than this skips [`screen`] and `cm_path`'s screen: a trial
+/// of every candidate is cheap there, and the screen's own samples would cost
+/// about what they save.
 pub(crate) const SCREEN_MIN_LEN: usize = 4 * SCREEN_SLICES * SCREEN_SLICE_LEN;
 
 /// `stream`'s [`SCREEN_SLICES`] slices of [`SCREEN_SLICE_LEN`] bytes, evenly
 /// spaced with the first at byte 0 and the last at its end, joined.
 /// `stream` is at least [`SCREEN_SLICE_LEN`] bytes, or the subtraction below
-/// underflows. That holds because [`screen`] reads only input of
+/// underflows. That holds because both screens read only input of
 /// [`SCREEN_MIN_LEN`] bytes or more, and the filters keep its length but
 /// `Candidate::Base64`, whose stream is at least three quarters of it less two
 /// bytes ([`Candidate::output_len`]): 12 slices, less two bytes, at the
@@ -787,6 +788,25 @@ fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<C
     if data.len() < SCREEN_MIN_LEN || candidates.len() < 2 {
         return candidates.to_vec();
     }
+    screen_scores(candidates, workers, |candidate| {
+        screen_score(data, candidate)
+    })
+    .into_iter()
+    .min()
+    .map(|(_, index)| vec![candidates[index]])
+    .expect("two or more candidates were scored")
+}
+
+/// Every candidate's `score` paired with its position, `(score, index)`, in
+/// `candidates`' order. Up to `workers` threads take the next unscored
+/// candidate until none is left. Both methods' screens score through this,
+/// [`screen`] and `cm_path`'s, so they differ only in the score and in which
+/// scores they keep.
+pub(crate) fn screen_scores(
+    candidates: &[Candidate],
+    workers: NonZeroUsize,
+    score: impl Fn(Candidate) -> u64 + Sync,
+) -> Vec<(u64, usize)> {
     let next = AtomicUsize::new(0);
     let work = || -> Vec<(u64, usize)> {
         let mut scored = Vec::new();
@@ -797,16 +817,17 @@ fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<C
             let Some(&candidate) = candidates.get(index) else {
                 break;
             };
-            scored.push((screen_score(data, candidate), index));
+            scored.push((score(candidate), index));
         }
         scored
     };
-    thread::scope(|scope| fan_out(scope, workers.get().min(candidates.len()), work))
-        .into_iter()
-        .flatten()
-        .min()
-        .map(|(_, index)| vec![candidates[index]])
-        .expect("two or more candidates were scored")
+    let mut scored: Vec<(u64, usize)> =
+        thread::scope(|scope| fan_out(scope, workers.get().min(candidates.len()), work))
+            .into_iter()
+            .flatten()
+            .collect();
+    scored.sort_unstable_by_key(|&(_, index)| index);
+    scored
 }
 
 /// The winner among `candidates`: the first candidate in the list to reach

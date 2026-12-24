@@ -1010,3 +1010,46 @@ fn a_frame_output_past_the_ceiling_is_too_large() {
         Err(Error::Truncated)
     );
 }
+
+#[test]
+fn within_margin_keeps_every_score_up_to_a_thousandth_over_the_smallest_in_order() {
+    // 1,001,000 is exactly one thousandth over 1,000,000; one more is past it.
+    let scores = [
+        (1_001_001, 0),
+        (1_000_000, 1),
+        (1_001_000, 2),
+        (1_000_000, 3),
+    ];
+    assert_eq!(SCREEN_MARGIN_PER_MILLE, 1, "the bounds below assume one");
+    assert_eq!(within_margin(&scores), [1, 2, 3]);
+    assert_eq!(within_margin(&[]), Vec::<usize>::new());
+}
+
+#[test]
+fn within_margin_does_not_overflow_on_the_largest_scores() {
+    assert_eq!(within_margin(&[(u64::MAX, 0), (u64::MAX - 1, 1)]), [0, 1]);
+}
+
+#[test]
+fn the_screen_keeps_every_candidate_below_its_minimum_length_and_below_two_candidates() {
+    let all = [Candidate::Identity, Candidate::Reverse, Candidate::Bcj];
+    let short = vec![0u8; codec::SCREEN_MIN_LEN - 1];
+    assert_eq!(screen(&short, &all, NonZeroUsize::MIN), all);
+    let long = vec![0u8; codec::SCREEN_MIN_LEN];
+    assert_eq!(
+        screen(&long, &all[..1], NonZeroUsize::MIN),
+        [Candidate::Identity]
+    );
+}
+
+#[test]
+fn the_screen_keeps_both_of_candidates_that_sample_equal_in_list_order() {
+    // Zeros reversed are zeros, so both samples code alike: a near-tie, which
+    // `codec`'s screen would cut to one and this one codes whole.
+    let data = vec![0u8; codec::SCREEN_MIN_LEN];
+    let workers = crate::test_support::nz(2);
+    assert_eq!(
+        screen(&data, &[Candidate::Reverse, Candidate::Identity], workers),
+        [Candidate::Reverse, Candidate::Identity]
+    );
+}
