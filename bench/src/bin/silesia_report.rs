@@ -21,8 +21,8 @@
 //! purpose: it times `mothergod` one file at a time, because the encode
 //! MB/s published in `silesia.md` is a rate only if nothing runs beside
 //! it (issue #1321). Only the untimed reference compressors run one
-//! thread per file. `frontier_section` then times every gzip, zstd and xz
-//! level and mothergod's other three levels the same way and appends the
+//! thread per file. `frontier_section` then times every `field::competitors`
+//! row and mothergod's other three levels the same way and appends the
 //! frontier table (issues #1340, #1708, #1824), the `-4` level in a
 //! section of its own (`reference::APART`, issue #1926).
 //!
@@ -35,10 +35,9 @@
 
 use mothergod_bench::corpus::{ManifestEntry, decompress_silesia, fetch_and_cache, parse_manifest};
 use mothergod_bench::field::run_child_if_requested;
-use mothergod_bench::finals::{Provenance, Versions, format_report};
+use mothergod_bench::finals::{Provenance, format_report};
 use mothergod_bench::reference::{
-    Part, frontier_section, generated_at, machine_info, measure_all, tool_version,
-    write_apart_section,
+    Part, frontier_section, generated_at, machine_info, measure_all, versions, write_apart_section,
 };
 use mothergod_bench::repo_root;
 use std::path::Path;
@@ -113,17 +112,10 @@ fn main() -> ExitCode {
         return write_apart_section(&root, "silesia.md", &files, &program);
     }
 
-    let (gzip, zstd, xz) = (
-        tool_version("gzip"),
-        tool_version("zstd"),
-        tool_version("xz"),
-    );
-    let versions = match (gzip, zstd, xz) {
-        (Ok(gzip), Ok(zstd), Ok(xz)) => Versions { gzip, zstd, xz },
-        (gzip, zstd, xz) => {
-            eprintln!(
-                "failed to read a reference compressor's version: gzip={gzip:?} zstd={zstd:?} xz={xz:?}"
-            );
+    let versions = match versions() {
+        Ok(versions) => versions,
+        Err(err) => {
+            eprintln!("{err}");
             return ExitCode::FAILURE;
         }
     };

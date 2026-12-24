@@ -1,6 +1,7 @@
 //! The field around the pinned ratio rungs (issue #1340): every level of
-//! `gzip`, `zstd` and `xz`, each measured as one process at a time for
-//! compressed size, encode and decode wall-clock, and peak resident set.
+//! `gzip`, `zstd` and `xz`, plus `bzip2 -9` and `brotli -q 11` (issue
+//! #2274), each measured as one process at a time for compressed size,
+//! encode and decode wall-clock, and peak resident set.
 //!
 //! [`crate::reference`] keeps the three rungs `research/corpus/POLICY.md`
 //! pins (`gzip -9`, `zstd -19`, `xz -9e`) as sizes only. This module is the
@@ -37,6 +38,10 @@ pub enum Tool {
     Zstd,
     /// `xz`, levels 0 to 9 and `9e`.
     Xz,
+    /// `bzip2`, level 9 alone.
+    Bzip2,
+    /// `brotli`, quality 11 alone, default window.
+    Brotli,
 }
 
 impl Tool {
@@ -47,6 +52,8 @@ impl Tool {
             Tool::Gzip => "gzip",
             Tool::Zstd => "zstd",
             Tool::Xz => "xz",
+            Tool::Bzip2 => "bzip2",
+            Tool::Brotli => "brotli",
         }
     }
 }
@@ -56,22 +63,24 @@ impl Tool {
 pub struct Competitor {
     /// The family.
     pub tool: Tool,
-    /// The level as a user types it after the dash: `"1"`, `"22"`, `"9e"`.
-    pub level: String,
-    /// Arguments selecting the level, before `-c`.
+    /// The level option as a user types it after the command: `"-1"`,
+    /// `"-22"`, `"-9e"`, `"-q 11"`.
+    pub option: String,
+    /// Arguments selecting the level, before `-c`: `--ultra` where the
+    /// level needs it, then `option` split on whitespace.
     args: Vec<String>,
 }
 
 impl Competitor {
-    fn new(tool: Tool, level: &str, ultra: bool) -> Self {
-        let mut args = Vec::new();
-        if ultra {
-            args.push("--ultra".to_string());
-        }
-        args.push(format!("-{level}"));
+    fn new(tool: Tool, option: &str, ultra: bool) -> Self {
+        let ultra = ultra.then(|| "--ultra".to_string());
+        let args = ultra
+            .into_iter()
+            .chain(option.split_whitespace().map(str::to_string))
+            .collect();
         Competitor {
             tool,
-            level: level.to_string(),
+            option: option.to_string(),
             args,
         }
     }
@@ -79,21 +88,28 @@ impl Competitor {
     /// The tool and level as one label, `"zstd -19"`.
     #[must_use]
     pub fn label(&self) -> String {
-        format!("{} -{}", self.tool.command(), self.level)
+        format!("{} {}", self.tool.command(), self.option)
     }
 }
 
-/// Every level each tool offers, in tool then ascending level order:
-/// gzip 1 to 9, zstd 1 to 22 (`--ultra` from 20), xz 0 to 9 then 9e.
+/// The field, in tool then ascending level order: every level of gzip (1
+/// to 9), zstd (1 to 22, `--ultra` from 20) and xz (0 to 9, then 9e), then
+/// `bzip2 -9` and `brotli -q 11`. The last two are the one level each that
+/// JOURNAL S2-A203 read on a frontier of a final (issue #2274); their other
+/// levels were never read, and each would cost the pass a row on every file.
 #[must_use]
 pub fn competitors() -> Vec<Competitor> {
-    let gzip = (1..=9).map(|n| Competitor::new(Tool::Gzip, &n.to_string(), false));
-    let zstd = (1..=22).map(|n| Competitor::new(Tool::Zstd, &n.to_string(), n >= 20));
+    let gzip = (1..=9).map(|n| Competitor::new(Tool::Gzip, &format!("-{n}"), false));
+    let zstd = (1..=22).map(|n| Competitor::new(Tool::Zstd, &format!("-{n}"), n >= 20));
     let xz = (0..=9)
-        .map(|n| n.to_string())
-        .chain(["9e".to_string()])
-        .map(|level| Competitor::new(Tool::Xz, &level, false));
-    gzip.chain(zstd).chain(xz).collect()
+        .map(|n| format!("-{n}"))
+        .chain(["-9e".to_string()])
+        .map(|option| Competitor::new(Tool::Xz, &option, false));
+    let single = [
+        Competitor::new(Tool::Bzip2, "-9", false),
+        Competitor::new(Tool::Brotli, "-q 11", false),
+    ];
+    gzip.chain(zstd).chain(xz).chain(single).collect()
 }
 
 /// What [`measure`] reads off one competitor on one input.
@@ -408,11 +424,18 @@ mod tests {
     }
 
     #[test]
-    fn competitors_lists_every_level_each_tool_offers() {
+    fn competitors_lists_every_level_of_three_tools_and_one_of_two() {
         let labels: Vec<String> = competitors().iter().map(super::Competitor::label).collect();
-        assert_eq!(labels.len(), 9 + 22 + 11);
+        assert_eq!(labels.len(), 9 + 22 + 11 + 1 + 1);
         for expected in [
-            "gzip -1", "gzip -9", "zstd -1", "zstd -22", "xz -0", "xz -9e",
+            "gzip -1",
+            "gzip -9",
+            "zstd -1",
+            "zstd -22",
+            "xz -0",
+            "xz -9e",
+            "bzip2 -9",
+            "brotli -q 11",
         ] {
             assert!(labels.iter().any(|l| l == expected), "missing {expected}");
         }
@@ -424,9 +447,23 @@ mod tests {
     fn only_zstd_levels_from_20_pass_ultra() {
         for c in competitors() {
             let ultra = c.args.iter().any(|a| a == "--ultra");
-            let expected = c.tool == Tool::Zstd && c.level.parse::<u32>().is_ok_and(|n| n >= 20);
+            let level = c
+                .option
+                .strip_prefix('-')
+                .and_then(|n| n.parse::<u32>().ok());
+            let expected = c.tool == Tool::Zstd && level.is_some_and(|n| n >= 20);
             assert_eq!(ultra, expected, "{}", c.label());
         }
+    }
+
+    #[test]
+    fn a_multi_word_option_is_one_argument_per_word() {
+        let brotli = competitors()
+            .into_iter()
+            .find(|c| c.tool == Tool::Brotli)
+            .expect("brotli is in the field");
+        assert_eq!(brotli.args, ["-q", "11"]);
+        assert_eq!(brotli.label(), "brotli -q 11");
     }
 
     #[test]
@@ -472,12 +509,19 @@ mod tests {
     #[test]
     #[cfg_attr(
         not(target_os = "linux"),
-        ignore = "needs /usr/bin/time -f and gzip/zstd/xz on PATH"
+        ignore = "needs /usr/bin/time -f and every field tool on PATH"
     )]
     fn measure_round_trips_a_level_of_every_tool() {
         let data = "hello, mothergod field fixture. ".repeat(500).into_bytes();
         let all = competitors();
-        for label in ["gzip -1", "zstd -3", "zstd -20", "xz -0"] {
+        for label in [
+            "gzip -1",
+            "zstd -3",
+            "zstd -20",
+            "xz -0",
+            "bzip2 -9",
+            "brotli -q 11",
+        ] {
             let competitor = all.iter().find(|c| c.label() == label).expect(label);
             let point = measure(competitor, &data).unwrap_or_else(|err| panic!("{label}: {err}"));
             assert!(

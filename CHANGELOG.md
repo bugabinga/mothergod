@@ -243,6 +243,10 @@ release.
   marked as meeting it or below it, with the date the shares last
   moved, so whether the release's speed condition holds is read, not
   computed (#1921).
+- Benchmarks: the frontier tables in `docs/benchmarks/` put `bzip2 -9` and
+  `brotli -q 11` beside every gzip, zstd and xz level, so a reader sees the
+  tool that wrote Silesia smaller and faster than `-1` and `-2` in the
+  reading that prompted it (#2274).
 
 ### Changed
 
