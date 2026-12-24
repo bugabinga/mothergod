@@ -11754,6 +11754,10 @@ record.
   2.4% on Canterbury, so those two tools miss it; a heavier back end
   over the BWT, which that unspent rate would buy, stays open, full
   record in its own entry.
+  Candidate 1's margin variant, every filter within 0.1% of the best
+  sample coded whole, is accepted in S2-A216: Silesia `-4` encode 2.34x at
+  +0.0149% of size, train and sealed unchanged, full record in its own
+  entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14470,3 +14474,51 @@ record.
   `Cm`, a format change, and the rate of `-4` per file, which the
   arithmetic above assumes follows bytes; any CPU but this one.
   `research/progress.jsonl` it499.
+- S2-A216 | ACCEPTED | Charter #2131 candidate 1, S2-A188's unrun variant:
+  on a block of 4 MiB or more, `-4`'s `Method::Cm` search codes whole every
+  shortlisted filter whose sample codes within a margin of the best, not
+  the best alone. Hypothesis: S2-A188's mispicks were near-ties the sample
+  cannot rank, so a margin set on train alone keeps every train and sealed
+  winner and still drops the clear losers, cutting `-4`'s encode time by
+  most of their share at no size on train and sealed. | Mechanism:
+  `cm_path::screen` scores each candidate by `codec::screen_sample` (four
+  256 KiB slices) coded through a fresh `CmPath`, scaled to the filtered
+  length, and keeps every score at most `SCREEN_MARGIN_PER_MILLE`
+  thousandths over the smallest, in shortlist order, so the serial tie
+  rule holds among the kept. `codec::screen_scores` is now the one scoring
+  loop both screens run. The margin was set before any read past train: a
+  scratch build logged every candidate's sample ratio and whole coding on
+  the 11 train cases at `--level 4 --len 4194304` (50 codings, output equal
+  to main's). The tightest train winner sat 0.0038% over the best sample;
+  among filters whose whole codings tie within 0.01%, samples spread up to
+  0.044%; the margin is 0.1% (1 per mille), about twice that spread. At it
+  the train cases code 22 filters whole of 50. | Measured, main `af681b2`
+  against this build, version 30, rustc 1.101.0, release, Intel Xeon
+  6975P-C 4 cores. **Train**, `baseline_gate measure` on main then `delta`,
+  `--level 4 --len 4194304`: mean **+0.000000** over 11 cases, every case
+  unchanged; gate run 618.21 to 521.60 s wall, 1137.87 to 838.07 s user.
+  **Sealed**, read once, same options with `--sealed`: `access_log` and
+  `gradient_image` **+0.000000**, the latter S2-A188's mispick; gate run
+  118.38 to 80.57 s wall. **Silesia**, all 12 files at the
+  `bench/corpus.toml` pins (SHA-256 checked), read once after the margin
+  was fixed and not to set it, `mothergod -4 -c` per file, main and this
+  build alternating which runs first, every output decoded to its input:
+  40,462,740 to 40,468,778 bytes, **1.527338 to 1.527566** b/B (+0.0149%),
+  main reproducing the published report's 1.527338. Ten files are
+  byte-identical; `xml` 358,203 to 361,323 (+0.87%) and `mr` 2,162,637 to
+  2,165,555 (+0.13%), each `Reverse` kept where main's whole search finds
+  `Identity` smaller, the pair S2-A188 saw on `xml`. Encode wall summed
+  **2,987.9 to 1,276.6 s** (2.34x, 0.071 to 0.166 MB/s), user 4,936.4 to
+  1,887.8 s; per file from -26.6% (`xml`) to -65.5% (`mozilla`). Peak RSS
+  within 1% on every file but `mr` (588,044 to 541,860 KiB) and `sao`
+  (423,720 to 384,788). Canterbury has no file of 4 MiB, so it is
+  byte-identical by construction, and so is every golden pair. | Verdict:
+  **accepted** as a trade on the charter's rule, as S2-A182 was on
+  #2147's: train and sealed do not move, and Silesia pays 0.0149% of the
+  bar's 7.8% size room (1.527 against 1.6462 b/B) for 2.34x of encode, the
+  bar needing 1 MB/s. Decode is untouched. `-4`'s Silesia encode gap to
+  the bar goes from about 14x to about 6x on this CPU; the report pass on
+  its own runner gives the published figure. | **Not measured:** a CPU
+  other than this one; spread beyond one run per build and file; the
+  margin's sealed and Silesia readings at any other value, by design.
+  `research/progress.jsonl` it500.

@@ -1865,8 +1865,7 @@ fn screen_scores_pairs_each_candidate_with_its_score_in_list_order_at_any_worker
     ];
     let score = |candidate: Candidate| match candidate {
         Candidate::Bcj => 7,
-        Candidate::Identity => 3,
-        Candidate::Reverse => 3,
+        Candidate::Identity | Candidate::Reverse => 3,
         Candidate::Base64 => 1,
         _ => 9,
     };

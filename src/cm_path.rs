@@ -1132,8 +1132,10 @@ pub(crate) fn declared_extent(bytes: &[u8]) -> Result<Extent, Error> {
     })
 }
 
-/// The [`crate::Method::Cm`] payload for `data`: every filter [`screen`]
-/// keeps of those [`filters::select::pick`] shortlists, applied and coded by
+/// The [`crate::Method::Cm`] payload for `data`: every filter this module's
+/// screen keeps of those [`filters::select::pick`] shortlists (on a block of
+/// 4 MiB or more, those whose sample codes within a thousandth of the
+/// smallest, `research/JOURNAL.md` S2-A216), applied and coded by
 /// [`encode`] through a fresh model, the shortest stream kept and a tie to the
 /// earlier candidate, so the payload is the one a serial search of the kept
 /// filters writes. Up to `workers` trials run at once, the calling thread
