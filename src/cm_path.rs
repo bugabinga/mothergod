@@ -7,7 +7,7 @@
 //! calibration tables refine what it says:
 //!
 //! ```text
-//!   Literal (six experts, SurpriseLogisticMix, LogitSse) ─ p ─┐
+//!   BitMix (order 1, the byte two back) ────────────────── p ─┐
 //!   match model: predicted byte, confirmed length ───────── p ─┤
 //!   hashed orders 2 to 6 and 8 ─────────────────────────── p ─┤
 //!   hashed word: its letters and the byte before ───────── p ─┤
@@ -32,10 +32,12 @@
 //!      └─ APM by seen order, node ────── a4 ─┘
 //! ```
 //!
-//! The first input is the shipped wire model's own refined probability,
-//! [`Literal::walk_logit_sse`], and a fresh mixer weighs it 1 and every
-//! other input 0, so the mixer starts as the wire model and only adds what
-//! it learns pays; a fresh calibration table maps a probability to itself
+//! The first input is the probability of [`BitMix::walk`], the literal
+//! model `Method::Lz` frames code their literals with, whose walk also
+//! drives the bit tree's nodes; it replaced the six-expert floating-point
+//! literal model in version 30 (`research/JOURNAL.md` S2-A212). A fresh
+//! mixer weighs it 1 and every other input 0, so the mixer starts as the
+//! literal model and only adds what it learns pays; a fresh calibration table maps a probability to itself
 //! within its interpolation error.
 //!
 //! A [`crate::Method::Cm`] frame carries it, written at
@@ -64,7 +66,8 @@ use std::thread;
 use crate::codec::{self, Extent, MAX_DECODED_LEN, SELECTOR_LEN};
 use crate::coder::{Decoder, Encoder};
 use crate::filters::{self, select::Candidate};
-use crate::literal::{Context, Literal, SurpriseLogisticMix, logistic_gradient_step};
+use crate::literal::bit_mix::BitMix;
+use crate::literal::{Context, logistic_gradient_step};
 use crate::round::nearest;
 use crate::sse::{LogitSse, MIN_PROBABILITY, Position, clamp_probability};
 use crate::{Error, fan_out, logistic, try_filled_vec, try_with_capacity};
@@ -108,6 +111,12 @@ const _: () = assert!(
     "the outer mixer's clamp is the floor `MAX_EXPANSION`'s invariant derives from"
 );
 
+/// [`BitMix::walk`]'s fixed-point probability as a float, exact: the
+/// unit is a power of two and every value fits the mantissa.
+fn literal_probability(units: u32) -> f64 {
+    f64::from(units) / f64::from(1u32 << crate::coder::binary::PROBABILITY_BITS)
+}
+
 /// The outer mixer's gradient step. S2-A151 kept 0.007 over 0.005 and
 /// 0.0035; with S2-A152's inputs, about twice as many, 0.005 priced lower
 /// than 0.007 and 0.004 (`research/JOURNAL.md`).
@@ -127,8 +136,8 @@ const BIAS: f64 = 1.0;
 pub(crate) const COUNTER_LIMIT: u16 = 1023;
 
 /// The hashed context orders, each one table, in mixer order, ascending,
-/// the first tables of [`Contexts`]. Order 1 is the wire model's own, and
-/// a table of it priced worse; dropping order 5, lpaq1's set, priced worse
+/// the first tables of [`Contexts`]. Order 1 is the literal model's own,
+/// and a table of it priced worse; dropping order 5, lpaq1's set, priced worse
 /// on the structured cases (`research/JOURNAL.md` S2-A150); order 8 priced
 /// lower (S2-A152).
 const ORDERS: [usize; 6] = [2, 3, 4, 5, 6, 8];
@@ -194,7 +203,7 @@ const MATCH_CLASSES: usize = 3;
 /// S2-A152).
 const WEIGHT_SETS: usize = ORDER_CLASSES * MATCH_CLASSES * 2;
 
-/// Inputs to the outer mixer, in its order: the wire model, the match
+/// Inputs to the outer mixer, in its order: the literal model, the match
 /// model, each hashed context stretched, each again in the linear domain
 /// ([`LINEAR_SCALE`]), then [`BIAS`].
 const INPUTS: usize = 3 + 2 * CONTEXTS;
@@ -830,13 +839,12 @@ impl Calibration {
     }
 }
 
-/// The path's model: [`Literal`]'s wire walk plus the match model and the
+/// The path's model: [`BitMix`]'s literal walk plus the match model and the
 /// hashed contexts under one outer logistic mixer, then five calibration
 /// tables. Fresh per stream.
 #[derive(Debug, Clone)]
 pub struct CmPath {
-    literal: Literal,
-    literal_mixer: SurpriseLogisticMix,
+    literal: BitMix,
     match_model: MatchModel,
     words: Words,
     records: Records,
@@ -854,7 +862,7 @@ impl Default for CmPath {
 
 impl CmPath {
     /// A fresh model: every counter at one half, the outer mixer weighing
-    /// the wire model 1 and every other input 0.
+    /// the literal model 1 and every other input 0.
     #[must_use]
     pub fn new() -> Self {
         crate::abort_on_oom(Self::try_new())
@@ -867,8 +875,7 @@ impl CmPath {
         let mut start = [0.0; INPUTS];
         start[0] = 1.0;
         Ok(Self {
-            literal: Literal::try_new()?,
-            literal_mixer: SurpriseLogisticMix::try_new()?,
+            literal: BitMix::try_new()?,
             match_model: MatchModel::try_new()?,
             words: Words::new(),
             records: Records::new(),
@@ -936,7 +943,6 @@ impl CmPath {
         let hashes = self.context_hashes(prefix);
         let Self {
             literal,
-            literal_mixer,
             match_model,
             contexts,
             weights,
@@ -948,9 +954,9 @@ impl CmPath {
 
         let (mut lo, mut hi, mut node) = (0usize, 256usize, 1usize);
         let mut nibble_node = 1usize;
-        literal.walk_logit_sse(context, literal_mixer, |mid, literal_p| {
+        literal.walk(context, |mid, literal_units| {
             let mut inputs = [0.0; INPUTS];
-            inputs[0] = logistic::stretch(literal_p);
+            inputs[0] = logistic::stretch(literal_probability(literal_units));
 
             // The match input speaks only while the predicted byte is still
             // inside this node's range, so a diverged prediction is silent.

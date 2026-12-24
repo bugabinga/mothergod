@@ -16,7 +16,7 @@ first version a 1.0 build writes, no version is ever retired.
 ```
 offset  size  field
 0       4     magic: 0x4D 0x47 0x44 0x43 ("MGDC")
-4       1     format version (currently 29)
+4       1     format version (currently 30)
 5       1     method byte
 6       ...   payload (method-defined)
 end-4   4     check value: CRC-32 of every byte before it, u32 LE
@@ -58,7 +58,9 @@ series, which moves every probability in the last bits (ADR-0091); 28 replaced
 `exp` with a table of 64 steps per binade and a cubic residual, which does the
 same (ADR-0092); 29 replaced `stretch`'s divide and `ln` with a table of 128
 nodes per binade and a linear interpolation, which moves every probability by
-up to 8e-6 in the logit domain (ADR-0093).
+up to 8e-6 in the logit domain (ADR-0093); 30 gave the `Cm` model the `Lz`
+literal model's walk as its literal input in place of the six-expert
+floating-point model (ADR-0094).
 
 ## Check value (ADR-0068)
 
@@ -310,12 +312,13 @@ repeat-offset cache to reuse) is coded as a symbol through the separate
 never be misread as an offset bucket or vice versa — the shape of the
 founding port bug this section's invariant exists to rule out.
 
-### `Cm` (`src/cm_path.rs`, ADR-0079, ADR-0081, ADR-0082, ADR-0083)
+### `Cm` (`src/cm_path.rs`, ADR-0079, ADR-0081, ADR-0082, ADR-0083, ADR-0094)
 
 A trial-selected filter, from the same shortlist and with the same meaning
 as `Lz`'s, applied to the frame data, then every filtered byte coded as 8
 binary decisions through one context-mixing model (`cm_path::CmPath`): the
-`Lz` literal model's own probability, a match model's and twenty hashed
+`Lz` literal model's own probability (`literal::bit_mix::BitMix`, a fresh
+instance per frame whose walk is integer arithmetic), a match model's and twenty hashed
 contexts': orders 2 to 6 and 8; the current word with the byte before it;
 the bytes one and two records above, and one record above with the last
 byte, where the record length is the latest gap above one at which a byte

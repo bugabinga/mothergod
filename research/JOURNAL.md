@@ -11733,6 +11733,9 @@ record.
   Reading every bucket set before claiming any, and the `sse` `fma`
   priced as a ceiling, are rejected in S2-R55: no reading either way,
   full record in its own entry.
+  The literal input swapped for the `Lz` literal walk, `BitMix`, is
+  accepted in S2-A212 (version 30): about -15% decode and -13% to -17%
+  encode, train and sealed means falling, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14028,3 +14031,57 @@ record.
   miss latency and whether `claim_nibble`'s misses overlap; try (3)'s
   sealed delta and its default-level delta, being no keeper.
   `research/progress.jsonl` it490 to it492.
+- S2-A212 | ACCEPTED | Charter #2131, S2-R53's lead (1): `-4`'s literal
+  input swapped, not dropped. Hypothesis: the six-expert floating-point
+  literal walk (`Literal::walk_logit_sse`) that drives `CmPath`'s bit tree
+  and feeds its first mixer input is about a fifth of `-4`'s time, and
+  `BitMix`, the integer walk every `Lz` literal codes through since
+  version 23 (S2-A177), keeps the order-1 view the twenty hashed contexts
+  lack, so `-4` encodes and decodes over 10% faster at a train and sealed
+  cost under the 0.66% S2-R53 read for dropping the input. | Mechanism:
+  `CmPath` holds a fresh `BitMix` and walks each byte with it; the mixer's
+  first input is `stretch` of its 24-bit fixed-point probability divided
+  by `2^24`, exact. A fresh mixer still weighs that input 1 and every other
+  0. `FORMAT_VERSION` 29 to 30, ADR-0094, version 29 retired under
+  ADR-0063. | Measured, main `754f3f6`, rustc 1.100.1, release, AMD EPYC
+  9V45 4 cores. `baseline_gate measure` on main then `delta` on this
+  build at `--level 4`: train mean **-0.000567** over 11 cases
+  (`interleaved_audio16` -0.016000, `x86_dense_code` +0.006400,
+  `sqlite_like_records` +0.003840, `base64_wrapped` +0.000960, the rest
+  within 0.0013); sealed **-0.022320** over 2 cases, `gradient_image`
+  -0.044960, `access_log` +0.000320 (2 bytes). Default level train and
+  sealed **+0.000000**, as it must be: `Lz` frames do not touch `CmPath`.
+  `baseline_gate pair <main's gate binary> --level 4`: `bench speed pair:
+  mothergod -4 head/base decode time 0.8464, median of 7 pairs, range
+  0.8324 to 0.8632, margin 4.0% (PAIR_NOISE_FLOOR): head decode time
+  -15.4% on AMD EPYC 9V45 96-Core Processor`. `speed`, three reads each,
+  5.01, 5.02, 5.06 to 5.05, 5.02, 5.07 fp steps a byte, the default level's
+  walk, unchanged. `baseline_gate check`: 13 cases, no regression, output
+  unchanged. Encode, the session's clock, `mothergod -4 -c`, user seconds,
+  base and new alternated, three rounds: the first 262,144 bytes of `cat
+  src/*.rs src/*/*.rs docs/*.md research/JOURNAL.md` at `754f3f6`, 5.87,
+  5.89, 5.66 to **4.87, 4.75, 4.81** (-17%), frame 53,204 to 53,604 bytes
+  (+0.75%); the first 524,288 bytes of main's release `mothergod`, 15.17,
+  15.81, 15.60 to **13.08, 13.65, 13.68** (-13%), frame 176,678 to 178,009
+  (+0.75%). Peak RSS of `-4` decode on the text sample 135,828 to 127,100
+  KiB. Silesia, read for the charter's bar and not for the verdict, `xml`,
+  `dickens`, `ooffice`, `mr`, `sao`, `osdb` and `x-ray` at the
+  `bench/corpus.toml` pins (SHA-256 checked), one 1 MiB slice each from the
+  file's midpoint rounded down to 4096, as S2-R53 cut them, `mothergod
+  -4`: `xml` 18,340 to 18,396 (+0.31%), `dickens` 252,168 to 252,576
+  (+0.16%), `ooffice` 353,633 to 355,535 (+0.54%), `mr` 241,390 to
+  241,259 (-0.05%), `sao` 565,842 to 566,103 (+0.05%), `osdb` 250,607 to
+  252,133 (+0.61%), `x-ray` 479,138 to 478,807 (-0.07%); 2,161,118 to
+  **2,164,809** bytes (+0.17%). Every new frame decodes back to its input.
+  | Verdict: **accepted**, the corpus policy's rule met on the means as
+  S2-A181 read it: train and sealed means both fall, and `access_log`
+  rises 2 bytes. The trade sits on text and program code, about +0.75% on
+  the two local samples and +0.17% on the Silesia slices, against about
+  15% of decode time and 13% to 17% of encode time. The `Cm` model and the
+  `Lz` literal stream now share one literal model. `Literal::walk_logit_sse`
+  and `SurpriseLogisticMix` have no frame left that codes through them,
+  and their removal is its own slice. `-4` stays far from the bar. |
+  **Not measured:** whole Silesia and Canterbury files; decode time on the
+  Silesia slices; a CPU other than this one; whether order 1 as a hashed
+  context now prices differently than S2-A150 read against the old
+  literal model. `research/progress.jsonl` it493.

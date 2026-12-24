@@ -199,12 +199,12 @@ release.
   LZ with in-DP repeat offsets and a six-expert context-mixing adaptive
   range coder, blended in the logit domain and SSE-calibrated. Zero
   runtime dependencies.
-- Bitstream format at `FORMAT_VERSION` 29, specified in
+- Bitstream format at `FORMAT_VERSION` 30, specified in
   [`docs/format/SPEC.md`](docs/format/SPEC.md). Until 1.0 a version a
   release has written is retired only after a later release that still
   reads it and writes its successor, named here, so you can re-compress
   first; from 1.0 on, no version is ever retired (ADR-0050).
-- Format versions below 29 no longer decode: no release ever wrote them, and
+- Format versions below 30 no longer decode: no release ever wrote them, and
   before the first release each version bump retires its predecessor
   (ADR-0063). Frames from a source build older than this one must be
   re-compressed.
@@ -282,6 +282,13 @@ release.
   an interpolated table instead of a divide and a logarithm. A file an earlier
   build wrote no longer decodes and must be re-compressed. `FORMAT_VERSION` 28
   to 29, ADR-0093 (#2254).
+- perf: `-4` takes about 15% less time to decompress (`baseline_gate pair
+  --level 4` on the speed gate's cases, one AMD EPYC 9V45) and 13 to 17% less to
+  compress (two 256 to 512 KiB samples, user seconds), because its literal input
+  is the integer walk `-3` already codes literals with. Output grows by up to about
+  0.75% on text and program code, and by 0.17% on seven 1 MiB Silesia slices. A
+  file an earlier build wrote no longer decodes and must be re-compressed.
+  `FORMAT_VERSION` 29 to 30, ADR-0094 (#PRNUM).
 - perf: decompressing `-3` output takes less time, `head decode time
   -25.1%` on the speed gate's cases on one AMD EPYC 7763
   (`baseline_gate pair`), because each literal bit mixes two experts with
