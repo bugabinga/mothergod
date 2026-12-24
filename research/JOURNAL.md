@@ -11727,6 +11727,9 @@ record.
   `baseline_gate pair --level 4`, the line a `-4` decode claim pastes in
   place of hand-run CLI seconds, is accepted in S2-A210 as a capability
   patch, full record in its own entry.
+  `Slot::update` on `round::nearest` in place of libm `round` is accepted
+  in S2-A211 as work removed by construction, bit for bit, no speed
+  claimed, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -13923,3 +13926,36 @@ record.
   layout spread across builds of one commit, the reading
   `PAIR_NOISE_FLOOR` rests on for `-3` (S2-A174, S2-A176); a CPU other
   than this one. `research/progress.jsonl` it488.
+- S2-A211 | ACCEPTED | Charter #2131 candidate 3, the libm `round` in
+  S2-A210's `-4` decode profile: `Slot::update`, the one rounding site on
+  the walk that never adopted `round::nearest` (S2-A157, issue #1979).
+  Hypothesis: on baseline x86-64 `f64::round` is an out-of-line call that
+  spills the update's live values, and `nearest` gives the identical
+  integer inline, so `-4` decodes faster with every frame bit for bit. |
+  Mechanism: `nearest` in place of `round`, the float `min` replaced by an
+  integer `clamp(0, max)`; the floor keeps the old saturating cast's zero
+  for a negative scale, which `adapt` never produces. A test holds the
+  update to the old formula as an oracle over every 127th probability unit
+  at five counts and 200,000 random states, and a truncating mutant fails
+  it. | Measured, main `cf694d1`, rustc 1.100.1, release, AMD EPYC 9V45 4
+  cores. Binary: in main's `baseline_gate`, `Contexts::update` holds the
+  one call through the GOT slot of `round`; in this build no call reaches
+  it. `baseline_gate measure` on main then `delta` on this build, train
+  mean **+0.000000** over 11 cases at the default level and at `--level 4`,
+  sealed **+0.000000** over 2 cases at both; `baseline_gate check`: 13
+  cases, output unchanged, decode speed within margin. `baseline_gate pair
+  <main's gate binary> --level 4`: `bench speed pair: mothergod -4
+  head/base decode time 0.9800, median of 7 pairs, range 0.9525 to 0.9943,
+  margin 4.4% (this run's spread): no reading (inside the margin) on AMD
+  EPYC 9V45 96-Core Processor`, so the slice claims no speed. | Verdict:
+  **accepted** as work removed by construction: one libm call a slot
+  update gone from the binary, the walk's rounding now in the one function
+  that proves it, no frame, `FORMAT_VERSION` or ratio change. Of S2-A210's
+  profile the large parts stand: `claim_nibble`, the wire model's
+  `refine_then_update`, the calibration. A libm call remains in the
+  calibration: `sse`'s interpolation is a `mul_add`, an out-of-line `fma`
+  on this target (`src/logistic.rs` says so of `mul_add`), whose
+  replacement moves bits and so the format; its share is not measured. |
+  **Not measured:** a profile after the cut, a CPU other than this one, the
+  default level (its walk is the integer one and has no `Slot`).
+  `research/progress.jsonl` it489.

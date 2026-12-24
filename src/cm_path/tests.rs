@@ -330,6 +330,55 @@ fn a_check_is_the_hashs_top_sixteen_bits() {
     assert_eq!(check_of(0x0000_ffff_ffff_ffff), 0);
 }
 
+/// [`Slot::update`] as it read before [`nearest`] replaced `f64::round`:
+/// the oracle the update must equal bit for bit, because every slot feeds
+/// the coded stream.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the oracle's own cast, kept verbatim"
+)]
+fn slot_updated_by_round(slot: Slot, bit: bool) -> Slot {
+    let (p, count) = adapt(slot.p(), slot.count(), bit);
+    let max = (1u32 << PROBABILITY_BITS) - 1;
+    let units = (p * f64::from(1u32 << PROBABILITY_BITS))
+        .round()
+        .min(f64::from(max)) as u32;
+    Slot((units << COUNT_BITS) | u32::from(count))
+}
+
+/// Every unit at the counts where `adapt`'s step is largest and at its
+/// limit, then random states: the edges of the probability field (zero,
+/// one unit, the top unit) and every residue a stride reaches.
+#[test]
+fn a_slot_updates_as_round_did_bit_for_bit() {
+    let units_max = (1u32 << PROBABILITY_BITS) - 1;
+    let counts = [0, 1, 2, COUNTER_LIMIT - 1, COUNTER_LIMIT];
+    let units = (0..=units_max)
+        .step_by(if cfg!(miri) { 65_521 } else { 127 })
+        .chain([1, 2, units_max - 1, units_max]);
+    for unit in units {
+        for count in counts {
+            for bit in [false, true] {
+                let slot = Slot((unit << COUNT_BITS) | u32::from(count));
+                let mut updated = slot;
+                updated.update(bit);
+                assert_eq!(updated, slot_updated_by_round(slot, bit), "{slot:?} {bit}");
+            }
+        }
+    }
+    let mut rng = Xorshift32::new(0x5107);
+    for _ in 0..if cfg!(miri) { 1_000 } else { 200_000 } {
+        let word = rng.next().unwrap();
+        let count = u16::try_from(word % (u32::from(COUNTER_LIMIT) + 1)).unwrap();
+        let slot = Slot((word & !((1 << COUNT_BITS) - 1)) | u32::from(count));
+        let bit = word & (1 << COUNT_BITS) != 0;
+        let mut updated = slot;
+        updated.update(bit);
+        assert_eq!(updated, slot_updated_by_round(slot, bit), "{slot:?} {bit}");
+    }
+}
+
 /// A followed match grows a byte per hit, past the verify limit that caps
 /// the lookup that found it: the model follows its match, it does not
 /// re-find it.
