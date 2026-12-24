@@ -11738,6 +11738,10 @@ record.
   encode, train and sealed means falling, full record in its own entry.
   The six-expert model that left no frame is deleted in S2-A213, every
   frame unchanged, full record in its own entry.
+  Block-split streams decoded in parallel, candidate 2, are rejected as
+  the route in S2-R56: 2.1x to 2.8x at 4 MiB blocks for +1.73% of size,
+  with today's 16 MiB frames decoded concurrently left as a free 1.5x to
+  1.6x (#2266), full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
