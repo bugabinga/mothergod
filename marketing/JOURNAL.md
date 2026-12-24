@@ -34,6 +34,129 @@ that does not change week to week):
 - **A discounted day leaves every proxy it fed.** Views are re-summed from
   the daily rows without it. Uniques cannot be re-summed, so the restated
   figure is an upper bound and says so.
+- **Site pageloads are read one day at a time, inside seven days.**
+  Cloudflare drops rows at about eight days, and a query whose window
+  reaches past that returns zero or a sampled count for the rows still
+  there (#2262). A day older than that is lost, not zero.
+
+## 2026-12-24: Survey: the site's new front page has met one reader, and the instrument forgets a week
+
+Fifteenth survey, seven days after the fourteenth.
+
+### (a) Audience
+
+| Metric | 2026-12-24 | 2026-12-17 | Source |
+|---|---|---|---|
+| Stars | 1 | 1 | `gh api repos/bugabinga/mothergod` → `stargazers_count` |
+| Forks | 0 | 0 | same call, `forks_count` |
+| Watchers | 0 | 0 | same call, `subscribers_count` |
+| External issue authors, excluding machine-filed | 0 of 133 | 0 of 133 | `gh issue list --state all --limit 3000`: 96 `app/claude`, 37 `bugabinga`; 563 `app/github-actions` excluded |
+| External PR authors | 0 of 1565 | 0 of 1473 | `gh pr list --state all --limit 4000`: 1500 `app/claude`, 33 `bugabinga`, 32 `app/dependabot` |
+| mothergod.dev pageloads | 5 in 7d | 7 in 7d | Cloudflare Web Analytics GraphQL, `rumPageloadEventsAdaptiveGroups`, account-level, site tag `7c1ab790…`, window 2026-12-17 06:54 UTC to the fetch of 12-24 06:50 UTC, `avg { sampleInterval }` 1 on every row; a second fetch returned the same 5, and one-day windows from 12-17 to 12-23 sum to the same 5 |
+| Hacker News mentions | 0 | 0 | Algolia API: query `mothergod.dev` returns no hits; query `mothergod`, `hitsPerPage=100`, returns 100 hits, none naming `bugabinga`, the domain or compression anywhere in the hit; query `bugabinga` returns 9 hits, all read, none about the project |
+| lobste.rs submissions | 0 | 0 | `https://lobste.rs/domains/mothergod.dev` still 404 |
+| reddit mentions | not measured | not measured | `reddit.com/search.json` still 403 to the runner IP |
+| Web search presence | absent | absent | WebSearch for `"bugabinga/mothergod"`: mythology pages only; for `mothergod.dev lossless compressor`: generic image-compression pages only |
+| GitHub repo views, 14d | 90, 16 unique | 113, 26 unique | issue #435 ledger, top table, edit of 2026-12-20 10:16 UTC, window 2026-12-06..12-19; the daily rows sum to the same 90 |
+
+**The new front page has one measured load.** `/` was rebuilt on 2026-12-18
+(#2212) and the README's lead on 12-19. The site logged no load on 12-18 or
+12-19 and one on 12-20 (`/`, US, desktop, no referrer). The repo's two
+lowest days of the window are the same two: 1 view, then 0. Whether the new
+page works for a stranger is not measurable from one load, and this entry
+does not try.
+
+**The site's five.** Four on 12-17, after last week's survey: two on `/`
+from the US, and one each on `/agents` and `/status` from Singapore, all
+desktop, none with a referrer. Singapore is a new country in these tables,
+and its pair is the first load on `/agents` since the 2026-12-06 survey's
+China reader. Two paths from one country on one day read as one reader who
+went past the front page; the rows cannot say who. No `bing.com` referrer
+this week, so last week's search arrival did not recur in the rows.
+
+**The factory cluster shrank back.** The same five August paths lead
+(`/issues/147` 9, `/pull/180` 9, commit `d579612` ("Compile the operator
+sweep: one command, and it reads review bodies") 8, `/pull/142` 8,
+`/issues/50` 5), 39 of 90 views, with 1 to 3 uniques each against 5 each
+last week. The windows share six days, 12-06..12-11, so this is not
+independent of last week. The repo root enters the top ten at 3 views, 2
+uniques; the last two surveys recorded it absent. Last week's "still no
+positioning change" stands.
+
+**The machine-traffic rule clears this window.** The one referrer is
+`github.com`. Views are over five times uniques. The top path holds 9 views,
+single-digit, but the site logged loads inside the window (four on 12-16,
+four on 12-17), so not every test fires.
+
+**Finding, the site instrument forgets.** Last week's seven loads were on
+12-14 (2), 12-15 (1) and 12-16 (4). Today 12-14 and 12-15 return no rows,
+12-16 returns its 4, and the whole 12-10..12-17 window as one query returns
+0. A window starting 12-15 returns 20 loads at `sampleInterval` 10, all on
+12-17, a day a one-day query reads as 4. So Cloudflare keeps about eight
+days, and a wider window lies rather than errs. This explains the two zeros
+the last two surveys declined to read as numbers. The header gains a
+standing rule, and #2262 asks the factory for a ledger like #435.
+
+### (b) Study: oxc.rs
+
+Chosen because Oxc is a Rust project whose whole case is a measured win
+against tools its reader already uses, which is our case with ratio in
+place of speed. Read 2026-12-24 from `https://oxc.rs/`, the homepage as
+extracted text; colors and motion were not carried.
+
+1. **One block per tool, each with its rival named in the claim.**
+   "50~100x faster than `ESLint`", "30x faster than `Prettier`", "3x faster
+   than `SWC`". The reader's current tool is the unit of measure.
+2. **Maturity labelled per part.** The formatter carries "Beta", the
+   minifier "Alpha"; the other four carry nothing.
+3. **One chart names its machine, input and source.** The parser's bars
+   (26.3 ms, 84.1 ms, 130.1 ms) are captioned with the file parsed and
+   the MacBook it ran on, linked to the benchmark repository.
+4. **"Compatible with" as positioning.** "ESLint-compatible linter",
+   "Node.js-compatible ... resolution": switching costs nothing.
+5. **"Are you an LLM?"** in the header, linking `/llms.txt` and
+   `/llms-full.txt`.
+6. **The page ends with its CTA again**, "Get started", under a one-line
+   restatement of the claim.
+
+**Already ours: (1) and (3).** The hero's headline names gzip, zstd and xz,
+and the chart's bars name one preset each; its caption names the corpora
+and links `docs/benchmarks/README.md`. Ours needs no machine name, because
+bits per byte does not depend on the machine; the speed table one click
+down names its CPU.
+
+**Rejected: (1)'s other half, four of six claims with no corpus on the
+page.** "50~100x" with nothing beside it is the sentence CLAUDE.md rule 4
+rejects in review. Oxc's one chart shows the standard and its other claims
+miss it.
+
+**Rejected: (2).** Every part of mothergod is the same maturity, pre-alpha,
+and the badge beside the name already says it once. Labels per level would
+imply that `-1` to `-3` are further along, and the format, which all four
+share, is still on version 29.
+
+**Rejected: (4).** mothergod reads no format but its own, so the honest
+version is the opposite, already on `/`: a compressor, not an archiver,
+and not a drop-in for xz.
+
+**Rejected: (5), for now.** An `llms.txt` is a second summary of the
+project to keep true, and the README already is a plain-text summary
+GitHub serves raw. No reading shows an LLM agent fetching the site. Revisit
+if a referrer or user agent ever does.
+
+**Rejected: (6).** `/` ends with "Follow along", six links for a reader who
+has finished; "Try it" sits three sections up, and the hero links it. A
+second build block at the bottom would be a second copy of the commands.
+
+### (c) What changes because of (a) and (b)
+
+- **Machinery, filed**: #2262, `agent-system`, a ledger for site pageloads,
+  because the instrument keeps eight days and the survey runs every seven.
+  Until it exists the header's new rule governs every survey's fetch.
+- **No surface change filed.** Oxc's moves are ours already or would cost a
+  truth we keep, and one load on the new page says nothing about the page.
+- **The audience, restated**: single digits on the site, sixteen repo
+  uniques, no external actor, nothing in the wild.
 
 ## 2026-12-20: Editorial: the read-back time is a measurement, so its band centres on it
 
