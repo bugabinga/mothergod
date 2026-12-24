@@ -65,6 +65,7 @@ use crate::codec::{self, Extent, MAX_DECODED_LEN, SELECTOR_LEN};
 use crate::coder::{Decoder, Encoder};
 use crate::filters::{self, select::Candidate};
 use crate::literal::{Context, Literal, SurpriseLogisticMix, logistic_gradient_step};
+use crate::round::nearest;
 use crate::sse::{LogitSse, MIN_PROBABILITY, Position, clamp_probability};
 use crate::{Error, fan_out, logistic, try_filled_vec, try_with_capacity};
 
@@ -350,17 +351,20 @@ impl Slot {
 
     /// Applies [`adapt`], rounding the probability to the nearest unit and
     /// holding it below one, which the field cannot represent.
+    ///
+    /// [`nearest`] in place of `f64::round`, which is a libm call on the
+    /// walk's hottest update (`research/JOURNAL.md` S2-A211); the clamp's
+    /// floor keeps the old saturating cast's zero for a negative scale,
+    /// which `adapt` never produces, so every slot stays bit for bit.
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "adapt keeps p in [0, 1], so the rounded scale is in [0, 2^PROBABILITY_BITS)"
+        reason = "the clamp holds units in [0, 2^PROBABILITY_BITS), which fits u32"
     )]
     fn update(&mut self, bit: bool) {
         let (p, count) = adapt(self.p(), self.count(), bit);
-        let max = (1u32 << PROBABILITY_BITS) - 1;
-        let units = (p * f64::from(1u32 << PROBABILITY_BITS))
-            .round()
-            .min(f64::from(max)) as u32;
+        let max = (1i64 << PROBABILITY_BITS) - 1;
+        let units = nearest(p * f64::from(1u32 << PROBABILITY_BITS)).clamp(0, max) as u32;
         self.0 = (units << COUNT_BITS) | u32::from(count);
     }
 }
