@@ -11748,10 +11748,12 @@ record.
   Shorter frames at the default level, charter #2273, are rejected in
   S2-R57: 4 MiB reads 0.49 to 0.51 of xz -9e's Silesia decode rate and
   fails rung 1, full record in its own entry.
-  A BWT front end with a context-mixing back end, candidate 5, is
-  rejected as the route in S2-R58: bsc and bzip3 at whole-file blocks
-  clear 1 MB/s by 5x or more but sit 5.8% over the bar's size on
-  Silesia and 2.4% on Canterbury, full record in its own entry.
+  A BWT front end with a context-mixing back end, candidate 5, is read
+  as a ceiling in S2-R58: bsc and bzip3 at whole-file blocks clear
+  1 MB/s by 5x or more but sit 5.8% over the bar's size on Silesia and
+  2.4% on Canterbury, so those two tools miss it; a heavier back end
+  over the BWT, which that unspent rate would buy, stays open, full
+  record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14385,10 +14387,11 @@ record.
 - S2-R58 | REJECTED | Charter #2131 candidate 5, a BWT front end with a
   context-mixing back end, read first as a ceiling: the class's two
   public members built here, at blocks spanning each whole file, on both
-  finals. Hypothesis: a block-sorting compressor reaches the bar's size,
-  10% under xz -9e on each final (1.6462 b/B on Silesia, 1.2633 on
-  Canterbury), at 1 MB/s or more both ways, so the route's cost is a
-  back end and not a model the class cannot carry. | Mechanism: a
+  finals. Hypothesis: bsc `-e2` or bzip3, the class's strongest public
+  members, reaches the bar's size, 10% under xz -9e on each final
+  (1.6462 b/B on Silesia, 1.2633 on Canterbury), at 1 MB/s or more both
+  ways, so the route's cost is engineering a back end the class already
+  carries. | Mechanism: a
   measurement, no code. `field::measure_processes` (the instrument of
   `frontier_section`) driven by a scratch binary, deleted with its one
   `pub` edit to `field.rs`; one process at a time on stdin, GNU `time -f
@@ -14415,7 +14418,13 @@ record.
   | bsc `-b2047e2sr` | 46,859,995 | 1.7688 | -3.29% | 16.365 | 22.384 | 231.8 |
   | bzip3 `-b 16` | 46,929,960 | 1.7715 | -3.15% | 12.811 | 11.795 | 100.4 |
   | bzip3 `-b 64` | **46,426,530** | **1.7525** | -4.19% | 11.672 | 10.263 | 358.3 |
-  | best of the last four, per file | 46,129,111 | 1.7412 | -4.80% | | | |
+  | best of the three bsc `-b2047` rows and bzip3 `-b 64`, per file | 46,129,111 | 1.7412 | -4.80% | | | |
+
+  A second session rebuilt both tools at those commits (bsc by CMake
+  without OpenMP or native code, bzip3 by `gcc -O2` on its two sources)
+  and read every size of the three bsc `-b2047` rows, both bzip3 rows
+  and the per-file row to the byte, bsc on file arguments rather than
+  the wrapper; adding bzip3 `-b 16` to the per-file set moves no byte.
 
   Canterbury, 2,810,784 bytes, every file under 16 MiB, so bzip3's
   block size moves no byte (`-b 64` and `-b 511` read 459,337 too):
@@ -14428,23 +14437,27 @@ record.
   | bsc `-b2047e2p` | 456,962 | 1.3006 | -7.34% | 12.892 | 13.477 | 9.3 |
   | bsc `-b2047e2sr` | **456,502** | **1.2993** | -7.43% | 10.599 | 13.129 | 8.7 |
   | bzip3 `-b 16` | 459,337 | 1.3074 | -6.86% | 5.284 | 5.357 | 70.1 |
-  | best of the four bsc `-b2047` and bzip3 `-b 64` rows, per file | 454,689 | 1.2941 | -7.80% | | | |
+  | best of the three bsc `-b2047` rows and bzip3 `-b 64`, per file | 454,689 | 1.2941 | -7.80% | | | |
 
   Per Silesia file, the best block-sorting size against `-4`'s whole-file
   bytes in S2-R56 (version 30, whose total is the published 1.527338):
   smaller on `nci` -9.77%, `mr` -1.97%, `dickens` -1.61%, `osdb` -1.30%,
   `webster` -1.19% and `x-ray` -0.37%; larger on `mozilla` +32.55%,
   `ooffice` +32.35%, `sao` +22.10%, `samba` +18.03%, `reymont` +4.93% and
-  `xml` +4.17%. | Verdict: **rejected** as the route. Rate is not the
-  binding axis: on one core every `-e2` row clears 1 MB/s by 10x or
-  more, and bzip3 by 5x. Size is: the per-file best of these tools sits **5.78%
-  over the bar on Silesia** and 2.44% over it on Canterbury, and 14.0%
-  and 23.2% over `-4`'s published 1.527338 and 1.050719 (the report pass
-  of 2026-12-24T07:23:20Z). The class loses where the input is code and
-  mixed binary (`mozilla`, `ooffice`, `samba`, `sao`) and wins on text
-  and records; why is not measured. A re-run of
-  the route cites a block-sorting back end measured at least 5.8% under
-  the best row above on Silesia. Arithmetic on the per-file lines, not a
+  `xml` +4.17%. | Verdict: **rejected** for bsc and bzip3, not for the
+  class. Rate is not these tools' binding axis: on one core every `-e2`
+  row clears 1 MB/s by 10x or more, and bzip3 by 5x. Size is: the
+  per-file best of these tools sits **5.78% over the bar on Silesia**
+  and 2.44% over it on Canterbury, and 14.0% and 23.2% over `-4`'s
+  published 1.527338 and 1.050719 (the report pass of
+  2026-12-24T07:23:20Z). They lose where the input is code and mixed
+  binary (`mozilla`, `ooffice`, `samba`, `sao`) and win on text and
+  records; why is not measured. The unspent rate is the open variant: a
+  heavier context-mixing back end over the BWT may spend it on size, and
+  nothing here measures that. A run of that variant reaches the bar at
+  or under 1.6462 b/B on Silesia and 1.2633 on Canterbury: 5.46% and
+  2.38% under the per-file rows above, 6.07% under bzip3 `-b 64` on
+  Silesia. Arithmetic on the per-file lines, not a
   measurement: `-4` with each file coded by whichever is smaller comes to
   40,132,432 bytes, 1.514870 b/B, -0.82% against `-4`, with 46.3% of
   Silesia's bytes still on the context-mixing path; if those decode at
