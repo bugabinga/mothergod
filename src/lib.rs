@@ -378,7 +378,9 @@ impl Frame<'_> {
 /// (S2-A212), so four full `-4` frames peak about 380 MB above a serial
 /// decode, measured on four 16 MiB Silesia frames (#2272). A constant,
 /// never read from the stream, so no input raises the memory multiple.
-const MAX_CONCURRENT_DECODES: usize = 4;
+/// Public so a published decode rate names the threads behind it from this
+/// one source (`mothergod-bench`'s machine line, issue #2271).
+pub const MAX_CONCURRENT_DECODES: usize = 4;
 
 /// The least output a coded frame declares for [`decompress_bounded`] to
 /// decode it beside others. Below it a stream of small frames, as `cat`
