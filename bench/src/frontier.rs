@@ -118,7 +118,7 @@ pub fn speed_shares(mothergod: &Row, field: &[Row]) -> Option<(f64, f64)> {
 }
 
 /// How many times slower than the faster of its adjacent same-tool levels
-/// a field row's encode rate may read before [`stalled_rows`] names it.
+/// a field row's encode rate may read before [`rows_to_retime`] names it.
 ///
 /// Encode work grows with level, so a real cliff sits between adjacent
 /// levels: over every Canterbury and Silesia report in git history, rows
@@ -134,32 +134,37 @@ pub const ENCODE_STALL_FACTOR: f64 = 2.0;
 pub const DECODE_STALL_FACTOR: f64 = 1.5;
 
 /// Indices of the rows of `field`, each beside the tool that produced it,
-/// whose encode rate times [`ENCODE_STALL_FACTOR`] or decode rate times
-/// [`DECODE_STALL_FACTOR`] reads under the faster of their adjacent rows
-/// of the same tool (issue #2069).
+/// that a pass times again: a row whose encode rate times
+/// [`ENCODE_STALL_FACTOR`] or decode rate times [`DECODE_STALL_FACTOR`]
+/// reads under the faster of its adjacent rows of the same tool (issue
+/// #2069), and a row with no same-tool neighbour at all (issue #2295).
 ///
 /// `field` lists each tool's levels in ascending order, as
 /// [`crate::field::competitors`] does: adjacency is position. The faster
 /// neighbour, not the slower, is the yardstick, because a stall only ever
 /// subtracts rate, so the faster of two is the one less likely stalled; two
 /// stalled neighbours of one row (`xz -5` and `xz -6` in that report) then
-/// do not hide each other. A row with no same-tool neighbour is never named.
+/// do not hide each other. A row with no same-tool neighbour has no
+/// yardstick, so no reading of it can be cleared and it is always named:
+/// another tool's rate says nothing about a stall.
 #[must_use]
-pub fn stalled_rows(field: &[(Tool, Row)]) -> Vec<usize> {
-    let faster_neighbour = |i: usize, rate: fn(&Row) -> f64| {
+pub fn rows_to_retime(field: &[(Tool, Row)]) -> Vec<usize> {
+    let neighbours = move |i: usize| {
         let tool = field[i].0;
         [i.checked_sub(1), i.checked_add(1)]
             .into_iter()
             .flatten()
-            .filter_map(|j| field.get(j))
-            .filter(|(neighbour, _)| *neighbour == tool)
-            .map(|(_, row)| rate(row))
-            .fold(0.0, f64::max)
+            .filter_map(move |j| field.get(j))
+            .filter(move |(neighbour, _)| *neighbour == tool)
+            .map(|(_, row)| row)
     };
+    let faster_neighbour =
+        |i: usize, rate: fn(&Row) -> f64| neighbours(i).map(rate).fold(0.0, f64::max);
     (0..field.len())
         .filter(|&i| {
             let row = &field[i].1;
-            row.encode_mbps() * ENCODE_STALL_FACTOR < faster_neighbour(i, Row::encode_mbps)
+            neighbours(i).next().is_none()
+                || row.encode_mbps() * ENCODE_STALL_FACTOR < faster_neighbour(i, Row::encode_mbps)
                 || row.decode_mbps() * DECODE_STALL_FACTOR < faster_neighbour(i, Row::decode_mbps)
         })
         .collect()
@@ -322,10 +327,11 @@ pub fn format_section(mothergod: &Row, others: &[Row], field: &[Row]) -> String 
          MB/s are total bytes over total wall-clock seconds, and peak MiB is \
          the largest resident set of any one process (`/usr/bin/time -f %M`). \
          The speed axis of the neighbour lines is encode MB/s (issue \
-         #1340). A gzip, zstd or xz row reading more than \
-         {ENCODE_STALL_FACTOR}x slower to encode or {DECODE_STALL_FACTOR}x \
-         slower to decode than the faster adjacent level of its tool was \
-         timed again, and keeps each process's quicker time (issue #2069). \
+         #1340). A row reading more than {ENCODE_STALL_FACTOR}x slower to \
+         encode or {DECODE_STALL_FACTOR}x slower to decode than the faster \
+         adjacent level of its tool, or the one level of its tool, was \
+         timed again, and keeps each process's quicker time (issues #2069, \
+         #2295). \
          `mothergod` is the default level, `-3`; the other bold rows \
          are the other levels, each with its own neighbour lines (issue \
          #1708), and the level timed apart has its own section below \
@@ -378,7 +384,7 @@ pub fn format_level_section(level: &Row, field: &[Row], machine: Machine<'_>) ->
 mod tests {
     use super::{
         FIELD, Machine, Neighbours, Row, SPEED_REFERENCE, format_level_section, format_level_table,
-        format_section, format_table, neighbours, speed_shares, stalled_rows,
+        format_section, format_table, neighbours, rows_to_retime, speed_shares,
     };
     use crate::field::{FieldPoint, Tool};
     use crate::finals::FileMeasurement;
@@ -458,7 +464,7 @@ mod tests {
             rated(Tool::Xz, "6", 3.568, 18.996),
             rated(Tool::Xz, "7", 3.944, 54.728),
         ];
-        assert_eq!(stalled_rows(&field), [1, 4, 5, 6]);
+        assert_eq!(rows_to_retime(&field), [1, 4, 5, 6]);
     }
 
     #[test]
@@ -474,17 +480,23 @@ mod tests {
             rated(Tool::Xz, "3", 9.0, 64.0),
             rated(Tool::Xz, "4", 5.0, 48.0),
         ];
-        assert_eq!(stalled_rows(&field), [] as [usize; 0]);
+        assert_eq!(rows_to_retime(&field), [] as [usize; 0]);
     }
 
     #[test]
-    fn a_row_with_no_same_tool_neighbour_is_never_named() {
+    fn a_row_with_no_same_tool_neighbour_is_always_named() {
+        // The one-level rows sit between other tools' levels and read far
+        // faster than them: neither the rate nor another tool's row clears
+        // them, and they clear no neighbour of their own.
         let field = [
+            rated(Tool::Gzip, "8", 50.0, 100.0),
             rated(Tool::Gzip, "9", 50.0, 100.0),
-            rated(Tool::Zstd, "22", 0.001, 0.001),
-            rated(Tool::Xz, "0", 50.0, 100.0),
+            rated(Tool::Bzip2, "9", 1000.0, 1000.0),
+            rated(Tool::Xz, "0", 0.5, 1.0),
+            rated(Tool::Xz, "1", 0.5, 1.0),
+            rated(Tool::Brotli, "11", 1000.0, 1000.0),
         ];
-        assert_eq!(stalled_rows(&field), [] as [usize; 0]);
+        assert_eq!(rows_to_retime(&field), [2, 5]);
     }
 
     #[test]
