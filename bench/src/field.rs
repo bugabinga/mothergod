@@ -293,6 +293,9 @@ pub fn level_label(level: Level) -> String {
 enum Direction {
     /// `mothergod::compress_level` at the level.
     Compress(Level),
+    /// `mothergod::compress_level` at the level over each `frame_len`-byte
+    /// piece, the streams concatenated (charter #2273, scratch).
+    CompressFramed(Level, usize),
     /// `mothergod::decompress`.
     Decompress,
 }
@@ -305,6 +308,13 @@ impl Direction {
         match self {
             Direction::Compress(level) => {
                 args.extend(["compress".to_string(), level_digit(level).to_string()]);
+            }
+            Direction::CompressFramed(level, frame_len) => {
+                args.extend([
+                    "compress".to_string(),
+                    level_digit(level).to_string(),
+                    frame_len.to_string(),
+                ]);
             }
             Direction::Decompress => args.push("decompress".to_string()),
         }
@@ -320,6 +330,17 @@ impl Direction {
                 .find(|&level| *digit == level_digit(level).to_string())
                 .map(Direction::Compress)
                 .ok_or_else(|| format!("unknown child level {digit:?}")),
+            [flag, mode, digit, frame_len] if flag == CHILD_FLAG && mode == "compress" => {
+                let level = level_of_digit(digit)
+                    .ok_or_else(|| format!("unknown child level {digit:?}"))?;
+                let frame_len: usize = frame_len
+                    .parse()
+                    .map_err(|err| format!("frame length: {err}"))?;
+                if frame_len == 0 {
+                    return Err("frame length 0".to_string());
+                }
+                Ok(Direction::CompressFramed(level, frame_len))
+            }
             [flag, mode] if flag == CHILD_FLAG && mode == "decompress" => Ok(Direction::Decompress),
             _ => Err(format!("unknown child command line {args:?}")),
         }
@@ -328,6 +349,10 @@ impl Direction {
     fn apply(self, input: &[u8]) -> Result<Vec<u8>, String> {
         match self {
             Direction::Compress(level) => Ok(mothergod::compress_level(input, level)),
+            Direction::CompressFramed(level, frame_len) => Ok(input
+                .chunks(frame_len)
+                .flat_map(|piece| mothergod::compress_level(piece, level))
+                .collect()),
             Direction::Decompress => mothergod::decompress(input).map_err(|err| err.to_string()),
         }
     }
@@ -388,6 +413,36 @@ pub fn measure_mothergod(program: &Path, level: Level, data: &[u8]) -> io::Resul
         &Direction::Decompress.child_args(),
         data,
     )
+}
+
+/// [`measure_mothergod`] with the input cut into `frame_len`-byte pieces,
+/// each its own stream, concatenated: the stream a `BLOCK_LEN` of
+/// `frame_len` writes (charter #2273, scratch).
+///
+/// # Errors
+///
+/// As [`measure_mothergod`].
+pub fn measure_mothergod_framed(
+    program: &Path,
+    level: Level,
+    frame_len: usize,
+    data: &[u8],
+) -> io::Result<FieldPoint> {
+    measure_processes(
+        &level_label(level),
+        program,
+        &Direction::CompressFramed(level, frame_len).child_args(),
+        &Direction::Decompress.child_args(),
+        data,
+    )
+}
+
+/// `xz -9e` with `extra` before `-c` (charter #2273, scratch).
+#[must_use]
+pub fn xz_9e_with(extra: &str) -> Competitor {
+    let mut competitor = Competitor::new(Tool::Xz, "9e", false);
+    competitor.args.push(extra.to_string());
+    competitor
 }
 
 #[cfg(test)]
