@@ -14008,7 +14008,9 @@ record.
   main, `delta` on the try), and `bench speed pair: mothergod -4
   head/base decode time 0.9962, median of 7 pairs, range 0.9663 to 1.0567,
   margin 9.4% (this run's spread): no reading (inside the margin) on AMD
-  EPYC 9V74 80-Core Processor`. | Verdict: **rejected**, no code. (1) and
+  EPYC 9V74 80-Core Processor`; `speed`, three reads each, 5.31, 5.28,
+  5.29 to 5.25, 5.25, 5.24 fp steps a byte. | Verdict: **rejected**, no
+  code. (1) and
   (2) add a pass for no reading, which is entanglement and not work
   removed; (3) buys no reading, so it does not pay for a version bump.
   `claim_nibble`'s time is memory the tables' size sets, not loop shape:
