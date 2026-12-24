@@ -11730,6 +11730,9 @@ record.
   `Slot::update` on `round::nearest` in place of libm `round` is accepted
   in S2-A211 as work removed by construction, bit for bit, no speed
   claimed, full record in its own entry.
+  Reading every bucket set before claiming any, and the `sse` `fma`
+  priced as a ceiling, are rejected in S2-R55: no reading either way,
+  full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -13959,3 +13962,69 @@ record.
   **Not measured:** a profile after the cut, a CPU other than this one, the
   default level (its walk is the integer one and has no `Slot`).
   `research/progress.jsonl` it489.
+- S2-R55 | REJECTED | Charter #2131 candidate 3, the two parts of S2-A210's
+  `-4` decode profile a cut can reach with no format change or a price
+  first: `Contexts::claim_nibble`'s bucket loads and `sse`'s `mul_add`,
+  the leftover S2-A211 names. Hypothesis: the 20 hashed tables, 64-byte
+  buckets in four-way sets, `CONTEXTS << ORDER_BUCKET_BITS` buckets or
+  80 MiB, make each claim a cache miss that main's early-exit loop
+  serializes behind its branches, so reading every set before branching
+  on any decodes faster bit for bit; and the out-of-line `fma` costs
+  enough to be worth a format bump. | Mechanism and profile: main
+  `1f59c69`, rustc 1.100.1, release, AMD EPYC 9V74 4 cores, `perf record
+  -F 5000 -g` on `mothergod -d -c` of a 262,144-byte local text sample
+  (the first bytes of `cat src/*.rs src/*/*.rs docs/*.md
+  research/JOURNAL.md`, `-4` frame 53,199 bytes): `claim_nibble` 20.4%,
+  the literal's `refine_then_update` with the whole node closure inlined
+  17.1%, `Contexts::update` 11.1%, `Calibration::refine`'s closure 8.3%,
+  `Contexts::map` with `stretch` 7.2%, `Logit::position` 6.7%, `fma`
+  0.56%. 57% of `claim_nibble`'s samples sit on the branch that consumes
+  the first way's check. The direct cut, `_mm_prefetch` of each set,
+  does not compile: the intrinsic takes a raw pointer and needs an
+  `unsafe` block, which the crate's `forbid(unsafe_code)` refuses, and
+  that guard stays. Two safe tries and one ceiling, each frame equal to
+  main's on the sample and decoded back to it. (1) Two passes: a
+  branch-free owner search over all four ways of every set, then the
+  evictions; `baseline_gate pair <main's gate binary> --level 4`: `bench
+  speed pair: mothergod -4 head/base decode time 1.0011, median of 7
+  pairs, range 0.9725 to 1.0162, margin 4.5% (this run's spread): no
+  reading (inside the margin) on AMD EPYC 9V74 80-Core Processor`. It
+  loads all four lines of a set where main stops at the owner. (2) Only
+  way 0's check of every set in the branch-free pass, then main's claim
+  for the rest, so the lines touched are main's: `bench speed pair:
+  mothergod -4 head/base decode time 0.9827, median of 7 pairs, range
+  0.9607 to 1.0085, margin 5.0% (this run's spread): no reading (inside
+  the margin) on AMD EPYC 9V74 80-Core Processor`. Arithmetic on the
+  profile: 262,144 bytes, two nibbles, 20 contexts are 10.5M claims in
+  about 0.30 s of `claim_nibble`, about 28 ns a claim. That is an average
+  over all 20 tables, whose low orders are small enough to stay in cache,
+  so it fits overlapped DRAM misses and serialized cache hits alike, and
+  57% of samples on the first way's check is what a stalled load looks
+  like; whether main's misses overlap is not measured. A
+  diagnostic, hand-run and not a speed claim: main's binary under
+  `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` read 1.41, 1.41, 1.42 user
+  seconds against 1.47, 1.48, 1.45 without, so TLB walks are a small part
+  and a library cannot ask for huge pages without `libc` anyway. (3) The
+  ceiling of S2-A211's leftover: `Table::interpolate` as a plain multiply
+  and add, which moves bits and would be a format change: train mean
+  **+0.000000** over 11 cases at `--level 4` (`baseline_gate measure` on
+  main, `delta` on the try), and `bench speed pair: mothergod -4
+  head/base decode time 0.9962, median of 7 pairs, range 0.9663 to 1.0567,
+  margin 9.4% (this run's spread): no reading (inside the margin) on AMD
+  EPYC 9V74 80-Core Processor`; `speed`, three reads each, 5.31, 5.28,
+  5.29 to 5.25, 5.25, 5.24 fp steps a byte, so `decode_cost_delta`
+  -0.04 is the change in the median of three. (1) and (2) carry no
+  `decode_cost_delta` on purpose: their frames are main's, and
+  research/README.md asks for it only on a kept slice that changes what
+  `decode` does. | Verdict: **rejected**, no code. (1) and (2) add a pass
+  for no reading, which is entanglement and not work removed. What they
+  show is a bound: a bit-identical reordering of the claim gains less
+  than 4.5% and 5.0% on this host, and nothing about another CPU. Why
+  `claim_nibble` costs what it does, overlapped misses or serialized
+  ones, remains to be tested, so a loop-shape cut is not closed. (3)
+  shows `fma` at 0.56% of samples and no reading at a 9.4% margin, so on
+  this host it does not pay for a version bump. | **Not measured:**
+  encode; Silesia and Canterbury; a CPU other than this one; this host's
+  miss latency and whether `claim_nibble`'s misses overlap; try (3)'s
+  sealed delta and its default-level delta, being no keeper.
+  `research/progress.jsonl` it490 to it492.
