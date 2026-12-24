@@ -417,17 +417,13 @@ impl<'a> Batch<'a> {
             .clone()
             .filter(|frame| frame.worth_a_thread())
             .count();
-        let threads = if heavy < 2 {
-            1
-        } else {
-            std::thread::available_parallelism().map_or(1, |cores| cores.get().min(heavy))
-        };
-        if threads < 2 {
+        let cores = || std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+        let Some(threads) = decode_threads(heavy, cores) else {
             for frame in frames {
                 append(output, frame.decode()?)?;
             }
             return Ok(());
-        }
+        };
         let decoded: [OnceLock<Result<Vec<u8>, Error>>; MAX_CONCURRENT_DECODES] =
             [const { OnceLock::new() }; MAX_CONCURRENT_DECODES];
         let next = AtomicUsize::new(0);
@@ -457,6 +453,19 @@ impl<'a> Batch<'a> {
         }
         Ok(())
     }
+}
+
+/// Threads [`Batch::decode_onto`] decodes a batch on, given how many of its
+/// frames are [`Frame::worth_a_thread`]: one per such frame and at most one
+/// per core, or `None`, a serial decode on the calling thread, when that is
+/// fewer than two. `Some` is therefore always two or more. `cores` is asked
+/// only for two or more such frames, so a stream of one frame makes no call
+/// beyond its own decode.
+fn decode_threads(heavy: usize, cores: impl FnOnce() -> usize) -> Option<usize> {
+    if heavy < 2 {
+        return None;
+    }
+    Some(cores().min(heavy)).filter(|&threads| threads >= 2)
 }
 
 /// Appends a frame's decoded `data` to `output`, whose first frame's buffer
