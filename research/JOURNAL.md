@@ -14946,29 +14946,41 @@ record.
   inputs read 48.3% (`xml`) to 54.3% (`dickens`), the calibration 19.0%
   to 20.9%, the mixer 11.1% to 15.9%. The smallest Canterbury decode,
   `grammar.lsp` (3,721 bytes), takes 83 ms of samples, 69% of them in the
-  kernel and 10% in libc: the per-decode fixed cost of writing the 80
-  MiB of tables, which S2-R61 traced to `Slot::FRESH` not being zero. |
+  kernel and 10% in libc, read as the per-decode fixed cost of writing
+  the 80 MiB of tables that S2-R61 traced to `Slot::FRESH` not being
+  zero; the profile does not separate the fill from the rest of the
+  kernel and libc row, so "mostly the fill" is inferred from that share
+  and S2-R61. |
   Verdict: **accepted** as a measurement; no part holds most of the
-  remainder. S2-R62's remainder is 48.0% of `-4` decode on the Silesia
-  slices and 50.3% on Canterbury, spread over four parts, the largest
-  the calibration at 18% to 20%. Arithmetic on these shares, not a
-  measurement: the remainder at zero cost leaves the inputs, 1.92x on
-  Silesia and 2.01x on Canterbury; S2-R62 read the inputs at zero as
-  2.25x on Silesia. The bar needs 3.07x and 4.22x (the pass generated at
+  remainder. By this profile the remainder is 48.0% of `-4` decode on
+  the Silesia slices and 50.3% on Canterbury, spread over four parts,
+  the largest the calibration at 18% to 20%. S2-R62 read the same
+  quantity on the same slices by removal as 44.6% (1.77 us of 3.97),
+  the inputs 55.5%: a 3.5-point gap, its sources not separated. Two are
+  known: attribution charges a stage with the waits it retires behind,
+  where removing the inputs also removes their misses from the
+  remainder's path; and this host is an AMD EPYC 7763 where S2-R62's is
+  an Intel Xeon 6973P-C. Arithmetic on these shares, not a measurement:
+  the inputs at zero leave the remainder, 2.08x on the slices by this
+  profile against S2-R62's measured 2.25x; the remainder at zero leaves
+  the inputs, 1.92x on Silesia and 2.01x on Canterbury. The bar needs
+  3.07x on Silesia and 4.22x on Canterbury (the pass generated at
   `27bd81d`), and Canterbury's files fit one frame each, so no frame
   concurrency helps there. Neither half reaches the bar even at zero
   cost, and the single largest stage, the claim at 22% to 23%, caps at
-  1.3x; so a route has to make both halves about 4.2x cheaper together,
-  which is a different model's cost and not a cut of this one's. Two
-  shares moved from earlier readings, read by attribution here and by
-  removal there: the mixer, about 3% of encode in S2-A201 at version 26,
-  is 13.4% of decode now, about 0.57 us of 4.26 us a profiled byte
-  against S2-A201's about 0.4 us of 13.8, so it shrank less than the
-  rest; whether the dot's samples are its own in-order add chain or the
-  inputs it waits on is not separated. The fill is 7.0% of Canterbury's
-  decode against 2.4% to 2.8% on the slices; a zero `Slot::FRESH` that
-  leaves unclaimed pages unmapped caps at about 1.07x there, frames
-  unchanged, a cut and not a route. | **Not measured:** removal costs
+  1.3x; so a route has to make both halves cheaper together, by about
+  3.07x on Silesia and 4.22x on Canterbury, which is a different
+  model's cost and not a cut of this one's. The mixer is 13.4% of
+  decode, about 0.57 us of 4.26 us a profiled byte: the dot 6.6%,
+  `squash` 5.3%, the gradient step 1.5%. No trend against S2-A201's
+  about 3% is read, because that figure removed the dot over 2 of 43
+  inputs and the gradient step on encode and never priced `squash`;
+  whether the dot's samples are its own in-order add chain or the
+  inputs it waits on is not separated. The kernel, libc and rest row is
+  7.0% of Canterbury's decode against 2.4% to 2.8% on the slices; a
+  zero `Slot::FRESH` that leaves unclaimed pages unmapped buys at most
+  about 1.07x there, an upper bound that counts the whole row as fill,
+  frames unchanged, a cut and not a route. | **Not measured:** removal costs
   of any stage, so no share above is a speedup; encode; cycles and
   cache misses, the VM exposing no PMU; Silesia's other eight files and
   the full twelve; a CPU other than this one. `research/progress.jsonl`
