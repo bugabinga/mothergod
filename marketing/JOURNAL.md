@@ -39,6 +39,25 @@ that does not change week to week):
   reaches past that returns zero or a sampled count for the rows still
   there (#2262). A day older than that is lost, not zero.
 
+## 2026-12-25: Editorial: the level the hero sells names its own memory
+
+The hero and the README's first screen sell `-4`, and both surfaces gave
+its speed price beside `xz -9e`'s, but its memory only by the default
+level's figure (880.1 MiB). The `-4` frontier row peaks at 1028.1 MiB on
+Silesia, against 568.0 MiB for `xz -9e` on the same runner. The memory
+card said "Hundreds of MiB", which a reader who takes `-4` reads as a
+promise it breaks.
+
+- **The `-4` paragraph gains one sentence**, peak MiB for `-4` and
+  `xz -9e` from `-4`'s own section, because only that section's rows share
+  a runner (#1958's rule, applied to memory).
+- **The card says "about a GiB at `-4`"**, a band, not a figure: cards
+  carry the shape of the price and the prose under them the number.
+- **Both are bound** by `cargo test --test claims
+  extreme_level_peak_memory`: the figures to the report row, the card's
+  word to a 1.5x band around 1024 MiB.
+- No changelog line: the site and README are not release artifacts.
+
 ## 2026-12-24: Survey: the site's new front page has met one reader, and the instrument forgets a week
 
 Fifteenth survey, seven days after the fourteenth.

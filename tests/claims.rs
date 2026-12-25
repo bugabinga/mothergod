@@ -1170,6 +1170,39 @@ fn extreme_level_figures_match_their_generated_report() {
     );
 }
 
+/// The sentence after `-4`'s rates quotes its Silesia peak memory and
+/// `xz -9e`'s from the same `-4` section, one decimal as the report prints:
+/// the hero sells `-4`, so its memory price stands beside its speed price
+/// rather than only the default level's. The memory card's "about a GiB at
+/// `-4`" holds while the peak sits within a factor 1.5 of 1024 MiB.
+#[test]
+fn extreme_level_peak_memory_matches_its_generated_report() {
+    let source = "docs/benchmarks/silesia.md";
+    let report = read(source);
+    let (_, section) = report
+        .split_once("\n## Frontier of mothergod -4:")
+        .expect("the report has a -4 frontier section");
+    let four = markdown_numbers(line_containing(section, "**mothergod -4**"))[3];
+    let xz = markdown_numbers(line_containing(section, "| xz -9e |"))[3];
+    let truth = [four, xz].map(|mib| format!("{mib:.1}"));
+    let name = |index: usize| {
+        ["Silesia -4 peak MiB", "Silesia xz -9e peak MiB beside -4"][index].to_owned()
+    };
+    // One token, because a formatter reflow can break a multi-word marker
+    // across source lines.
+    let locate = |text: &str| {
+        let start = text.find("peaks").expect("the -4 memory sentence");
+        let end = start + text[start..].find("MiB for").expect("its second figure") + 3;
+        unit_number_spans(text, start..end, &["MiB"])
+    };
+    check_figures("README.md", source, locate, &truth, name);
+    check_figures("site/index.html", source, locate, &truth, name);
+    assert!(
+        (1024.0 / 1.5..=1024.0 * 1.5).contains(&four),
+        "site/index.html's memory card says about a GiB at -4, {source} says {four} MiB"
+    );
+}
+
 /// README and site say `-4` "writes both corpora smaller than any level of
 /// `gzip`, `zstd` or `xz` in the same run". Each report's frontier table
 /// holds every level of the three, and its neighbour line names the fastest

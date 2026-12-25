@@ -565,8 +565,8 @@ cargo build --release --bin mothergod</pre>
             <span class="tag">Memory</span>
             <h3>Memory is the second bill</h3>
             <p>
-              Hundreds of MiB where <code>gzip</code> needs two. The numbers are
-              below.
+              Hundreds of MiB, about a GiB at <code>-4</code>, where
+              <code>gzip</code> needs two. The numbers are below.
             </p>
           </div>
         </div>
@@ -576,6 +576,8 @@ cargo build --release --bin mothergod</pre>
             reads it back at 0.326 MB/s, timed on another machine than the rates
             in the table below; on that machine,
             <code>xz -9e</code> writes at 1.847 MB/s and reads at 117.699 MB/s.
+            Its memory peaks at 1028.1 MiB there, against 568.0 MiB for
+            <code>xz -9e</code>.
           </p>
           <p>
             If speed is what keeps you from using mothergod,
