@@ -11763,6 +11763,10 @@ record.
   `Slot::update` in integers, bit for bit, is accepted in S2-A218 as work
   removed by construction: -10.6% of `-4` decode instructions, no speed
   claimed, full record in its own entry.
+  Dropping any of the five calibration tables is rejected in S2-R59:
+  each raises the train mean, the cheapest +0.000218, and the whole
+  stage is about 1.2x of decode against a bar 3.1x to 10.6x away, full
+  record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14623,3 +14627,60 @@ record.
   pair reading; Silesia and Canterbury; a CPU other than this one; the
   default level, whose walk has no `Slot`. `research/progress.jsonl`
   it502.
+- S2-R59 | REJECTED | Charter #2131 candidate 3, the calibration S2-A218
+  left standing, priced by table before any integer rewrite. Hypothesis:
+  the five `Calibration` tables after the outer mixer are a sixth of
+  `-4`'s decode, and at least one of them is redundant beside the other
+  four, so dropping it buys its share of decode time at no train cost. |
+  Mechanism: a scratch mask in `cm_path::Calibration`, read from an
+  environment variable and deleted with its driver, skipped a masked
+  table's `refine_at` and `update_at` and blended the rest by the count
+  kept, `((p + 3 a0) / 4 + ...) / n`; masking the node table drops its `p`
+  term with it. The same build priced every variant, because
+  `baseline_gate` reads the variable in-process. Profile first, main
+  `11132e4`, rustc 1.101.0, release, AMD EPYC 7763 4 cores, `perf record
+  -e cpu-clock -F 5000` flat on `mothergod -d -c` of a 262,144-byte local
+  text sample (the first bytes of `cat src/*.rs src/*/*.rs docs/*.md
+  research/JOURNAL.md`, `-4` frame 53,548 bytes): the walk's node closure
+  inside `BitMix::walk` 25.6%, `claim_nibble` 23.9%, `Contexts::map` with
+  `stretch` 11.2%, `Calibration::refine`'s closure 8.7%,
+  `Contexts::update` 7.8%, `Logit::position` 4.3%, `decode_bit` 3.0%,
+  `Calibration::update` 2.5%, `fma` 0.8%; the calibration's four entries
+  are 16.3%. | Measured, same build and host. Train, `baseline_gate
+  measure --level 4` on main, then `delta --level 4` per mask, 11 cases:
+
+  | tables dropped | train mean |
+  |---|---|
+  | all five | +0.025658 |
+  | node | +0.000495 |
+  | last byte | +0.001033 |
+  | order-2 hash | +0.000465 |
+  | match state | +0.000829 |
+  | seen order | +0.000218 |
+  | node, seen order | +0.001367 |
+  | node, match state | +0.002735 |
+  | node, match state, seen order | +0.007884 |
+
+  The cheapest, seen order, falls on `x86_dense_code` (-0.000800),
+  `json_records` (-0.000640) and `interleaved_audio16` (-0.000160) and
+  rises on the entropy ladders and the trap (up to +0.001280). All five
+  dropped cost the ladders and the trap +0.035 to +0.043 each, so the
+  stage's largest service is correcting the mixer on structureless data.
+  A diagnostic, hand-run and not a speed claim: the text sample and the
+  first 262,144 bytes of main's release `mothergod`, both `-4` decodes
+  summed, user seconds, two reads each: full model 2.52, 2.53; all five
+  dropped 2.06, 2.08 (-18%), frames 53,548 to 54,804 (+2.35%) and 75,867
+  to 76,957 (+1.44%); one table dropped 2.39 to 2.50, about 1% to 5%,
+  inside any `pair` margin this runner class has printed. | Verdict:
+  **rejected**, no code. Every table pays for itself on train, so no drop
+  passes the corpus policy, and the whole stage is a 1.2x factor at
+  +0.026 b/B of train. The bar needs 3.1x on decode and 5.7x on encode on
+  Silesia, 4.2x and 10.6x on Canterbury (`docs/benchmarks/`, the pass
+  generated at `27bd81d`, `-4` decoding on up to four threads). Pruning
+  the calibration is closed; what is left of it is cheaper arithmetic for
+  the same five tables, whose ceiling is that same 1.2x. Of the profile,
+  `claim_nibble` and the node closure stay the largest parts. | **Not
+  measured:** sealed, there being no keeper; Silesia and Canterbury; a
+  `pair` reading of any variant, the mask being one binary; a CPU other
+  than this one; re-weighting the four kept tables, which the blend's
+  fixed weights stand for. `research/progress.jsonl` it503.
