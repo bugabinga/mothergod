@@ -1692,19 +1692,21 @@ fn site_silesia_speed_prose_matches_its_generated_report() {
     let minutes = |rate: f64| bytes / (rate * 1e6) / 60.0;
 
     // (phrase, measured value, band low end inclusive, high end exclusive)
+    // Each band runs 0.5x to 2x of the number its phrase names, so the gate
+    // bites at the same distance either side of the sentence.
     let bands = [
         ("about two minutes to compress", minutes(encode), 1.0, 4.0),
         (
-            "about six seconds to read back",
+            "about four seconds to read back",
             minutes(decode),
-            3.0 / 60.0,
-            12.0 / 60.0,
+            2.0 / 60.0,
+            8.0 / 60.0,
         ),
         (
-            "about twenty times slower than decoding",
+            "about thirty times slower than decoding",
             decode / encode,
-            10.0,
-            40.0,
+            15.0,
+            60.0,
         ),
     ];
     let site = normalize_whitespace(&read("site/index.html"));
