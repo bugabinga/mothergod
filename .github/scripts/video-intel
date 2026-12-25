@@ -64,7 +64,6 @@ import json
 import os
 import re
 import sys
-import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -85,15 +84,13 @@ SOURCES = Path(__file__).resolve().parents[2] / "agents" / "SOURCES.md"
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/interactions"
 # A ladder and not one model, because the free tier's ordinary answer is 503
 # "high demand": on 2026-12-17 the first backfill of five videos drew more
-# than three of them for every transcript read, once from all three of these
-# inside twelve seconds. Each of the three read a video that day. The docs' own
-# `gemini-4-hydrogen` never did (503 on all five tries) and `gemini-4-neon`
-# allows the free tier zero tokens, so neither is a rung. A rung must have been
-# seen to read: a zero quota answers 429 too, reads as Busy, and would spend
-# every pass and pause before the read gives up.
-MODELS = ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-flash-latest")
-# Seconds to wait before asking a ladder of busy rungs again.
-PAUSES = (30, 60, 120)
+# than three of them for every transcript read. Both rungs read a video that
+# day. The docs' own `gemini-4-hydrogen` never did (503 on all five tries) and
+# `gemini-4-neon` allows the free tier zero tokens, so neither is a rung. A
+# rung must have been seen to read, and each rung is a quota of its own:
+# `gemini-flash-latest` was a third rung until its 429 named
+# `gemini-3.8-flash`'s daily cap twice (#2185), a second ask of a spent quota.
+MODELS = ("gemini-3.8-flash", "gemini-3.7-flash")
 ASK = (
     "Transcribe everything spoken in this video, verbatim and complete, in the "
     "original language. Plain text only, a new paragraph where the topic turns. "
@@ -114,7 +111,7 @@ class Unreadable(Exception):
 
 
 class Busy(Unreadable):
-    """Google answered and declined for now: the one failure another model or a wait cures."""
+    """Google answered and declined for now: the one failure another model or a later wake cures."""
 
 
 def entries(feed_xml):
@@ -183,21 +180,21 @@ def transcript_text(response):
     return text
 
 
-def walk(models, ask, pauses=PAUSES, sleep=time.sleep):
+def walk(models, ask):
     """The first model whose answer reads, as (answer, model).
 
-    Busy moves down one rung, and a ladder of busy rungs is asked again
-    after each pause. Any other failure is raised as it stands: a bad key,
-    a bad request and a hung connection read the same on every rung.
+    Busy moves down one rung, and a ladder of busy rungs is unreadable at
+    once. The video stays pending, so the next wake is the retry: no pause
+    inside a wake clears a daily cap (#2185, 210 s a read on three wakes).
+    Any other failure is raised as it stands: a bad key, a bad request and
+    a hung connection read the same on every rung.
     """
-    for pause in (0, *pauses):
-        sleep(pause)
-        for model in models:
-            try:
-                return ask(model), model
-            except Busy as err:
-                last = err
-    raise Unreadable(f"every model busy on each of {len(pauses) + 1} passes, the last answer: {last}")
+    for model in models:
+        try:
+            return ask(model), model
+        except Busy as err:
+            last = err
+    raise Unreadable(f"every model busy, the video stays pending for the next wake, the last answer: {last}")
 
 
 def _get(url):
