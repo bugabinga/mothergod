@@ -11767,6 +11767,9 @@ record.
   each raises the train mean, the cheapest +0.000218, and the whole
   stage is about 1.2x of decode against a bar 3.1x to 10.6x away, full
   record in its own entry.
+  One gather of the node's claimed slots in place of three passes is
+  accepted in S2-A219 as work removed by construction: -7.33% of `-4`
+  decode instructions, no speed claimed, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14684,3 +14687,45 @@ record.
   `pair` reading of any variant, the mask being one binary; a CPU other
   than this one; re-weighting the four kept tables, which the blend's
   fixed weights stand for. `research/progress.jsonl` it503.
+- S2-A219 | ACCEPTED | Charter #2131 candidate 3, the node's reads of the
+  hashed tables in a fresh `-4` decode count: `Contexts::map` ran twice
+  per node, once through `stretch` and once for the linear input, and
+  `Contexts::longest_seen_order` read the first six contexts' slots a
+  third time. Hypothesis: one gather of the 20 claimed slots, both inputs
+  and the seen order derived from it, is the same arithmetic in the same
+  order, so `-4` decodes in fewer instructions with every frame bit for
+  bit. | Mechanism: `Contexts::slots` copies each context's claimed slot
+  at the node into one array; the walk writes the stretched and the
+  linear input from each slot in one loop, and `seen_order` is a function
+  of that array. The mixer's inputs, their order and the dot product are
+  unchanged. | Measured, main `fb21513`, rustc 1.101.0, release, AMD EPYC
+  9V45 4 cores. Callgrind on `mothergod -d -c` of a 262,144-byte local
+  text sample (the first bytes of `cat src/*.rs src/*/*.rs docs/*.md
+  research/JOURNAL.md`, `-4` frame 53,548 bytes), every instruction:
+  main 7,693,421,824, this build **7,129,204,499 (-7.33%)**; main's
+  `Contexts::map` with `stretch` 1,851,785,216 and `longest_seen_order`
+  72,037,270 give way to `Contexts::slots` 572,522,496, the rest
+  inlined into the walk. The same sample's `-4` encode: 34,817,501,263
+  to 32,518,499,050 (-6.60%). Both frames are byte-identical to main's
+  and decode to the sample. `baseline_gate measure` on main then `delta`
+  on this build at `--level 4`: train mean **+0.000000** over 11 cases,
+  sealed **+0.000000** over 2; `baseline_gate check`: 13 cases, output
+  unchanged. `baseline_gate pair <main's gate binary> --level 4`: `bench
+  speed pair: mothergod -4 head/base decode time 1.0343, median of 7
+  pairs, range 0.9844 to 1.0600, margin 7.7% (this run's spread): no
+  reading (inside the margin) on AMD EPYC 9V45 96-Core Processor`; with
+  `--pairs 15`: `bench speed pair: mothergod -4 head/base decode time
+  1.0242, median of 15 pairs, range 0.9187 to 1.0484, margin 14.1% (this
+  run's spread): no reading (inside the margin) on AMD EPYC 9V45 96-Core
+  Processor`. A diagnostic, hand-run and not a speed claim: `perf stat`
+  task-clock of the sample's decode, builds alternated, three rounds:
+  main 929, 956, 962 ms, this build 932, 942, 893 ms; the VM exposes no
+  cycle counter. | Verdict: **accepted** as work removed by construction,
+  as S2-A218 was: two passes over the claimed slots and a third partial
+  one become one, shown in the instruction count, no frame,
+  `FORMAT_VERSION` or ratio change, and no speed claimed. Both pair
+  medians sit above one, inside their margins, so on this host the
+  removed instructions overlap work the node waits on anyway; which work
+  is not measured. | **Not measured:** cycles and cache misses; time on
+  a runner quiet enough for a pair reading; Silesia and Canterbury; a CPU
+  other than this one. `research/progress.jsonl` it504.

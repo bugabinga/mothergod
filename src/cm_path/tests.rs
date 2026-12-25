@@ -719,10 +719,10 @@ fn the_seen_order_is_the_longest_order_that_has_learned_here() {
     let mut contexts = Contexts::try_new().expect("constant sizes");
     let hashes: [u64; CONTEXTS] = std::array::from_fn(|i| mix64(i as u64));
     contexts.claim_nibble(&hashes, 1);
-    assert_eq!(contexts.longest_seen_order(1), 0);
+    assert_eq!(seen_order(&contexts.slots(1)), 0);
     contexts.update(1, true);
-    assert_eq!(contexts.longest_seen_order(1), ORDERS.len());
-    assert_eq!(contexts.longest_seen_order(2), 0, "node 2 has not learned");
+    assert_eq!(seen_order(&contexts.slots(1)), ORDERS.len());
+    assert_eq!(seen_order(&contexts.slots(2)), 0, "node 2 has not learned");
 
     let mut changed = hashes;
     for h in &mut changed[2..] {
@@ -730,7 +730,7 @@ fn the_seen_order_is_the_longest_order_that_has_learned_here() {
     }
     contexts.claim_nibble(&changed, 1);
     assert_eq!(
-        contexts.longest_seen_order(1),
+        seen_order(&contexts.slots(1)),
         2,
         "orders 2 and 3 recur, the rest are fresh"
     );
