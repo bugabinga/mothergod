@@ -11776,9 +11776,12 @@ record.
   Tables a quarter the size, 20 MiB under a 32 MiB L3, are rejected in
   S2-R61: about 1.08x of `-4` decode for 1.6% to 3.6% of size once the
   input fills them, full record in its own entry.
+  Every input dropped, re-read on decode, is rejected in S2-R62: the
+  empty model decodes 2.25x faster, under the 3.1x and 4.2x the bar
+  needs, and the 13 weakest contexts buy 1.53x for +0.041 b/B of train,
+  full record in its own entry.
   Ranked behind M9's #2124 and
-  #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
-  decode cost of any candidate.
+  #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file.
 - S2-A178 | ACCEPTED | Charter #2125 step 1, S2-R43's stage table re-read
   after class (b)'s literals were wired (S2-A177, `FORMAT_VERSION` 23).
   Hypothesis, the charter's premise: with literals on the integer walk,
@@ -14827,3 +14830,64 @@ record.
   priced; Silesia and Canterbury; sealed, there being no keeper; cache
   misses, `perf stat` refused on this VM; a CPU other than this one.
   `research/progress.jsonl` it506.
+- S2-R62 | REJECTED | Charter #2131 candidate 4 re-read on decode,
+  under changed conditions: S2-R53 priced the inputs on encode at
+  version 26, and S2-A205 to S2-A219 have since cut the walk's
+  arithmetic. Hypothesis: those cuts moved time into the inputs, so on
+  `-4` decode dropping them now reaches the 3.1x the bar needs on
+  Silesia. | Mechanism: a scratch mask in `cm_path::CmPath`, read from an
+  environment variable and deleted with this verdict, skipped a masked
+  context's claim, read and update, and the match model's `predict`. With
+  every context dropped `compress_block` keeps `-4`'s `Method::Lz` frame
+  on three of the four slices, so a second scratch switch forced
+  `Method::Cm` for the two variants that drop all 20. Slices as S2-R53's:
+  Silesia `xml`, `dickens`, `ooffice` and `mr` at the `bench/corpus.toml`
+  pins, 1 MiB from each file's midpoint rounded down to 4096, 4,194,304
+  bytes. Each variant ran `mothergod -4 -c` once and `mothergod -d -c`
+  three times per slice, `/usr/bin/time` user seconds, the median per
+  slice summed; every decode `cmp`-equal to its slice. | Measured, main
+  `bb2382d`, version 30, rustc 1.101.0, release, Intel Xeon 6973P-C 4
+  cores, the CPU model of the `-4` sections in the pass generated at
+  `27bd81d`. Main's own binary: 867,766 bytes, 16.53 s. The mask at zero:
+  frames byte-identical to main's, 16.66 s, the control.
+
+  | variant | frame bytes | vs full | decode s | rate vs full | us a byte |
+  |---|---|---|---|---|---|
+  | full, mask at zero | 867,766 | | 16.66 | 1.00x | 3.97 |
+  | S2-R53's 13 weakest contexts | 887,252 | +2.25% | 10.92 | 1.53x | 2.60 |
+  | the 20 contexts | 1,064,803 | +22.7% | 8.49 | 1.96x | 2.02 |
+  | the 20 contexts and the match model | 1,352,714 | +55.9% | 7.41 | 2.25x | 1.77 |
+
+  Train, `baseline_gate measure --level 4` on main, then `delta --level
+  4` with the 13 masked: mean **+0.040742** over 11 cases,
+  `sqlite_like_records` +0.336800 (+11.9%), `json_records` +0.052160
+  (+26.6%), `base64_wrapped` +0.032640 (+19.3%), `interleaved_audio16`
+  +0.031200, the ladders and the trap within 0.003. | Verdict:
+  **rejected** as a route. On decode the contexts and the match model
+  are 55.5% of `-4`'s time, against S2-R53's 46.5% of encode, and what
+  is left with every input dropped, 1.77 us a byte (the `BitMix` literal
+  walk, the outer mixer, the five calibration tables, the coder and the
+  tables' fill), caps any input pruning at **2.25x**. The bar needs
+  3.07x on Silesia and 4.22x on Canterbury (0.326 and 0.237 MB/s decode,
+  the pass generated at `27bd81d`), so no subset of the inputs reaches
+  it on either final at any size. Inside Silesia's size room, +7.76%
+  (1.527566 to 1.646156 b/B), the 13-context drop buys 1.53x for +2.25%
+  on the slices and +0.040742 on train: the contexts the four slices
+  rank weakest include the record contexts `sqlite_like_records` needs,
+  so "weakest" is a property of the slice.
+  Arithmetic on recorded factors, not a measurement: with S2-R56's 4
+  MiB blocks (about 1.45x over today's 16 MiB concurrency, +1.73%) it
+  is about 2.2x at about +4%; adding S2-R59's whole calibration (1.2x)
+  and S2-R61's quarter tables (1.08x) gives about 2.9x at about +8.5%,
+  past the room, with the factors multiplied as if independent. At 4
+  MiB blocks the Silesia bar leaves each core about 0.47 of today's
+  decode time a byte, and the empty model alone takes 0.445 of it. On
+  Canterbury no file reaches a second frame, so block concurrency adds
+  nothing. A route therefore has to make the remainder itself several
+  times cheaper, not drop inputs; S2-R59 bounds the calibration's part
+  of that at 1.2x. | **Not measured:** the remainder's split between
+  the literal walk, mixer, calibration, coder and fill; Canterbury's
+  small files, where the fill's share is larger; sealed, there being no
+  keeper; encode, the CLI's encode carrying the `Method::Lz` search;
+  spread beyond three decodes a slice; a CPU other than this one.
+  `research/progress.jsonl` it507.
