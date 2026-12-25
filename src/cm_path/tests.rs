@@ -848,11 +848,11 @@ fn a_counter_learns_fast_when_fresh_and_its_count_stops_at_the_limit() {
     assert!(counter.p(0) > 0.99);
 }
 
-/// A little-endian `u32` counter stepping by a constant: `pick` shortlists
-/// `Delta(4)`, which turns it into one repeated row, so a filter's trial is
-/// the shortest and [`encode_payload`] must find it among the others.
-fn counter_rows() -> Vec<u8> {
-    (0u32..1500)
+/// `rows` of a little-endian `u32` counter stepping by a constant: `pick`
+/// shortlists `Delta(4)`, which turns it into one repeated row, so a filter's
+/// trial is the shortest and [`encode_payload`] must find it among the others.
+fn counter_rows(rows: u32) -> Vec<u8> {
+    (0..rows)
         .flat_map(|i| i.wrapping_mul(40_503).to_le_bytes())
         .collect()
 }
@@ -869,7 +869,7 @@ fn a_payload_round_trips_and_declares_its_extent() {
         Vec::new(),
         b"x".to_vec(),
         payload_text(),
-        counter_rows(),
+        counter_rows(1500),
         random_bytes(23, 3000),
         base64,
     ] {
@@ -891,7 +891,7 @@ fn a_payload_round_trips_and_declares_its_extent() {
 
 #[test]
 fn the_payload_keeps_the_shortest_trial_whatever_the_workers() {
-    let data = counter_rows();
+    let data = counter_rows(1500);
     let payload = encode_payload(&data, NonZeroUsize::MIN);
     let shortest = filters::select::pick(&data)
         .into_iter()
@@ -1051,5 +1051,42 @@ fn the_screen_keeps_both_of_candidates_that_sample_equal_in_list_order() {
     assert_eq!(
         screen(&data, &[Candidate::Reverse, Candidate::Identity], workers),
         [Candidate::Reverse, Candidate::Identity]
+    );
+}
+
+/// The class the screen acts on, a block of [`codec::SCREEN_MIN_LEN`] bytes
+/// with a shortlist to cut: the payload of the survivors round-trips and does
+/// not depend on the workers.
+///
+/// Two screens of six candidates, three whole codings and a decode: 127 s at
+/// the test profile, almost three times the rest of this suite, and 85 s
+/// under `--release`, where the `package` job runs it on every pull request
+/// that touches the crate.
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "minutes at the test profile; the package job runs it under --release"
+)]
+fn a_screened_payload_round_trips_whatever_the_workers() {
+    let rows = u32::try_from(codec::SCREEN_MIN_LEN / 4).expect("4 MiB of rows fits u32");
+    let data = counter_rows(rows);
+    assert!(
+        filters::select::pick(&data).len() >= 2,
+        "a shortlist to cut"
+    );
+    let payload = encode_payload(&data, NonZeroUsize::MIN);
+    assert_ne!(
+        payload[..SELECTOR_LEN],
+        Candidate::Identity.to_header_bytes(),
+        "a filter wins on counter rows"
+    );
+    assert_eq!(
+        decode_payload(&payload, MAX_DECODED_LEN).as_deref(),
+        Ok(data.as_slice())
+    );
+    assert_eq!(
+        encode_payload(&data, crate::test_support::nz(2)),
+        payload,
+        "2 workers"
     );
 }
