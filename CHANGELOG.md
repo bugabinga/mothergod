@@ -186,6 +186,10 @@ release.
   method's per-byte rate, so a few kilobytes of hostile `-4` input cost
   minutes of CPU, and `decompress_bounded`'s `max_len` is the lever on both
   (#2133).
+- library: `mothergod::MAX_CONCURRENT_DECODES` names the most frames one
+  decode runs at once, the multiple a caller's memory budget scales by, and
+  the benchmark reports' machine line names a decode's threads from it
+  (#2289).
 - cli: `--help` and `--version` (or `-h` and `-V`) are the rest of the
   interface beside the levels, with no tuning knobs (#1036).
   `--version` prints the frame format version the build reads, the one fact
@@ -239,6 +243,10 @@ release.
   marked as meeting it or below it, with the date the shares last
   moved, so whether the release's speed condition holds is read, not
   computed (#1921).
+- Benchmarks: the frontier tables in `docs/benchmarks/` put `bzip2 -9` and
+  `brotli -q 11` beside every gzip, zstd and xz level, so a reader sees the
+  tool that wrote Silesia smaller and faster than `-1` and `-2` in the
+  reading that prompted it (#2274).
 
 ### Changed
 
@@ -246,9 +254,22 @@ release.
   over 16 MiB faster, the four such Silesia files together 1.7x at the
   default level on one 4-core AMD EPYC 7763 (`mozilla` 2.18 to 2.20 s down
   to 1.24 to 1.27 s), because a stream's 16 MiB frames decode side by side,
-  up to four at once. Output and errors are unchanged; the CLI decodes
-  through `decompress_to_writer`, which still decodes one frame at a time
-  (#2270).
+  up to four at once. The cost is memory: each concurrent frame holds its
+  own model, so a `-4` stream peaks up to about 380 MB higher, reached at
+  four full 16 MiB frames: 206,140 to 576,556 KiB on Silesia `mozilla`'s
+  three full frames followed by `webster`'s first, on one 4-core Intel Xeon
+  6975P-C, where that stream decodes 2.6x faster (320 s down to 124 s).
+  Four is the cap, so a longer stream raises the peak no further. Output
+  and errors are unchanged (#2270).
+- perf: `mothergod -d` and `decompress_to_writer` decode input over 16 MiB
+  faster, 64 MiB of system binaries at the default level 2.35 s down to
+  0.96 s on one 4-core Intel Xeon Platinum 8573C, because while the first
+  of each four 16 MiB frames streams, the three after it decode beside it.
+  The cost is memory: those three frames' outputs and models are held
+  until their turn to be written, 36,476 to 86,224 KiB peak on that input,
+  and about 127 MB more per frame at `-4`. A frame declaring over 16 MiB never decodes
+  ahead, so no input raises that. Output and errors are unchanged, and an
+  input of up to 16 MiB starts no thread (#2288).
 - perf: compressing a short input takes less time, 180 bytes at the default
   level 694 to 703 us down to 400 to 406 us on one Intel Xeon Platinum 8573C,
   because the filter shortlist prices each pair count once instead of once
@@ -461,11 +482,12 @@ release.
 - library: a memory-starved process gets `Error::OutOfMemory` instead of an
   abort when it decodes an `Lz` frame, the default method since version 23,
   whose literal model built two tables infallibly (#2143).
-- bench: a gzip, zstd or xz rate in a `docs/benchmarks/` frontier table no
-  longer rests on one stalled timing: a row more than 2x slower to encode,
-  or 1.5x slower to decode, than the faster adjacent level of its tool is
-  timed again and keeps the quicker time. Canterbury's `xz -5` had read a
-  5.1 MB/s decode beside neighbours at 55 to 68 (#2069).
+- bench: a rate in a `docs/benchmarks/` frontier table no longer rests on
+  one stalled timing: a row more than 2x slower to encode, or 1.5x slower
+  to decode, than the faster adjacent level of its tool is timed again and
+  keeps the quicker time, and so is `bzip2 -9` or `brotli -q 11`, the one
+  level of its tool, which no neighbour can clear. Canterbury's `xz -5` had
+  read a 5.1 MB/s decode beside neighbours at 55 to 68 (#2069, #2295).
 - library: `decodes_incrementally` answers for a frame the encoder chose a
   2 MiB reach for, where it returned `Err(Corrupt)` for a frame `decompress`
   accepts, so a streaming caller no longer rejects large text frames up front

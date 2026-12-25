@@ -9,8 +9,8 @@
 use crate::field::{
     Competitor, FieldPoint, LEVELS, Tool, competitors, level_label, measure, measure_mothergod,
 };
-use crate::finals::FileMeasurement;
-use crate::frontier::{Machine, Row, format_level_section, format_section, stalled_rows};
+use crate::finals::{FileMeasurement, Versions};
+use crate::frontier::{Machine, Row, format_level_section, format_section, rows_to_retime};
 use mothergod::Level;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -94,7 +94,9 @@ pub fn generated_at() -> io::Result<String> {
 
 /// Best-effort description of the machine [`measure_all`] ran on: CPU
 /// model, logical core count, whether the process looks like it ran on a
-/// CI runner, and the timing shape. Named in the
+/// CI runner, and the timing shape, including the threads one mothergod
+/// decode may use (issue #2271), because a decode MB/s is a multi-core rate
+/// for a file of two or more frames since #2270 and #2288. Named in the
 /// report next to the throughput columns (issue #432): an MB/s number
 /// without its hardware is the same defect CLAUDE.md rule 4 already
 /// forbids for a bits/byte number without its corpus, so a reader compares
@@ -113,10 +115,21 @@ pub fn machine_info() -> String {
     } else {
         "non-CI machine"
     };
+    let threads = decode_threads(cores);
     format!(
         "{cpu}, {cores} logical core(s), {runner}, mothergod timed one file at a time, \
-         no other measurement running (`reference::measure_all`)"
+         its decode on up to {threads} thread(s), one per 16 MiB frame \
+         (`mothergod::MAX_CONCURRENT_DECODES`), no other measurement running \
+         (`reference::measure_all`)"
     )
+}
+
+/// The most threads one mothergod decode runs on, given the machine's
+/// logical `cores`: one per frame up to [`mothergod::MAX_CONCURRENT_DECODES`]
+/// and at most one per core. An unknown count (`0`) is one, as the library
+/// decodes serially when it cannot read the cores.
+fn decode_threads(cores: usize) -> usize {
+    mothergod::MAX_CONCURRENT_DECODES.min(cores.max(1))
 }
 
 /// `/proc/cpuinfo`'s `model name` field. `None` if unreadable or absent
@@ -180,6 +193,30 @@ pub fn tool_version(cmd: &str) -> io::Result<String> {
         .filter(|line| !line.is_empty())
         .map(str::to_string)
         .ok_or_else(|| io::Error::other(format!("{cmd} --version produced no output")))
+}
+
+/// [`tool_version`] of every tool a finals report names in its header: the
+/// three pinned reference compressors and the field's other tools.
+///
+/// # Errors
+///
+/// Returns every tool's result in one message if any probe fails.
+pub fn versions() -> Result<Versions, String> {
+    let probe = |tool: Tool| tool_version(tool.command());
+    let all = [Tool::Gzip, Tool::Zstd, Tool::Xz, Tool::Bzip2, Tool::Brotli].map(probe);
+    match all {
+        [Ok(gzip), Ok(zstd), Ok(xz), Ok(bzip2), Ok(brotli)] => Ok(Versions {
+            gzip,
+            zstd,
+            xz,
+            bzip2,
+            brotli,
+        }),
+        [gzip, zstd, xz, bzip2, brotli] => Err(format!(
+            "failed to read a compressor's version: gzip={gzip:?} zstd={zstd:?} \
+             xz={xz:?} bzip2={bzip2:?} brotli={brotli:?}"
+        )),
+    }
 }
 
 /// gzip's pinned arguments: level 9 as POLICY.md pins it, `-n` so the
@@ -398,8 +435,8 @@ fn field_points(
         .collect()
 }
 
-/// A row for every level of gzip, zstd and xz over `files`, each row
-/// [`stalled_rows`] names timed once more and kept at each process's quicker
+/// A row for every one of [`competitors`] over `files`, each row
+/// [`rows_to_retime`] names timed once more and kept at each process's quicker
 /// time (issue #2069): one timing per process published 5.1 MB/s for an
 /// `xz -5` decode its neighbours ran at 55 to 68. One extra timing per
 /// named row, not best-of-N on every row, because this matrix is serial
@@ -419,7 +456,7 @@ fn field_rows(files: &[(String, Vec<u8>)]) -> Result<Vec<Row>, String> {
             })
             .collect()
     };
-    for i in stalled_rows(&rows(&points)) {
+    for i in rows_to_retime(&rows(&points)) {
         let again = field_points(&competitors[i], files, "re-timing")?;
         for ((_, first), (_, second)) in points[i].iter_mut().zip(again) {
             *first = first.faster(second);
@@ -428,8 +465,8 @@ fn field_rows(files: &[(String, Vec<u8>)]) -> Result<Vec<Row>, String> {
     Ok(rows(&points).into_iter().map(|(_, row)| row).collect())
 }
 
-/// The frontier sections of a finals report (issue #1340): every level of
-/// gzip, zstd and xz measured on `files`, one process at a time, beside the
+/// The frontier sections of a finals report (issue #1340): every one of
+/// [`competitors`] measured on `files`, one process at a time, beside the
 /// mothergod row `measurements` already holds and a row for each other
 /// level but [`APART`], timed in a child of `mothergod_program` as
 /// [`measure_all`] times the default (issue #1708). With `apart` set, the
@@ -465,8 +502,8 @@ pub fn frontier_section(
     Ok(section)
 }
 
-/// The [`APART`] section alone (issue #1926): the level and every level of
-/// gzip, zstd and xz timed on `files` on this machine, which the section
+/// The [`APART`] section alone (issue #1926): the level and every one of
+/// [`competitors`] timed on `files` on this machine, which the section
 /// names with [`machine_info`], because the report it is appended to was
 /// timed on another runner.
 ///
@@ -489,7 +526,8 @@ pub fn apart_section(
 #[cfg(test)]
 mod tests {
     use super::{
-        GZIP_ARGS, Part, compressed_len, generated_at, machine_info, run_to_stdout, tool_version,
+        GZIP_ARGS, Part, compressed_len, decode_threads, generated_at, machine_info, run_to_stdout,
+        tool_version, versions,
     };
 
     #[test]
@@ -626,6 +664,17 @@ mod tests {
         }
     }
 
+    // bzip2 and brotli are on the Linux CI images, not FreeBSD's base system
+    // or the macOS and Windows lanes', as `field`'s measure test states.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs every field tool on PATH")]
+    fn versions_names_every_tool_the_report_header_records() {
+        let versions = versions().unwrap_or_else(|err| panic!("{err}"));
+        for (tool, line) in [("bzip2", &versions.bzip2), ("brotli", &versions.brotli)] {
+            assert!(line.contains(tool), "{tool}: {line:?}");
+        }
+    }
+
     #[test]
     fn tool_version_rejects_an_unknown_command() {
         assert!(tool_version("mothergod-does-not-exist-as-a-binary").is_err());
@@ -660,6 +709,31 @@ mod tests {
         assert!(
             info.contains("one file at a time"),
             "expected the timing shape named, got {info:?}"
+        );
+        let threads = decode_threads(
+            std::thread::available_parallelism().map_or(0, std::num::NonZeroUsize::get),
+        );
+        assert!(
+            info.contains(&format!("its decode on up to {threads} thread(s)")),
+            "expected the decode threads named, got {info:?}"
+        );
+    }
+
+    #[test]
+    fn decode_threads_is_the_cores_up_to_the_crates_limit_and_never_zero() {
+        let limit = mothergod::MAX_CONCURRENT_DECODES;
+        assert_eq!(
+            decode_threads(0),
+            1,
+            "an unknown core count decodes serially"
+        );
+        assert_eq!(decode_threads(1), 1);
+        assert_eq!(decode_threads(2), 2.min(limit));
+        assert_eq!(decode_threads(limit), limit);
+        assert_eq!(
+            decode_threads(limit + 1),
+            limit,
+            "more cores than the limit add no thread"
         );
     }
 }

@@ -96,6 +96,57 @@ proptest! {
             serial_decompress_bounded(&stream, max_len)
         );
     }
+
+    /// `decompress_to_writer` decodes the frames after a batch's first on
+    /// other threads (#2271) and must write what a serial loop over the same
+    /// frames writes, partial output and first error alike: the pool's
+    /// corrupt frame fails after its tokens streamed, so a frame decoded
+    /// ahead that failed must still leave the serial loop's bytes.
+    #[test]
+    fn concurrent_write_is_the_serial_write(
+        picks in proptest::collection::vec(0..POOL_LEN, 0..=9),
+        max_len in prop_oneof![
+            Just(u32::MAX),
+            0..=6 * POOL_TEXT_LEN,
+        ],
+    ) {
+        let stream: Vec<u8> = picks.iter().flat_map(|&pick| pool()[pick].iter().copied()).collect();
+        let (mut concurrent, mut serial) = (Vec::new(), Vec::new());
+        let concurrent_err = decompress_to_writer(&stream, max_len, &mut concurrent).err();
+        let serial_err = serial_decompress_to_writer(&stream, max_len, &mut serial).err();
+        prop_assert_eq!(
+            concurrent_err.as_ref().map(test_support::as_codec_error),
+            serial_err.as_ref().map(test_support::as_codec_error)
+        );
+        prop_assert_eq!(concurrent, serial);
+    }
+}
+
+/// `decompress_to_writer` as the serial frame loop it was before batches
+/// decoded ahead (#2271), the oracle its output and its first error must
+/// equal.
+fn serial_decompress_to_writer(
+    input: &[u8],
+    max_len: u32,
+    writer: &mut Vec<u8>,
+) -> Result<(), WriteError> {
+    use std::io::Write as _;
+
+    let mut budget = Budget::new(max_len, false);
+    let mut writer = TryBufWriter::try_new(writer).map_err(Error::from)?;
+    for frame in Frames::new(input) {
+        let frame = frame?;
+        budget.admit(frame.method, frame.output_len)?;
+        match frame.method {
+            Method::Stored => writer.write_all(stored_data(frame.payload))?,
+            Method::Lz => {
+                codec::decode_to_writer(frame.payload, codec::MAX_DECODED_LEN, &mut writer)?;
+            }
+            Method::Cm => writer.write_all(&frame.decode()?)?,
+        }
+    }
+    writer.flush()?;
+    Ok(())
 }
 
 /// `decompress_bounded` as the serial frame loop it was before batches

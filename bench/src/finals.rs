@@ -60,6 +60,10 @@ pub struct Versions {
     pub zstd: String,
     /// `xz --version`'s first line.
     pub xz: String,
+    /// `bzip2 --version`'s first line: a frontier row, not a ratio column.
+    pub bzip2: String,
+    /// `brotli --version`'s first line: a frontier row, not a ratio column.
+    pub brotli: String,
 }
 
 /// The report-header facts that aren't the corpus or the measurements
@@ -163,16 +167,18 @@ pub fn format_report(
          (`research/corpus/POLICY.md`'s held-out finals, fetched and \
          pin-verified by `bench::corpus`, never committed). Reference \
          compressors, versions as actually run: `{}` (gzip -9), `{}` \
-         (zstd -19), `{}` (xz -9e); `research/corpus/POLICY.md` pins the \
-         flags, not the installed binary, so this line is the version \
-         record CLAUDE.md rule 4 asks for. `regret` is mothergod's \
+         (zstd -19), `{}` (xz -9e), and the frontier's other two tools \
+         `{}` (bzip2 -9) and `{}` (brotli -q 11); \
+         `research/corpus/POLICY.md` pins the flags, not the installed \
+         binary, so this line is the version record CLAUDE.md rule 4 asks \
+         for. `regret` is mothergod's \
          bits/byte minus the stronger (lower) of zstd/xz on the same \
          file, positive meaning mothergod does worse \
          (`research/corpus/POLICY.md`, \"Growing the corpus\").\n\n\
          The `mothergod encode MB/s`/`mothergod decode MB/s` columns are \
          indicative of this one machine only, not a cross-machine claim: \
          {machine}.\n",
-        versions.gzip, versions.zstd, versions.xz
+        versions.gzip, versions.zstd, versions.xz, versions.bzip2, versions.brotli
     )
     .expect("writing to a String never fails");
 
@@ -259,6 +265,9 @@ mod tests {
             gzip: "gzip 1.12".to_string(),
             zstd: "*** Zstandard CLI (64-bit) v1.5.7 ***".to_string(),
             xz: "xz (XZ Utils) 5.4.5".to_string(),
+            bzip2: "bzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019."
+                .to_string(),
+            brotli: "brotli 1.2.0".to_string(),
         })
     }
 
@@ -300,6 +309,8 @@ mod tests {
         assert!(report.contains("gzip 1.12"));
         assert!(report.contains("v1.5.7"));
         assert!(report.contains("5.4.5"));
+        assert!(report.contains("Version 1.0.8, 13-Jul-2019.` (bzip2 -9)"));
+        assert!(report.contains("`brotli 1.2.0` (brotli -q 11)"));
     }
 
     #[test]

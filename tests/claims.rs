@@ -2257,3 +2257,29 @@ fn robots_txt_points_at_the_committed_sitemap() {
     );
     read("site/sitemap.xml");
 }
+
+#[test]
+fn decode_card_core_count_is_the_concurrent_decode_cap() {
+    // The site's "Decoding is slow too" card said "one core" until
+    // `mothergod -d` began decoding frames concurrently (#2278).
+    // The count it states is `MAX_CONCURRENT_DECODES`, spelled as a word.
+    const WORDS: [&str; 9] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+    ];
+    let cap = mothergod::MAX_CONCURRENT_DECODES;
+    let word = WORDS
+        .get(cap)
+        .unwrap_or_else(|| panic!("MAX_CONCURRENT_DECODES {cap} has no word in WORDS"));
+    let quotes = quotes_containing("site/index.html", "decoding runs on");
+    let [quote] = quotes.as_slice() else {
+        panic!(
+            "site/index.html states the decode core count {} times, want once: {quotes:?}",
+            quotes.len()
+        );
+    };
+    let expected = format!("Decoding runs on up to {word} cores.");
+    assert!(
+        quote.contains(&expected),
+        "site/index.html says {quote:?}, MAX_CONCURRENT_DECODES makes it {expected:?}"
+    );
+}

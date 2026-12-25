@@ -34,8 +34,9 @@
 //! through `try_reserve`). The paths allocate different things for the
 //! same frame, so a green run on one is not a claim about the others.
 //! On the buffered path, every allocation of a frame's decode is
-//! fallible. The exception is the thread start `decompress` pays to decode
-//! two or more frames of at least 64 KiB at once (#2266): std allocates its
+//! fallible. The exception is the thread start `decompress` and
+//! `decompress_to_writer` pay to decode two or more frames of at least
+//! 64 KiB at once (#2266, #2271): std allocates its
 //! scope and thread handles infallibly, in sizes no input sets, and no
 //! fixture here is such a stream, because one sabotaged call there would
 //! abort by construction. `output`'s capacity, the one allocation whose size is
