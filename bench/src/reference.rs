@@ -119,6 +119,7 @@ pub fn machine_info() -> String {
     let threads = decode_threads(cores);
     format!(
         "{cpu}, {cores} logical core(s), {runner}, mothergod timed one file at a time, \
+         the quickest of {DEFAULT_PASSES} passes kept per file, \
          its decode on up to {threads} thread(s), one per 16 MiB frame \
          (`mothergod::MAX_CONCURRENT_DECODES`), no other measurement running \
          (`reference::measure_all`)"
@@ -267,7 +268,9 @@ fn reference_lens(name: &str, data: &[u8]) -> Result<(usize, usize, usize), Stri
 /// another with nothing else running: timed under a thread per file on 4
 /// cores, `dickens` read 0.022 MB/s against 0.104 alone (S2-A121), each
 /// file carrying a different share of oversubscription and memory
-/// contention. Second, the reference compressors, whose times nobody
+/// contention. That phase runs [`DEFAULT_PASSES`] times over the corpus,
+/// keeping each process's quickest time ([`FieldPoint::faster`]).
+/// Second, the reference compressors, whose times nobody
 /// publishes, run one thread per file and join before returning, spreading
 /// their size runs over every core. `finals_report` and `silesia_report`
 /// both call this so the measurement loop exists in exactly one place.
@@ -285,14 +288,25 @@ pub fn measure_all(
     files: &[(String, Vec<u8>)],
     mothergod_program: &Path,
 ) -> Result<Vec<FileMeasurement>, String> {
-    let timed = files
-        .iter()
-        .map(|(name, data)| {
-            println!("measuring {name} ({} bytes)...", data.len());
-            measure_mothergod(mothergod_program, Level::Best, data)
-                .map_err(|err| format!("mothergod failed on {name}: {err}"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let time_pass = |pass: usize| {
+        files
+            .iter()
+            .map(|(name, data)| {
+                println!(
+                    "measuring {name} ({} bytes), pass {pass} of {DEFAULT_PASSES}...",
+                    data.len()
+                );
+                measure_mothergod(mothergod_program, Level::Best, data)
+                    .map_err(|err| format!("mothergod failed on {name}: {err}"))
+            })
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let mut timed = time_pass(1)?;
+    for pass in 2..=DEFAULT_PASSES {
+        for (best, again) in timed.iter_mut().zip(time_pass(pass)?) {
+            *best = best.faster(again);
+        }
+    }
     let references: Vec<Result<(usize, usize, usize), String>> = std::thread::scope(|scope| {
         let handles: Vec<_> = files
             .iter()
@@ -327,6 +341,18 @@ pub fn measure_all(
         })
         .collect()
 }
+
+/// How many passes over the corpus [`measure_all`] times the default level
+/// in, each file keeping each process's quickest time (issue #2329): one
+/// timing per file published Canterbury's decode at 7.690 MB/s against
+/// 31.211 the pass before, its last three files caught by one runner
+/// stall. Whole passes rather than back-to-back repeats, so the repeats of
+/// one file sit a corpus apart: one stall of seconds covers every
+/// back-to-back repeat of a 4 KB file. Three, not more, because each pass
+/// repeats the default's whole serial phase; the [`APART`] level, the
+/// longest row of a pass, and the other levels keep one timing, as
+/// `level_row` does.
+pub const DEFAULT_PASSES: usize = 3;
 
 /// The level a finals report times apart from the default, in its own
 /// section, so that one report pass can split in two jobs (issue #1926):
@@ -537,8 +563,8 @@ pub fn apart_section(
 #[cfg(test)]
 mod tests {
     use super::{
-        GZIP_ARGS, Part, compressed_len, decode_threads, generated_at, machine_info, run_to_stdout,
-        tool_version, versions,
+        DEFAULT_PASSES, GZIP_ARGS, Part, compressed_len, decode_threads, generated_at,
+        machine_info, run_to_stdout, tool_version, versions,
     };
 
     #[test]
@@ -731,6 +757,10 @@ mod tests {
         assert!(
             info.contains("one file at a time"),
             "expected the timing shape named, got {info:?}"
+        );
+        assert!(
+            info.contains(&format!("the quickest of {DEFAULT_PASSES} passes")),
+            "expected the pass count named, got {info:?}"
         );
         let threads = decode_threads(
             std::thread::available_parallelism().map_or(0, std::num::NonZeroUsize::get),

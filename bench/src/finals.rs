@@ -34,12 +34,15 @@ pub struct FileMeasurement {
     pub xz_len: usize,
     /// Wall-clock seconds `mothergod::compress(data)` took in its own
     /// process with nothing else running (`measure_all` times one file at
-    /// a time). SPEED scorecard input (ROADMAP.md).
+    /// a time), the quickest of [`crate::reference::DEFAULT_PASSES`]
+    /// timings. SPEED scorecard input (ROADMAP.md).
     pub encode_secs: f64,
     /// Wall-clock seconds `mothergod::decompress` took on the bytes
-    /// `mothergod::compress` produced. Below-floor decode (ROADMAP.md:
-    /// `>=1 MB/s`) is a finding this report surfaces, not a check it
-    /// enforces; the speed gate (`crate::speed`) holds the hermetic cases.
+    /// `mothergod::compress` produced, the quickest of
+    /// [`crate::reference::DEFAULT_PASSES`] timings. Below-floor decode
+    /// (ROADMAP.md: `>=1 MB/s`) is a finding this report surfaces, not a
+    /// check it enforces; the speed gate (`crate::speed`) holds the
+    /// hermetic cases.
     pub decode_secs: f64,
     /// Peak resident set, KiB, of the larger of the compress and decompress
     /// processes, read by `/usr/bin/time -f %M` as the competitors' is.
