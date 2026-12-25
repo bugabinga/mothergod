@@ -42,29 +42,18 @@ HEAD_TIMEOUT = 30  # seconds for the PR's head to catch up with the push
 POLL = 5
 
 
-# The two calls whose point is the actor the session token carries: a
-# close/reopen on the workflow token re-attributes to github-actions[bot],
-# whose runs hold at the approval gate, the state this script exists to clear.
-ATTRIBUTED = (("pr", "close"), ("pr", "reopen"))
-
-
 def gh(*args):
     """Run gh on the session's credential: the sidecar's newest mint where a
-    seat runs one (#1687), else the token the session started with. Past the
-    hour mark the latter answers 401 (issue #81); a read then retries once on
-    GH_WORKFLOW_TOKEN, the job-scoped token gh-comment already rides, because
-    settling needs reads and nothing else (issue #734). The two attributed
-    writes never fall back."""
+    seat runs one (#1687), else the token the session started with. Never
+    the workflow token: a close/reopen on it re-attributes to
+    github-actions[bot], whose runs hold at the approval gate, the state
+    this script exists to clear."""
     session = dict(os.environ)
     prefer_file(session)
     proc = subprocess.run(("gh",) + args, capture_output=True, text=True, env=session)
-    fallback = session.get("GH_WORKFLOW_TOKEN", "")
-    dead = proc.returncode != 0 and ("401" in proc.stderr or "Bad credentials" in proc.stderr)
-    if dead and fallback and tuple(args[:2]) not in ATTRIBUTED:
-        env = dict(session, GH_TOKEN=fallback)
-        proc = subprocess.run(("gh",) + args, capture_output=True, text=True, env=env)
     if proc.returncode != 0:
-        hint = ("The app token expires about an hour into a session (issue #81);"
+        hint = ("The token sidecar could not mint ($RUNNER_TEMP/token-sidecar.log"
+                " says why) or the token was revoked."
                 if "401" in proc.stderr or "Bad credentials" in proc.stderr else
                 "Fix the call above, then re-run this.")
         die(f"`gh {' '.join(args)}` failed: {proc.stderr.strip()}", hint)

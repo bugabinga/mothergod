@@ -16,17 +16,18 @@ remember to apply, every time, forever, is a rule that will eventually not
 be applied; issue #138 proposed assembling the footer once instead of
 teaching five agents to type it. This is that assembly point for issue
 comments, and it closes the credential half too: it reads GH_WORKFLOW_TOKEN
-(the comments-only fallback already wired into agent-bdfl.yml, issue #81)
+(the job-scoped token every seat's workflow exposes)
 and never consults GH_ADMIN_TOKEN or an ambient GH_TOKEN, so a shell that
 exported the admin PAT for an earlier workflow-file push cannot leak it into
 a routine comment by accident.
 
 Creation (`--new`) rides the same credential for a second reason, issue #489:
-the app token expires about an hour into a session, and a run that measures
-for two hours cannot file what it learned. The workflow token has no such
-clock, so an issue filed at minute 130 lands exactly like one filed at minute
-three. That is not a fallback path with a trigger condition to remember; it
-is the only path, which is why there is nothing here to get wrong.
+the app token a session starts with expires an hour in, and a run that
+measured for two hours could not file what it learned. The workflow token
+has no such clock, so an issue filed at minute 130 lands exactly like one
+filed at minute three. That is not a fallback path with a trigger condition
+to remember; it is the only path, which is why there is nothing here to get
+wrong, and why this script needs no token sidecar (#1687).
 
 This is also the trim point for the completion-announcement opener
 (`opener.py`, PR #645): run-notice.py trims it from the Telegram notice,
@@ -88,9 +89,9 @@ list this cannot read files with a warning rather than refusing, because
 the refusal would cost the run its report.
 
 `--label` on an existing number rides the same credential, for the reason
-`--new` does: the session that leaves a verified diff past the hour has no
-token left for `gh issue edit`, and `ready-to-ship` is the label the queue
-and the heartbeat's ladder read for exactly that diff (CLAUDE.md, labels).
+`--new` does: a `gh issue edit` typed by hand rides the token the session
+started with, which answers 401 past the hour, and `ready-to-ship` is the
+label the queue and the heartbeat's ladder read (CLAUDE.md, labels).
 The 2026-10-25 maintainer posted #1621's handoff through this script and
 then got a 401 on the label, so the diff sat where only `stalled-prs`
 would find it. The labels go on after the comment, never before: a label
