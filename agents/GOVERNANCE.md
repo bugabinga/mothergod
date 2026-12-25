@@ -454,8 +454,9 @@ the newest token at any minute.
 because a session can end at any minute and takes unpushed edits with
 it. The workflow token's identity is `github-actions[bot]`, blessed
 for issue comments, issue creation and PR comments, never for pushes
-(first bullet above) and never for merges. The reviewer's runs end
-inside the hour and its `gh` rides `github.token` job-wide.
+(first bullet above) and never for merges. The reviewer runs no
+sidecar and needs none: its `gh` rides `github.token`, which lasts
+the job.
 
 Issue creation is `.github/scripts/gh-comment --new`, the only path
 (issue #489). That identity must never open a pull request, and the
