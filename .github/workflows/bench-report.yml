@@ -95,6 +95,9 @@ jobs:
       - uses: ./.github/actions/rust-ci
         with:
           checks: setup
+      # bzip3 is the one field tool the image lacks (#2274); the image's
+      # own archive pins its version, which each report's header records.
+      - run: sudo apt-get install -y --no-install-recommends bzip3
       # The commands `docs/benchmarks/README.md` "Regenerating" lists, in
       # its order, after the baseline `render_baseline_graph` draws.
       - run: cargo run -p mothergod-bench --release --bin baseline_gate -- write
@@ -127,6 +130,9 @@ jobs:
       - uses: ./.github/actions/rust-ci
         with:
           checks: setup
+      # bzip3 is the one field tool the image lacks (#2274); the image's
+      # own archive pins its version, which each report's header records.
+      - run: sudo apt-get install -y --no-install-recommends bzip3
       - run: cargo run -p mothergod-bench --release --features corpus-fetch --bin finals_report -- --apart-only
       - run: cargo run -p mothergod-bench --release --features corpus-fetch --bin silesia_report -- --apart-only
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
