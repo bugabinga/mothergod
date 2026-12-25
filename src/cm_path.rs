@@ -141,7 +141,7 @@ pub(crate) const COUNTER_LIMIT: u16 = 1023;
 /// lower (S2-A152).
 const ORDERS: [usize; 6] = [2, 3, 4, 5, 6, 8];
 
-/// Values [`Contexts::longest_seen_order`] returns: `0`, no order's slot
+/// Values [`seen_order`] returns: `0`, no order's slot
 /// has learned at the node, or one past the index into [`ORDERS`] of the
 /// longest that has.
 const ORDER_CLASSES: usize = ORDERS.len() + 1;
@@ -807,24 +807,16 @@ impl Contexts {
         }
     }
 
-    /// Each context's probability at `nibble_node` through `transform`.
-    fn map(&self, nibble_node: usize, transform: impl Fn(f64) -> f64) -> [f64; CONTEXTS] {
+    /// Each context's claimed slot at `nibble_node`, in [`CONTEXTS`] order:
+    /// the one read of the tables a node's inputs and [`seen_order`] share
+    /// (`research/JOURNAL.md` S2-A219).
+    fn slots(&self, nibble_node: usize) -> [Slot; CONTEXTS] {
         let i = nibble_node - 1;
-        let mut out = [0.0; CONTEXTS];
+        let mut out = [Slot::FRESH; CONTEXTS];
         for ((out, table), &b) in out.iter_mut().zip(&self.tables).zip(&self.claimed) {
-            *out = transform(table[b].slots[i].p());
+            *out = table[b].slots[i];
         }
         out
-    }
-
-    /// The longest of the [`ORDERS`] whose slot at `nibble_node` has learned
-    /// a bit, as one of [`ORDER_CLASSES`]: paq8's mixer context, how much
-    /// history the hashed orders hold here.
-    fn longest_seen_order(&self, nibble_node: usize) -> usize {
-        (0..ORDERS.len())
-            .rev()
-            .find(|&i| self.tables[i][self.claimed[i]].slots[nibble_node - 1].count() > 0)
-            .map_or(0, |i| i + 1)
     }
 
     fn update(&mut self, nibble_node: usize, bit: bool) {
@@ -832,6 +824,16 @@ impl Contexts {
             table[b].slots[nibble_node - 1].update(bit);
         }
     }
+}
+
+/// The longest of the [`ORDERS`] whose slot in `slots`, a node's
+/// [`Contexts::slots`], has learned a bit, as one of [`ORDER_CLASSES`]:
+/// paq8's mixer context, how much history the hashed orders hold here.
+fn seen_order(slots: &[Slot; CONTEXTS]) -> usize {
+    (0..ORDERS.len())
+        .rev()
+        .find(|&i| slots[i].count() > 0)
+        .map_or(0, |i| i + 1)
 }
 
 /// The five calibration tables after the outer mixer, lpaq1's APM stage
@@ -1017,13 +1019,18 @@ impl CmPath {
             if nibble_node == 1 {
                 contexts.claim_nibble(&hashes, node);
             }
-            inputs[2..2 + CONTEXTS].copy_from_slice(&contexts.map(nibble_node, logistic::stretch));
-            // Each probability less one half, times [`LINEAR_SCALE`].
-            inputs[2 + CONTEXTS..INPUTS - 1]
-                .copy_from_slice(&contexts.map(nibble_node, |p| (p - 0.5) * LINEAR_SCALE));
+            let slots = contexts.slots(nibble_node);
+            // Each context's probability twice: stretched, then less one
+            // half, times [`LINEAR_SCALE`].
+            let (stretched, linear) = inputs[2..INPUTS - 1].split_at_mut(CONTEXTS);
+            for ((s, l), slot) in stretched.iter_mut().zip(linear).zip(slots) {
+                let p = slot.p();
+                *s = logistic::stretch(p);
+                *l = (p - 0.5) * LINEAR_SCALE;
+            }
             inputs[INPUTS - 1] = BIAS;
 
-            let seen_order = contexts.longest_seen_order(nibble_node);
+            let seen_order = seen_order(&slots);
             let set = (seen_order * MATCH_CLASSES + match_class(bucket)) * 2
                 + usize::from(node >= NIBBLE_NODES);
             let w = &mut weights[set];
