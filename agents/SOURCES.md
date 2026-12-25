@@ -151,6 +151,13 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2026-12-25: Theo (t3.gg), "It finally happened..."
+  (https://youtu.be/4I3xRJ5xwtA). REJECTED: an essay on developer
+  labor with no model or tooling claim to test. Its one craft rule,
+  build a system the second time a prompt repeats, is the lens
+  ADR-0086 suspended until 0.1, because here the guards it built
+  outgrew the product: a slip that costs a retry and no red is left
+  alone.
 - 2026-12-24: Theo (t3.gg), "Opus is back on top?"
   (https://youtu.be/ezKv7ToxU60). REJECTED: an Opus 5.6 and Sonnet 5.6
   launch read as a reason to reorder seats, because the ladders name
