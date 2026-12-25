@@ -11744,7 +11744,9 @@ record.
   1.6x (#2266), full record in its own entry.
   Those frames decoded up to four at once in `decompress_bounded` are
   accepted in S2-A214, decoder only: 1.7x to 2.2x on `mozilla` at the
-  default level and `-1`, `-4` not timed, full record in its own entry.
+  default level and `-1`, full record in its own entry. Its `-4` cost is
+  read in S2-A217: 2.5x faster on four full frames for 379 MB more peak,
+  full record in its own entry.
   Shorter frames at the default level, charter #2273, are rejected in
   S2-R57: 4 MiB reads 0.49 to 0.51 of xz -9e's Silesia decode rate and
   fails rung 1, full record in its own entry.
@@ -14265,7 +14267,8 @@ record.
   **Not measured:** `-4`, whose four files take about 2.5 hours to
   encode; there each concurrent decode holds about 127 MB (S2-A212), so
   four add about 380 MB over a serial decode, arithmetic and not a
-  reading, and S2-R56's 1.39x contention applies. Also not measured:
+  reading when written, read since in S2-A217 as 370,416 KiB on four
+  full frames, and S2-R56's 1.39x contention applies. Also not measured:
   Silesia's aggregate rate, which the next report pass reads; a CPU
   other than this one; why `mozilla`, three frames of 16 MiB and one of
   0.85 MiB, gains 1.8x of about 3x at `-3`, whether unequal frame costs
@@ -14522,3 +14525,47 @@ record.
   other than this one; spread beyond one run per build and file; the
   margin's sealed and Silesia readings at any other value, by design.
   `research/progress.jsonl` it500.
+- S2-A217 | ACCEPTED | Issue #2285, the reading S2-A214 left as
+  arithmetic: four concurrent `-4` decodes in `decompress_bounded`.
+  Hypothesis: each concurrent decode holds its own `Method::Cm` model,
+  about 127 MB (S2-A212), so a stream of four full 16 MiB `-4` frames
+  peaks about 380 MB above its serial decode, and the cap of four
+  (`MAX_CONCURRENT_DECODES`) bounds the rise. | Mechanism: a measurement,
+  no source change. The runs were taken for #2281 (issue #2272) and its
+  review and lived only in `CHANGELOG.md` and a PR body until this entry.
+  Each 16 MiB piece was compressed with `bench_child --child compress 4`
+  and the pieces concatenated, the stream `compress` cuts, because each
+  frame restarts its models (ADR-0067). The stream was decoded with
+  `bench_child --child decompress` (`mothergod::decompress`) under
+  `5635234`, before #2270, and `91abfa0`, #2281's head, one round each,
+  `/usr/bin/time -f %M`, both outputs `cmp`-identical to the input. Two
+  inputs of 67,108,864 bytes, four frames each. A: Silesia `mozilla`'s
+  three full 16 MiB pieces, then `webster`'s first 16 MiB, both `.bz2`
+  checked against their `bench/corpus.toml` SHA-256, stream 14,340,015
+  bytes, Intel Xeon 6975P-C 4 cores (#2281's author). B: the first 64 MiB
+  of `/usr/bin/*` then `/usr/lib/x86_64-linux-gnu/*.so*`, stream
+  14,139,124 bytes, a 4-core runner whose CPU model was not recorded
+  (#2281's reviewer, issue #2285):
+
+  | input | build | wall s | user s | peak KiB |
+  |---|---|---|---|---|
+  | A | `5635234` | 320.10 | 319.83 | 206,140 |
+  | A | `91abfa0` | 124.49 | 483.35 | 576,556 |
+  | B | `5635234` | 389.37 | n/a | 205,696 |
+  | B | `91abfa0` | 155.36 | n/a | 577,068 |
+
+  The peak rises **370,416 KiB (379 MB)** on A and 371,372 KiB (380 MB)
+  on B: 123,472 and 123,791 KiB per frame past the first, 126 MB each,
+  against S2-A212's 127 MB a model. Wall falls 2.57x on A and 2.51x on
+  B. | Verdict: **accepted** as a reading; no frame, `FORMAT_VERSION` or
+  ratio moves. S2-A214's three extra models at 127 MB, 381 MB, hold
+  within 0.5% on both inputs, so the rise is the models and nothing else
+  of size. User time on A is 1.51x the serial decode's, so a `-4` decode
+  sharing four cores runs slower than alone, beside S2-R56's 1.39x for
+  four processes on an AMD EPYC 9V74; whether that contention or unequal
+  frame costs hold the wall at 2.57x of a possible 4x is not isolated. |
+  **Not measured:** `decompress_to_writer`, and so `mothergod -d`, at
+  `-4` (S2-A215's clause), whose look-ahead holds the same four models
+  plus three outputs; Silesia's aggregate `-4` decode rate, which the
+  next report pass reads; user time on B; run-to-run spread, one round
+  per build; any CPU but these. `research/progress.jsonl` it501.
