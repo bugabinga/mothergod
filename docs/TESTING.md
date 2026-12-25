@@ -449,6 +449,13 @@ The decoder's contract: **never panic, never overallocate, on any input.**
   next (`baseline::REACH_CASES`, issue #1434, `research/JOURNAL.md`
   S2-A137): the others sit inside the standard reach and cannot feel a
   reach-class change.
+- The same invocation gates decode cost (issue #907): the instructions
+  `mothergod::decompress` executes per decoded byte on the gate cases,
+  counted under valgrind's callgrind, past `speed::MAX_SLOWDOWN` of
+  `speed::BASELINE_DECODE_COST`. A count, not a time, is one number on
+  every runner CPU (issue #1184), so this red is real too; an accepted
+  slowdown moves the constant in the same PR with the reason in the body.
+  It is not a rate: the finals pass stays the decode speed of record.
 - The held-out finals reports (`docs/benchmarks/canterbury.md`,
   `docs/benchmarks/silesia.md`) are not checked by `baseline_gate`: they
   fetch real corpora over the network, too slow and non-hermetic for every

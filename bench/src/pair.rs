@@ -289,7 +289,7 @@ mod tests {
             "bench speed pair: decode seconds 1.5 over 10 bytes at -5",
             "bench speed pair: decode seconds 1.5 over 10 bytes at -44",
             "bench speed pair: decode seconds 1.5 over 10 at -4",
-            "bench speed gate: decode cost 99.50 calibration steps/byte on A",
+            "bench speed gate: decode cost 459.05 instructions/byte, 252477751 over 550000 bytes",
             "unknown mode \"decode-seconds\"",
         ] {
             assert_eq!(parse_seconds_line(line), None, "{line}");
