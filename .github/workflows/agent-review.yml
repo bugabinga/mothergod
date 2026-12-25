@@ -117,10 +117,13 @@ jobs:
           If a human wants this held, convert it back and say so on the thread. This job only ever touches bot-authored PRs.
           MSG
 
+  # Dependabot is skipped by the PR's author, never the event's actor: a
+  # rescue's `gh pr update-branch` makes claude[bot] the actor on
+  # dependabot's PR, and the action refuses that pair red (run 51692111107).
   review:
     if: github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]'
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
