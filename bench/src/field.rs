@@ -1,7 +1,8 @@
 //! The field around the pinned ratio rungs (issue #1340): every level of
-//! `gzip`, `zstd` and `xz`, plus `bzip2 -9` and `brotli -q 11` (issue
-//! #2274), each measured as one process at a time for compressed size,
-//! encode and decode wall-clock, and peak resident set.
+//! `gzip`, `zstd` and `xz`, plus one level each of `bzip2`, `brotli` and
+//! `bzip3` ([`single_level`], issue #2274), each measured as one process at
+//! a time for compressed size, encode and decode wall-clock, and peak
+//! resident set.
 //!
 //! [`crate::reference`] keeps the three rungs `research/corpus/POLICY.md`
 //! pins (`gzip -9`, `zstd -19`, `xz -9e`) as sizes only. This module is the
@@ -42,6 +43,9 @@ pub enum Tool {
     Bzip2,
     /// `brotli`, quality 11 alone, default window.
     Brotli,
+    /// `bzip3`, its default 16 MiB block alone, typed so a changed default
+    /// cannot move the row; one thread, its default.
+    Bzip3,
 }
 
 impl Tool {
@@ -54,6 +58,7 @@ impl Tool {
             Tool::Xz => "xz",
             Tool::Bzip2 => "bzip2",
             Tool::Brotli => "brotli",
+            Tool::Bzip3 => "bzip3",
         }
     }
 }
@@ -92,11 +97,22 @@ impl Competitor {
     }
 }
 
+/// The field's tools that enter at one level alone: `bzip2 -9`, `brotli -q
+/// 11` and `bzip3 -b 16`, the one level each that JOURNAL S2-A203 read on a
+/// frontier of a final (issue #2274). Their other levels were never read,
+/// and each would cost the pass a row on every file.
+#[must_use]
+pub fn single_level() -> [Competitor; 3] {
+    [
+        Competitor::new(Tool::Bzip2, "-9", false),
+        Competitor::new(Tool::Brotli, "-q 11", false),
+        Competitor::new(Tool::Bzip3, "-b 16", false),
+    ]
+}
+
 /// The field, in tool then ascending level order: every level of gzip (1
 /// to 9), zstd (1 to 22, `--ultra` from 20) and xz (0 to 9, then 9e), then
-/// `bzip2 -9` and `brotli -q 11`. The last two are the one level each that
-/// JOURNAL S2-A203 read on a frontier of a final (issue #2274); their other
-/// levels were never read, and each would cost the pass a row on every file.
+/// [`single_level`].
 #[must_use]
 pub fn competitors() -> Vec<Competitor> {
     let gzip = (1..=9).map(|n| Competitor::new(Tool::Gzip, &format!("-{n}"), false));
@@ -105,11 +121,7 @@ pub fn competitors() -> Vec<Competitor> {
         .map(|n| format!("-{n}"))
         .chain(["-9e".to_string()])
         .map(|option| Competitor::new(Tool::Xz, &option, false));
-    let single = [
-        Competitor::new(Tool::Bzip2, "-9", false),
-        Competitor::new(Tool::Brotli, "-q 11", false),
-    ];
-    gzip.chain(zstd).chain(xz).chain(single).collect()
+    gzip.chain(zstd).chain(xz).chain(single_level()).collect()
 }
 
 /// What [`measure`] reads off one competitor on one input.
@@ -424,9 +436,9 @@ mod tests {
     }
 
     #[test]
-    fn competitors_lists_every_level_of_three_tools_and_one_of_two() {
+    fn competitors_lists_every_level_of_three_tools_and_one_of_three() {
         let labels: Vec<String> = competitors().iter().map(super::Competitor::label).collect();
-        assert_eq!(labels.len(), 9 + 22 + 11 + 1 + 1);
+        assert_eq!(labels.len(), 9 + 22 + 11 + 1 + 1 + 1);
         for expected in [
             "gzip -1",
             "gzip -9",
@@ -436,6 +448,7 @@ mod tests {
             "xz -9e",
             "bzip2 -9",
             "brotli -q 11",
+            "bzip3 -b 16",
         ] {
             assert!(labels.iter().any(|l| l == expected), "missing {expected}");
         }
@@ -504,8 +517,9 @@ mod tests {
         assert_eq!(second.faster(first), expected);
     }
 
-    // GNU time and the reference compressors are a Linux CI image's, not
-    // Android's toolbox (#618) or the macOS and Windows lanes'.
+    // GNU time and the field's tools are on the Linux CI lanes, bzip3
+    // installed by `.github/actions/rust-ci` and the rest the image's; not
+    // on Android's toolbox (#618) or the macOS and Windows lanes.
     #[test]
     #[cfg_attr(
         not(target_os = "linux"),
@@ -521,6 +535,7 @@ mod tests {
             "xz -0",
             "bzip2 -9",
             "brotli -q 11",
+            "bzip3 -b 16",
         ] {
             let competitor = all.iter().find(|c| c.label() == label).expect(label);
             let point = measure(competitor, &data).unwrap_or_else(|err| panic!("{label}: {err}"));

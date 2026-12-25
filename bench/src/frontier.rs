@@ -12,7 +12,7 @@
 //! same row as columns, not as a second plane.
 
 use crate::baseline::bits_per_byte;
-use crate::field::{FieldPoint, Tool};
+use crate::field::{FieldPoint, Tool, single_level};
 use crate::finals::{FileMeasurement, mb_per_sec};
 use crate::graph::escape_markdown_cell;
 use std::fmt::Write as _;
@@ -91,8 +91,14 @@ impl Row {
 }
 
 /// What the frontier headings call [`crate::field::competitors`], as a
-/// reader names it. Prose, so a test holds it to the tools the list holds.
-const FIELD: &str = "every level of gzip, zstd and xz, bzip2 -9 and brotli -q 11";
+/// reader names it: the three every-level tools as prose a test holds to
+/// the list, then [`single_level`]'s rows by their labels. The destructure
+/// stops the build when that list's length changes, so the sentence moves
+/// with it.
+fn field_name() -> String {
+    let [first, second, third] = single_level().map(|competitor| competitor.label());
+    format!("every level of gzip, zstd and xz, {first}, {second} and {third}")
+}
 
 /// The field row the default level's rates are read against (issue #1921):
 /// release 0.1 waits on the default encoding and decoding at a share of this
@@ -320,8 +326,9 @@ fn neighbour_lines(out: &mut String, row: &Row, of: &str, field: &[Row]) {
 /// row directly.
 #[must_use]
 pub fn format_section(mothergod: &Row, others: &[Row], field: &[Row]) -> String {
+    let field_name = field_name();
     format!(
-        "\n## Frontier: {FIELD} beside mothergod\n\n\
+        "\n## Frontier: {field_name} beside mothergod\n\n\
          Each row sums this corpus's files. Every process ran one at a time, \
          on the machine named above, from a file on stdin: encode and decode \
          MB/s are total bytes over total wall-clock seconds, and peak MiB is \
@@ -369,8 +376,9 @@ pub fn format_level_section(level: &Row, field: &[Row], machine: Machine<'_>) ->
              this section's rows only: {description}"
         ),
     };
+    let field_name = field_name();
     format!(
-        "\n## Frontier of {label}: {FIELD} beside it\n\n\
+        "\n## Frontier of {label}: {field_name} beside it\n\n\
          Each row sums this corpus's files and was timed as the section above \
          describes, {timed}. `{label}` is timed apart from the default level \
          because it is the pass's longest row, and the default's share lines \
@@ -383,8 +391,8 @@ pub fn format_level_section(level: &Row, field: &[Row], machine: Machine<'_>) ->
 #[cfg(test)]
 mod tests {
     use super::{
-        FIELD, Machine, Neighbours, Row, SPEED_REFERENCE, format_level_section, format_level_table,
-        format_section, format_table, neighbours, rows_to_retime, speed_shares,
+        Machine, Neighbours, Row, SPEED_REFERENCE, field_name, format_level_section,
+        format_level_table, format_section, format_table, neighbours, rows_to_retime, speed_shares,
     };
     use crate::field::{FieldPoint, Tool};
     use crate::finals::FileMeasurement;
@@ -719,9 +727,14 @@ best level at least as fast as mothergod -4: xz -9e
 
     #[test]
     fn the_heading_names_every_tool_of_the_field() {
+        let name = field_name();
+        assert_eq!(
+            name,
+            "every level of gzip, zstd and xz, bzip2 -9, brotli -q 11 and bzip3 -b 16"
+        );
         for competitor in crate::field::competitors() {
             let tool = competitor.tool.command();
-            assert!(FIELD.contains(tool), "{FIELD:?} omits {tool}");
+            assert!(name.contains(tool), "{name:?} omits {tool}");
         }
     }
 

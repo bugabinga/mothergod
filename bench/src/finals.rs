@@ -60,10 +60,10 @@ pub struct Versions {
     pub zstd: String,
     /// `xz --version`'s first line.
     pub xz: String,
-    /// `bzip2 --version`'s first line: a frontier row, not a ratio column.
-    pub bzip2: String,
-    /// `brotli --version`'s first line: a frontier row, not a ratio column.
-    pub brotli: String,
+    /// Each of [`crate::field::single_level`] as `(label, version)`: the
+    /// row's label, `bzip2 -9`, and its tool's `--version` first line. A
+    /// frontier row, not a ratio column.
+    pub single_level: Vec<(String, String)>,
 }
 
 /// The report-header facts that aren't the corpus or the measurements
@@ -151,6 +151,12 @@ pub fn format_report(
     let mut ordered: Vec<&FileMeasurement> = measurements.iter().collect();
     ordered.sort_by(|a, b| a.name.cmp(&b.name));
 
+    let single_level = versions
+        .single_level
+        .iter()
+        .map(|(label, version)| format!("`{version}` ({label})"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut out = String::new();
     writeln!(
         out,
@@ -167,8 +173,8 @@ pub fn format_report(
          (`research/corpus/POLICY.md`'s held-out finals, fetched and \
          pin-verified by `bench::corpus`, never committed). Reference \
          compressors, versions as actually run: `{}` (gzip -9), `{}` \
-         (zstd -19), `{}` (xz -9e), and the frontier's other two tools \
-         `{}` (bzip2 -9) and `{}` (brotli -q 11); \
+         (zstd -19), `{}` (xz -9e), and the frontier's other tools \
+         {single_level}; \
          `research/corpus/POLICY.md` pins the flags, not the installed \
          binary, so this line is the version record CLAUDE.md rule 4 asks \
          for. `regret` is mothergod's \
@@ -178,7 +184,7 @@ pub fn format_report(
          The `mothergod encode MB/s`/`mothergod decode MB/s` columns are \
          indicative of this one machine only, not a cross-machine claim: \
          {machine}.\n",
-        versions.gzip, versions.zstd, versions.xz, versions.bzip2, versions.brotli
+        versions.gzip, versions.zstd, versions.xz
     )
     .expect("writing to a String never fails");
 
@@ -265,9 +271,16 @@ mod tests {
             gzip: "gzip 1.12".to_string(),
             zstd: "*** Zstandard CLI (64-bit) v1.5.7 ***".to_string(),
             xz: "xz (XZ Utils) 5.4.5".to_string(),
-            bzip2: "bzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019."
-                .to_string(),
-            brotli: "brotli 1.2.0".to_string(),
+            single_level: [
+                (
+                    "bzip2 -9",
+                    "bzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019.",
+                ),
+                ("brotli -q 11", "brotli 1.2.0"),
+                ("bzip3 -b 16", "bzip3 1.5.3"),
+            ]
+            .map(|(label, version)| (label.to_string(), version.to_string()))
+            .into(),
         })
     }
 
@@ -310,7 +323,7 @@ mod tests {
         assert!(report.contains("v1.5.7"));
         assert!(report.contains("5.4.5"));
         assert!(report.contains("Version 1.0.8, 13-Jul-2019.` (bzip2 -9)"));
-        assert!(report.contains("`brotli 1.2.0` (brotli -q 11)"));
+        assert!(report.contains("`brotli 1.2.0` (brotli -q 11), `bzip3 1.5.3` (bzip3 -b 16); "));
     }
 
     #[test]
