@@ -14781,7 +14781,8 @@ record.
   20 order tables are 80 MiB (`ORDER_BUCKET_BITS` 16, 64-byte buckets).
   Hypothesis: at 2^14 buckets the tables are 20 MiB, under this host's
   32 MiB L3, so the claims hit cache and `-4` decodes faster at a train
-  cost near S2-A138's +0.0000515 for the same halving. | Mechanism:
+  cost near S2-A138's it239, +0.0000515 for the same quartering at
+  `CASE_LEN` on an older model. | Mechanism:
   `ORDER_BUCKET_BITS` 16 to 14, one constant, reverted with this verdict.
   | Measured, main `7caa5d0`, version 30, rustc 1.101.0, release, AMD
   EPYC 7763 4 cores, 32 MiB L3. Train at `CASE_LEN`, `baseline_gate
@@ -14804,17 +14805,18 @@ record.
   `mothergod -4` through the CLI on two local samples: 1,781,905 bytes
   of `cat src/*.rs src/*/*.rs docs/*.md research/JOURNAL.md`, frame
   351,057 to 363,703 (+3.60%), decode user 8.30, 8.22, 8.24 to 7.58,
-  7.56, 7.58 s (-8.4%), encode 40.30 to 39.11 s; the first 4,194,304
-  bytes of `cat /usr/lib/x86_64-linux-gnu/*.so*`, frame 299,490 to
-  304,312 (+1.61%), decode 17.17, 17.38, 17.03 to 15.87, 16.02, 15.93 s
-  (-7.4%), encode 62.04 to 58.96 s; peak RSS of decode 129 to 67 MiB.
+  7.56, 7.58 s (-8.0%, median over median), encode 40.30 to 39.11 s; the
+  first 4,194,304 bytes of `cat /usr/lib/x86_64-linux-gnu/*.so*`, frame
+  299,490 to 304,312 (+1.61%), decode 17.17, 17.38, 17.03 to 15.87,
+  16.02, 15.93 s (-7.2%), encode 62.04 to 58.96 s; peak RSS of decode 129
+  to 67 MiB.
   Every frame decodes to its input. | Verdict: **rejected**, no code.
   Four times smaller tables, the size where they fit this L3, buy about
   1.08x of decode and 1.03x to 1.05x of encode once the input fills them,
   and cost 1.6% to 3.6% of size there; the bar needs 3.1x on decode and
   5.7x on encode on Silesia (the pass generated at `27bd81d`). Train at
-  `CASE_LEN` does not see the trade: the same halving reads -0.000015
-  there and +0.001676 at 4 MiB, and S2-A138's halvings were priced at
+  `CASE_LEN` does not see the trade: the same quartering reads -0.000015
+  there and +0.001676 at 4 MiB, and S2-A138's table sizes were priced at
   that length alone; why the short cases miss it is not measured. Two
   findings for later tries: a table-size change needs `--len` past
   `CASE_LEN` to price, and
