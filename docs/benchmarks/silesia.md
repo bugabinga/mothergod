@@ -2,77 +2,79 @@
 
 # Silesia held-out-final snapshot
 
-As of 2026-12-24T07:23:20Z. Corpus: sun.aei.polsl.pl/~sdeor/corpus, 12 files pinned by URL + SHA-256 in `bench/corpus.toml` (`research/corpus/POLICY.md`'s held-out finals, fetched and pin-verified by `bench::corpus`, never committed). Reference compressors, versions as actually run: `gzip 1.14` (gzip -9), `*** Zstandard CLI (64-bit) v1.6.0, by Yann Collet ***` (zstd -19), `xz (XZ Utils) 5.8.3` (xz -9e); `research/corpus/POLICY.md` pins the flags, not the installed binary, so this line is the version record CLAUDE.md rule 4 asks for. `regret` is mothergod's bits/byte minus the stronger (lower) of zstd/xz on the same file, positive meaning mothergod does worse (`research/corpus/POLICY.md`, "Growing the corpus").
+As of 2026-12-25T01:26:48Z. Corpus: sun.aei.polsl.pl/~sdeor/corpus, 12 files pinned by URL + SHA-256 in `bench/corpus.toml` (`research/corpus/POLICY.md`'s held-out finals, fetched and pin-verified by `bench::corpus`, never committed). Reference compressors, versions as actually run: `gzip 1.14` (gzip -9), `*** Zstandard CLI (64-bit) v1.6.0, by Yann Collet ***` (zstd -19), `xz (XZ Utils) 5.8.3` (xz -9e), and the frontier's other two tools `bzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019.` (bzip2 -9) and `brotli 1.2.0` (brotli -q 11); `research/corpus/POLICY.md` pins the flags, not the installed binary, so this line is the version record CLAUDE.md rule 4 asks for. `regret` is mothergod's bits/byte minus the stronger (lower) of zstd/xz on the same file, positive meaning mothergod does worse (`research/corpus/POLICY.md`, "Growing the corpus").
 
-The `mothergod encode MB/s`/`mothergod decode MB/s` columns are indicative of this one machine only, not a cross-machine claim: AMD EPYC 9V74 80-Core Processor, 4 logical core(s), CI runner, mothergod timed one file at a time, no other measurement running (`reference::measure_all`).
+The `mothergod encode MB/s`/`mothergod decode MB/s` columns are indicative of this one machine only, not a cross-machine claim: AMD EPYC 7763 64-Core Processor, 4 logical core(s), CI runner, mothergod timed one file at a time, its decode on up to 4 thread(s), one per 16 MiB frame (`mothergod::MAX_CONCURRENT_DECODES`), no other measurement running (`reference::measure_all`).
 
 | file | bytes | mothergod b/B | gzip -9 b/B | zstd -19 b/B | xz -9e b/B | regret | mothergod encode MB/s | mothergod decode MB/s |
 |---|---|---|---|---|---|---|---|---|
-| `dickens` | 10192446 | 2.263032 | 3.023270 | 2.236908 | 2.222210 | +0.040822 | 1.360 | 42.767 |
-| `mozilla` | 51220480 | 2.382763 | 2.966647 | 2.354007 | 2.089203 | +0.293560 | 1.610 | 25.432 |
-| `mr` | 9970564 | 2.406717 | 2.947827 | 2.492727 | 2.208020 | +0.198698 | 1.722 | 31.145 |
-| `nci` | 33553445 | 0.455615 | 0.712303 | 0.396976 | 0.345545 | +0.110070 | 1.697 | 104.382 |
-| `ooffice` | 6152192 | 2.911005 | 4.018644 | 3.374897 | 3.156250 | -0.245245 | 1.578 | 23.916 |
-| `osdb` | 10085684 | 2.325312 | 2.947812 | 2.459071 | 2.256318 | +0.068994 | 1.559 | 24.543 |
-| `reymont` | 6627202 | 1.627457 | 2.198003 | 1.627790 | 1.588121 | +0.039336 | 1.355 | 56.757 |
-| `samba` | 21606400 | 1.519233 | 2.002468 | 1.442045 | 1.384602 | +0.134632 | 1.549 | 40.576 |
-| `sao` | 7251944 | 5.376799 | 5.876534 | 5.516398 | 4.882191 | +0.494608 | 1.442 | 10.760 |
-| `webster` | 41458703 | 1.713700 | 2.327447 | 1.674863 | 1.614846 | +0.098853 | 1.421 | 47.429 |
-| `x-ray` | 8474240 | 4.439726 | 5.699822 | 4.842749 | 4.239929 | +0.199797 | 1.541 | 23.163 |
-| `xml` | 5345280 | 0.700618 | 0.991200 | 0.678294 | 0.650892 | +0.049726 | 1.928 | 92.387 |
-| **aggregate (12 files)** | 211938580 | **1.985369** | **2.552887** | **1.996629** | **1.829062** | **+0.156307** | **1.552** | **34.276** |
+| `dickens` | 10192446 | 2.263032 | 3.023270 | 2.236908 | 2.222210 | +0.040822 | 1.220 | 40.952 |
+| `mozilla` | 51220480 | 2.382763 | 2.966647 | 2.354007 | 2.089203 | +0.293560 | 1.224 | 37.722 |
+| `mr` | 9970564 | 2.406717 | 2.947827 | 2.492727 | 2.208020 | +0.198698 | 1.315 | 28.192 |
+| `nci` | 33553445 | 0.455615 | 0.712303 | 0.396976 | 0.345545 | +0.110070 | 1.272 | 169.454 |
+| `ooffice` | 6152192 | 2.911005 | 4.018644 | 3.374897 | 3.156250 | -0.245245 | 1.366 | 22.048 |
+| `osdb` | 10085684 | 2.325312 | 2.947812 | 2.459071 | 2.256318 | +0.068994 | 1.412 | 22.538 |
+| `reymont` | 6627202 | 1.627457 | 2.198003 | 1.627790 | 1.588121 | +0.039336 | 1.168 | 54.644 |
+| `samba` | 21606400 | 1.519233 | 2.002468 | 1.442045 | 1.384602 | +0.134632 | 1.210 | 41.723 |
+| `sao` | 7251944 | 5.376799 | 5.876534 | 5.516398 | 4.882191 | +0.494608 | 1.155 | 9.387 |
+| `webster` | 41458703 | 1.713700 | 2.327447 | 1.674863 | 1.614846 | +0.098853 | 1.223 | 87.919 |
+| `x-ray` | 8474240 | 4.439726 | 5.699822 | 4.842749 | 4.239929 | +0.199797 | 1.300 | 21.278 |
+| `xml` | 5345280 | 0.700618 | 0.991200 | 0.678294 | 0.650892 | +0.049726 | 1.270 | 93.089 |
+| **aggregate (12 files)** | 211938580 | **1.985369** | **2.552887** | **1.996629** | **1.829062** | **+0.156307** | **1.245** | **40.571** |
 
-## Frontier: every level of gzip, zstd and xz beside mothergod
+## Frontier: every level of gzip, zstd and xz, bzip2 -9 and brotli -q 11 beside mothergod
 
-Each row sums this corpus's files. Every process ran one at a time, on the machine named above, from a file on stdin: encode and decode MB/s are total bytes over total wall-clock seconds, and peak MiB is the largest resident set of any one process (`/usr/bin/time -f %M`). The speed axis of the neighbour lines is encode MB/s (issue #1340). A gzip, zstd or xz row reading more than 2x slower to encode or 1.5x slower to decode than the faster adjacent level of its tool was timed again, and keeps each process's quicker time (issue #2069). `mothergod` is the default level, `-3`; the other bold rows are the other levels, each with its own neighbour lines (issue #1708), and the level timed apart has its own section below (issues #1824, #1926). The last two lines are the default level's encode and decode MB/s over xz -9e's in this run (issue #1921).
+Each row sums this corpus's files. Every process ran one at a time, on the machine named above, from a file on stdin: encode and decode MB/s are total bytes over total wall-clock seconds, and peak MiB is the largest resident set of any one process (`/usr/bin/time -f %M`). The speed axis of the neighbour lines is encode MB/s (issue #1340). A row reading more than 2x slower to encode or 1.5x slower to decode than the faster adjacent level of its tool, or the one level of its tool, was timed again, and keeps each process's quicker time (issues #2069, #2295). `mothergod` is the default level, `-3`; the other bold rows are the other levels, each with its own neighbour lines (issue #1708), and the level timed apart has its own section below (issues #1824, #1926). The last two lines are the default level's encode and decode MB/s over xz -9e's in this run (issue #1921).
 
 | level | b/B | encode MB/s | decode MB/s | peak MiB |
 |---|---|---|---|---|
-| xz -9e | 1.829062 | 2.122 | 124.493 | 568.1 |
-| xz -9 | 1.841876 | 2.680 | 114.607 | 568.0 |
-| xz -8 | 1.842355 | 2.607 | 122.491 | 432.9 |
-| xz -7 | 1.849099 | 2.668 | 124.393 | 289.1 |
-| xz -6 | 1.865029 | 3.760 | 150.333 | 274.2 |
-| xz -5 | 1.893817 | 4.268 | 150.889 | 274.2 |
-| xz -4 | 1.976153 | 7.023 | 172.458 | 251.8 |
-| zstd -22 | 1.976546 | 1.905 | 491.842 | 773.5 |
-| zstd -21 | 1.977118 | 2.292 | 506.408 | 388.2 |
-| zstd -20 | 1.981057 | 2.636 | 514.499 | 227.1 |
-| **mothergod** | **1.985369** | **1.552** | **34.276** | **897.7** |
-| zstd -19 | 1.996628 | 2.657 | 575.286 | 142.9 |
-| zstd -18 | 2.013554 | 3.578 | 593.943 | 110.8 |
-| zstd -17 | 2.046866 | 4.333 | 632.138 | 110.6 |
-| zstd -16 | 2.086878 | 5.562 | 672.223 | 90.4 |
-| xz -3 | 2.110282 | 11.396 | 176.372 | 187.8 |
-| xz -2 | 2.150404 | 24.129 | 214.314 | 103.7 |
-| zstd -15 | 2.152069 | 6.735 | 645.583 | 122.6 |
-| zstd -14 | 2.166257 | 10.390 | 678.537 | 106.6 |
-| zstd -13 | 2.181517 | 14.102 | 704.452 | 90.6 |
-| zstd -12 | 2.190593 | 29.399 | 681.068 | 98.9 |
-| zstd -11 | 2.192575 | 33.385 | 684.501 | 78.5 |
-| **mothergod -2** | **2.196000** | **4.545** | **30.853** | **837.6** |
-| zstd -10 | 2.208055 | 49.352 | 680.766 | 78.4 |
-| xz -1 | 2.216379 | 47.281 | 276.799 | 56.2 |
-| zstd -9 | 2.233935 | 65.929 | 667.763 | 68.8 |
-| zstd -8 | 2.258012 | 70.185 | 722.936 | 44.8 |
-| zstd -7 | 2.279936 | 87.574 | 691.055 | 44.7 |
-| zstd -6 | 2.315841 | 99.550 | 717.432 | 42.3 |
-| **mothergod -1** | **2.372341** | **6.888** | **30.662** | **358.7** |
-| zstd -5 | 2.372480 | 131.965 | 689.699 | 42.1 |
-| xz -0 | 2.377017 | 69.261 | 276.032 | 20.5 |
-| zstd -4 | 2.455817 | 212.369 | 691.800 | 41.7 |
-| zstd -3 | 2.499461 | 238.253 | 692.616 | 40.5 |
-| gzip -9 | 2.552887 | 12.190 | 308.441 | 2.1 |
-| gzip -8 | 2.554659 | 15.705 | 309.889 | 2.1 |
-| gzip -7 | 2.564150 | 24.347 | 297.319 | 2.1 |
-| gzip -6 | 2.575384 | 30.529 | 311.496 | 2.1 |
-| gzip -5 | 2.609960 | 47.625 | 298.969 | 2.1 |
-| zstd -2 | 2.619358 | 319.191 | 726.434 | 24.4 |
-| gzip -4 | 2.681722 | 72.127 | 290.448 | 2.1 |
-| gzip -3 | 2.757010 | 71.716 | 293.455 | 2.1 |
-| zstd -1 | 2.765967 | 385.165 | 808.984 | 14.7 |
-| gzip -2 | 2.835235 | 101.034 | 289.199 | 2.1 |
-| gzip -1 | 2.920342 | 114.785 | 272.205 | 2.1 |
+| xz -9e | 1.829062 | 1.850 | 103.035 | 567.8 |
+| xz -9 | 1.841876 | 2.366 | 104.630 | 567.8 |
+| xz -8 | 1.842355 | 2.357 | 102.676 | 432.9 |
+| xz -7 | 1.849099 | 2.443 | 105.676 | 289.2 |
+| xz -6 | 1.865029 | 3.376 | 130.606 | 274.3 |
+| brotli -q 11 | 1.870903 | 0.519 | 229.057 | 238.3 |
+| xz -5 | 1.893817 | 4.008 | 129.301 | 274.3 |
+| xz -4 | 1.976153 | 5.945 | 143.508 | 251.8 |
+| zstd -22 | 1.976546 | 1.798 | 435.655 | 773.4 |
+| zstd -21 | 1.977118 | 2.013 | 412.876 | 388.0 |
+| zstd -20 | 1.981057 | 2.340 | 427.405 | 227.0 |
+| **mothergod** | **1.985369** | **1.245** | **40.571** | **880.1** |
+| zstd -19 | 1.996628 | 2.536 | 476.572 | 142.7 |
+| zstd -18 | 2.013554 | 3.359 | 466.323 | 110.8 |
+| zstd -17 | 2.046866 | 3.830 | 488.438 | 110.6 |
+| bzip2 -9 | 2.057455 | 13.321 | 30.110 | 8.7 |
+| zstd -16 | 2.086878 | 4.846 | 522.074 | 90.5 |
+| xz -3 | 2.110282 | 9.180 | 146.376 | 187.7 |
+| xz -2 | 2.150404 | 18.895 | 176.418 | 103.7 |
+| zstd -15 | 2.152069 | 7.044 | 546.266 | 122.4 |
+| zstd -14 | 2.166257 | 7.462 | 525.749 | 106.6 |
+| zstd -13 | 2.181517 | 11.937 | 545.436 | 90.6 |
+| zstd -12 | 2.190593 | 22.873 | 522.751 | 98.5 |
+| zstd -11 | 2.192575 | 24.486 | 525.465 | 78.7 |
+| **mothergod -2** | **2.196000** | **3.840** | **39.944** | **837.5** |
+| zstd -10 | 2.208055 | 37.782 | 529.604 | 78.6 |
+| xz -1 | 2.216379 | 33.368 | 219.881 | 56.0 |
+| zstd -9 | 2.233935 | 50.306 | 505.969 | 68.8 |
+| zstd -8 | 2.258012 | 54.808 | 582.859 | 44.8 |
+| zstd -7 | 2.279936 | 67.786 | 577.372 | 44.8 |
+| zstd -6 | 2.315841 | 78.297 | 559.656 | 42.3 |
+| **mothergod -1** | **2.372341** | **5.428** | **38.573** | **364.1** |
+| zstd -5 | 2.372480 | 98.747 | 553.139 | 42.2 |
+| xz -0 | 2.377017 | 53.227 | 224.855 | 20.3 |
+| zstd -4 | 2.455817 | 163.990 | 539.780 | 41.6 |
+| zstd -3 | 2.499461 | 173.328 | 573.083 | 40.4 |
+| gzip -9 | 2.552887 | 10.938 | 254.559 | 2.1 |
+| gzip -8 | 2.554659 | 14.134 | 264.475 | 2.1 |
+| gzip -7 | 2.564150 | 21.955 | 262.026 | 2.1 |
+| gzip -6 | 2.575384 | 27.512 | 263.158 | 2.1 |
+| gzip -5 | 2.609960 | 42.171 | 260.053 | 2.1 |
+| zstd -2 | 2.619358 | 249.911 | 585.467 | 24.4 |
+| gzip -4 | 2.681722 | 61.888 | 253.498 | 2.1 |
+| gzip -3 | 2.757010 | 63.361 | 247.421 | 2.1 |
+| zstd -1 | 2.765967 | 320.130 | 609.254 | 14.6 |
+| gzip -2 | 2.835235 | 87.104 | 246.952 | 2.1 |
+| gzip -1 | 2.920342 | 96.854 | 237.123 | 2.1 |
 
 fastest level at least as good: xz -4
 
@@ -84,61 +86,63 @@ best level at least as fast as mothergod -1: xz -4
 
 fastest level at least as good as mothergod -2: zstd -11
 
-best level at least as fast as mothergod -2: xz -4
+best level at least as fast as mothergod -2: xz -5
 
-encode rate as a share of xz -9e's: 0.731
+encode rate as a share of xz -9e's: 0.673
 
-decode rate as a share of xz -9e's: 0.275
+decode rate as a share of xz -9e's: 0.394
 
-## Frontier of mothergod -4: every level of gzip, zstd and xz beside it
+## Frontier of mothergod -4: every level of gzip, zstd and xz, bzip2 -9 and brotli -q 11 beside it
 
-Each row sums this corpus's files and was timed as the section above describes, on another runner of the same pass, so its rates compare with this section's rows only: AMD EPYC 9V74 80-Core Processor, 4 logical core(s), CI runner, mothergod timed one file at a time, no other measurement running (`reference::measure_all`). `mothergod -4` is timed apart from the default level because it is the pass's longest row, and the default's share lines never wait on it (issue #1926).
+Each row sums this corpus's files and was timed as the section above describes, on another runner of the same pass, so its rates compare with this section's rows only: Intel(R) Xeon(R) 6973P-C, 4 logical core(s), CI runner, mothergod timed one file at a time, its decode on up to 4 thread(s), one per 16 MiB frame (`mothergod::MAX_CONCURRENT_DECODES`), no other measurement running (`reference::measure_all`). `mothergod -4` is timed apart from the default level because it is the pass's longest row, and the default's share lines never wait on it (issue #1926).
 
 | level | b/B | encode MB/s | decode MB/s | peak MiB |
 |---|---|---|---|---|
-| **mothergod -4** | **1.527338** | **0.070** | **0.219** | **933.3** |
-| xz -9e | 1.829062 | 1.842 | 115.804 | 567.9 |
-| xz -9 | 1.841876 | 2.338 | 118.560 | 568.0 |
-| xz -8 | 1.842355 | 2.238 | 116.314 | 432.8 |
-| xz -7 | 1.849099 | 2.319 | 117.377 | 289.0 |
-| xz -6 | 1.865029 | 3.645 | 152.691 | 274.3 |
-| xz -5 | 1.893817 | 4.204 | 151.248 | 274.3 |
-| xz -4 | 1.976153 | 7.313 | 174.963 | 251.8 |
-| zstd -22 | 1.976546 | 1.951 | 503.982 | 773.3 |
-| zstd -21 | 1.977118 | 2.210 | 505.201 | 388.0 |
-| zstd -20 | 1.981057 | 2.321 | 497.260 | 227.0 |
-| zstd -19 | 1.996628 | 2.566 | 580.019 | 142.5 |
-| zstd -18 | 2.013554 | 3.385 | 576.468 | 110.7 |
-| zstd -17 | 2.046866 | 4.120 | 610.454 | 110.6 |
-| zstd -16 | 2.086878 | 5.547 | 655.404 | 90.5 |
-| xz -3 | 2.110282 | 10.821 | 174.781 | 188.0 |
-| xz -2 | 2.150404 | 23.682 | 213.344 | 103.7 |
-| zstd -15 | 2.152069 | 6.896 | 660.739 | 122.4 |
-| zstd -14 | 2.166257 | 9.148 | 655.070 | 106.5 |
-| zstd -13 | 2.181517 | 12.240 | 684.063 | 90.5 |
-| zstd -12 | 2.190593 | 29.231 | 689.097 | 98.5 |
-| zstd -11 | 2.192575 | 34.908 | 673.489 | 78.7 |
-| zstd -10 | 2.208055 | 49.166 | 648.699 | 78.7 |
-| xz -1 | 2.216379 | 49.769 | 276.996 | 56.0 |
-| zstd -9 | 2.233935 | 65.966 | 689.211 | 68.7 |
-| zstd -8 | 2.258012 | 71.392 | 713.996 | 44.7 |
-| zstd -7 | 2.279936 | 88.425 | 731.640 | 44.9 |
-| zstd -6 | 2.315841 | 99.643 | 731.946 | 42.4 |
-| zstd -5 | 2.372480 | 132.926 | 717.253 | 42.4 |
-| xz -0 | 2.377017 | 69.875 | 279.156 | 20.2 |
-| zstd -4 | 2.455817 | 213.942 | 685.825 | 41.8 |
-| zstd -3 | 2.499461 | 234.480 | 716.444 | 40.5 |
-| gzip -9 | 2.552887 | 12.300 | 306.809 | 2.1 |
-| gzip -8 | 2.554659 | 15.703 | 301.358 | 2.1 |
-| gzip -7 | 2.564150 | 24.350 | 301.362 | 2.1 |
-| gzip -6 | 2.575384 | 30.530 | 311.180 | 2.1 |
-| gzip -5 | 2.609960 | 47.429 | 302.520 | 2.1 |
-| zstd -2 | 2.619358 | 312.260 | 714.410 | 24.3 |
-| gzip -4 | 2.681722 | 72.076 | 295.358 | 2.1 |
-| gzip -3 | 2.757010 | 71.342 | 293.528 | 2.1 |
-| zstd -1 | 2.765967 | 389.055 | 793.511 | 14.6 |
-| gzip -2 | 2.835235 | 101.782 | 288.747 | 2.1 |
-| gzip -1 | 2.920342 | 114.104 | 274.667 | 2.1 |
+| **mothergod -4** | **1.527566** | **0.174** | **0.326** | **1028.1** |
+| xz -9e | 1.829062 | 1.847 | 117.699 | 568.0 |
+| xz -9 | 1.841876 | 2.315 | 125.348 | 568.0 |
+| xz -8 | 1.842355 | 2.535 | 124.859 | 432.8 |
+| xz -7 | 1.849099 | 2.649 | 130.400 | 289.0 |
+| xz -6 | 1.865029 | 3.697 | 154.885 | 274.2 |
+| brotli -q 11 | 1.870903 | 0.635 | 282.807 | 238.2 |
+| xz -5 | 1.893817 | 4.067 | 147.195 | 274.3 |
+| xz -4 | 1.976153 | 6.717 | 167.578 | 251.8 |
+| zstd -22 | 1.976546 | 1.795 | 515.338 | 773.6 |
+| zstd -21 | 1.977118 | 2.358 | 545.144 | 388.2 |
+| zstd -20 | 1.981057 | 2.647 | 549.307 | 227.0 |
+| zstd -19 | 1.996628 | 2.782 | 598.389 | 142.8 |
+| zstd -18 | 2.013554 | 3.506 | 587.525 | 110.8 |
+| zstd -17 | 2.046866 | 4.383 | 601.554 | 110.6 |
+| bzip2 -9 | 2.057455 | 17.051 | 34.768 | 8.7 |
+| zstd -16 | 2.086878 | 6.109 | 636.050 | 90.4 |
+| xz -3 | 2.110282 | 11.216 | 175.649 | 187.8 |
+| xz -2 | 2.150404 | 21.833 | 213.419 | 103.7 |
+| zstd -15 | 2.152069 | 8.475 | 656.299 | 122.5 |
+| zstd -14 | 2.166257 | 11.276 | 618.024 | 106.5 |
+| zstd -13 | 2.181517 | 14.236 | 662.984 | 90.4 |
+| zstd -12 | 2.190593 | 35.917 | 657.891 | 98.7 |
+| zstd -11 | 2.192575 | 39.069 | 647.367 | 78.7 |
+| zstd -10 | 2.208055 | 52.673 | 629.964 | 78.6 |
+| xz -1 | 2.216379 | 46.467 | 274.505 | 55.8 |
+| zstd -9 | 2.233935 | 70.379 | 692.959 | 68.6 |
+| zstd -8 | 2.258012 | 75.576 | 743.001 | 44.7 |
+| zstd -7 | 2.279936 | 93.418 | 743.376 | 44.7 |
+| zstd -6 | 2.315841 | 110.178 | 748.697 | 42.3 |
+| zstd -5 | 2.372480 | 140.443 | 699.375 | 42.1 |
+| xz -0 | 2.377017 | 62.546 | 246.494 | 20.3 |
+| zstd -4 | 2.455817 | 203.832 | 731.932 | 41.6 |
+| zstd -3 | 2.499461 | 247.279 | 698.198 | 40.5 |
+| gzip -9 | 2.552887 | 14.000 | 307.183 | 2.1 |
+| gzip -8 | 2.554659 | 17.946 | 310.006 | 2.1 |
+| gzip -7 | 2.564150 | 28.173 | 308.078 | 2.1 |
+| gzip -6 | 2.575384 | 34.869 | 298.367 | 2.1 |
+| gzip -5 | 2.609960 | 53.918 | 303.259 | 2.1 |
+| zstd -2 | 2.619358 | 317.264 | 698.568 | 24.3 |
+| gzip -4 | 2.681722 | 77.949 | 287.946 | 2.1 |
+| gzip -3 | 2.757010 | 79.279 | 296.538 | 2.1 |
+| zstd -1 | 2.765967 | 389.893 | 743.745 | 14.6 |
+| gzip -2 | 2.835235 | 106.170 | 291.876 | 2.1 |
+| gzip -1 | 2.920342 | 117.429 | 276.274 | 2.1 |
 
 fastest level at least as good as mothergod -4: none
 
