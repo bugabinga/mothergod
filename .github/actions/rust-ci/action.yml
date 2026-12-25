@@ -114,16 +114,11 @@ runs:
           echo "$key=$linker" >> "$GITHUB_ENV"
         fi
 
-    # bench's Linux tests run every `field::competitors` tool, and bzip3 is
-    # the one the hosted images lack (#2274), so every check set that runs
-    # code installs it there. The other lanes ignore those tests. The
-    # update runs only when the image's package lists cannot find it.
-    - name: Install bzip3
-      if: ${{ runner.os == 'Linux' && contains(fromJSON('["setup", "test", "runtime", "canonical"]'), inputs.checks) }}
-      shell: bash
-      run: |
-        install=(sudo apt-get install -y --no-install-recommends bzip3)
-        "${install[@]}" || { sudo apt-get update && "${install[@]}"; }
+    # bench's Linux tests run every `field::competitors` tool, so every
+    # check set that runs code installs the ones the hosted images lack.
+    # The other lanes ignore those tests.
+    - if: ${{ runner.os == 'Linux' && contains(fromJSON('["setup", "test", "runtime", "canonical"]'), inputs.checks) }}
+      uses: ./.github/actions/field-tools
 
     # Invariant: this step is declared before `Restore x binary`. rust-cache
     # cleans every listed target dir twice: on a partial-match restore it
