@@ -15009,7 +15009,8 @@ record.
   3.49% over its size; the best block-sorting rows per file at
   whole-file blocks sit 5.78% and 2.44% over (S2-R58). That class spends
   its rate nowhere, so the open question is size alone: whether a
-  heavier back end turns up to 4x of rate into 7.6% of size. A
+  heavier back end turns up to 10.1x of rate into 7.61% of size on
+  Silesia, and up to 4.4x into 3.49% on Canterbury. A
   per-frame choice between this method and `Cm` caps the rate at 2.16x
   (S2-R58's arithmetic), so the method has to carry the code and mixed
   binary frames too, where bsc and bzip3 lose 18% to 33% to `-4`
@@ -15022,9 +15023,9 @@ record.
   mapping: one counting pass, then one walk of n steps, holding the
   back end's output and a `u32` a byte, 80 MiB a frame at `BLOCK_LEN`,
   plus the frame's 16 MiB output. Summed with a back end the size of
-  `Cm`'s model, about 127 MB (121 MiB) a frame (S2-A212), held through
-  the walk, a frame decodes in about 217 MiB and
-  `MAX_CONCURRENT_DECODES` frames in about 868 MiB, before the input
+  `Cm`'s model, 127,100 KiB (124.1 MiB) a frame (S2-A212's peak RSS),
+  held through the walk, a frame decodes in about 220 MiB and
+  `MAX_CONCURRENT_DECODES` frames in about 880 MiB, before the input
   and filter bank buffers. `-4`'s 947.1 MiB Silesia peak in the same
   pass is one process's largest resident set, encode or decode, all
   buffers included, so whether the route fits under it is unmeasured.
