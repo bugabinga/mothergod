@@ -1188,11 +1188,21 @@ fn extreme_level_peak_memory_matches_its_generated_report() {
     let name = |index: usize| {
         ["Silesia -4 peak MiB", "Silesia xz -9e peak MiB beside -4"][index].to_owned()
     };
-    // One token, because a formatter reflow can break a multi-word marker
-    // across source lines.
+    // Single tokens, because a formatter reflow can break a multi-word marker
+    // across source lines. "peaks" must start a word: README's "speaks" sits
+    // earlier and would widen the span to unrelated figures. The span ends at
+    // the second "MiB" after it, `xz -9e`'s figure.
     let locate = |text: &str| {
-        let start = text.find("peaks").expect("the -4 memory sentence");
-        let end = start + text[start..].find("MiB for").expect("its second figure") + 3;
+        let start = text
+            .match_indices("peaks")
+            .map(|(at, _)| at)
+            .find(|&at| text[..at].ends_with(char::is_whitespace))
+            .expect("the -4 memory sentence");
+        let end = text[start..]
+            .match_indices("MiB")
+            .nth(1)
+            .map(|(at, unit)| start + at + unit.len())
+            .expect("its second figure");
         unit_number_spans(text, start..end, &["MiB"])
     };
     check_figures("README.md", source, locate, &truth, name);

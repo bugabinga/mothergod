@@ -120,7 +120,7 @@ byte through one context-mixing model and keeps that file where it is
 smaller. On Silesia, `-4` writes 1.528 bits/byte at 0.174 MB/s and reads it
 back at 0.326 MB/s, timed on another machine than the rates above; on
 that machine, `xz -9e` writes at 1.847 MB/s and
-reads at 117.699 MB/s. Its memory peaks at 1028.1 MiB there, against
+reads at 117.699 MB/s. `-4`'s memory peaks at 1028.1 MiB there, against
 568.0 MiB for `xz -9e`. Every level writes frames the one decoder reads.
 `--version` also prints the format version the build reads; put it in a bug
 report.
