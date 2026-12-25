@@ -68,7 +68,6 @@ use crate::coder::{Decoder, Encoder};
 use crate::filters::{self, select::Candidate};
 use crate::literal::bit_mix::BitMix;
 use crate::literal::{Context, logistic_gradient_step};
-use crate::round::nearest;
 use crate::sse::{LogitSse, MIN_PROBABILITY, Position, clamp_probability};
 use crate::{Error, fan_out, logistic, try_filled_vec, try_with_capacity};
 
@@ -359,24 +358,67 @@ impl Slot {
     }
 
     /// Applies [`adapt`], rounding the probability to the nearest unit and
-    /// holding it below one, which the field cannot represent.
+    /// holding it below one, which the field cannot represent; in integers,
+    /// bit for bit (`research/JOURNAL.md` S2-A218).
     ///
-    /// [`nearest`] in place of `f64::round`, which is a libm call on the
-    /// walk's hottest update (`research/JOURNAL.md` S2-A211); the clamp's
-    /// floor keeps the old saturating cast's zero for a negative scale,
-    /// which `adapt` never produces, so every slot stays bit for bit.
+    /// In units, `adapt` moves `u` to `u + 2 m / d` toward the bit's end,
+    /// `m` the distance to it and `d = 2 count + 3`, odd. That is never a
+    /// tie: `k + 1/2 = 2 m / d` would make the even `4 m` equal the odd `(2
+    /// k + 1) d`. So the exact value sits at least `1 / (2 d) > 2^-13` units
+    /// from every rounding boundary, while `adapt`'s two rounded `f64` steps
+    /// put it under `2^-30` units off, and rounding either one gives the
+    /// same unit. The step is `floor((4 m + d) / (2 d))`, the division done
+    /// by [`STEP_RECIPROCALS`].
     #[allow(
         clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the clamp holds units in [0, 2^PROBABILITY_BITS), which fits u32"
+        reason = "both arms stay in [0, 2^PROBABILITY_BITS), which fits u32"
     )]
     fn update(&mut self, bit: bool) {
-        let (p, count) = adapt(self.p(), self.count(), bit);
-        let max = (1i64 << PROBABILITY_BITS) - 1;
-        let units = nearest(p * f64::from(1u32 << PROBABILITY_BITS)).clamp(0, max) as u32;
-        self.0 = (units << COUNT_BITS) | u32::from(count);
+        let units = u64::from(self.0 >> COUNT_BITS);
+        let count = self.count();
+        let one = 1u64 << PROBABILITY_BITS;
+        let distance = if bit { one - units } else { units };
+        let d = 2 * u64::from(count) + 3;
+        let step = ((4 * distance + d) * STEP_RECIPROCALS[usize::from(count)]) >> STEP_SHIFT;
+        // Toward one the step can land on one itself (a third of a unit,
+        // rounded up, at count zero), which holds one unit below; toward
+        // zero it never passes zero, `2 m / d` being at most two thirds of
+        // `m`.
+        let units = if bit {
+            (units + step).min(one - 1)
+        } else {
+            units - step
+        };
+        let count = (count + 1).min(COUNTER_LIMIT);
+        self.0 = ((units as u32) << COUNT_BITS) | u32::from(count);
     }
 }
+
+/// Shift of [`STEP_RECIPROCALS`]: a dividend `a = 4 m + d` is under `2^25`
+/// (`m` at most `2^PROBABILITY_BITS`, `d` at most `2 COUNTER_LIMIT + 3`)
+/// and a divisor `b = 2 d` under `2^13`. With `r = ceil(2^38 / b)`, `a r /
+/// 2^38` exceeds `a / b` by less than `a / 2^38 < 1 / b`, and a quotient
+/// `a / b` short of an integer is short by at least `1 / b`, so the floor
+/// is exact; the product stays under `2^61`.
+const STEP_SHIFT: u32 = 38;
+
+const _: () = assert!(
+    PROBABILITY_BITS + 2 < 25 && 2 * (2 * COUNTER_LIMIT as u32 + 3) < 1 << 13,
+    "STEP_SHIFT's bound holds for the dividend and divisor it covers"
+);
+
+/// `ceil(2^STEP_SHIFT / (2 d))` for `d = 2 count + 3`, a count per entry:
+/// [`Slot::update`]'s division by a multiply and a shift.
+const STEP_RECIPROCALS: [u64; COUNTER_LIMIT as usize + 1] = {
+    let mut table = [0; COUNTER_LIMIT as usize + 1];
+    let mut count = 0;
+    while count < table.len() {
+        let divisor = 2 * (2 * count as u64 + 3);
+        table[count] = (1u64 << STEP_SHIFT).div_ceil(divisor);
+        count += 1;
+    }
+    table
+};
 
 /// One order's [`Slot`]s for one nibble context, a slot per node
 /// `1..NIBBLE_NODES`, lpaq1's layout: a nibble's nodes share one 64-byte
