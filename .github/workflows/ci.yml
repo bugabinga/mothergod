@@ -171,6 +171,11 @@ jobs:
       - uses: ./.github/actions/rust-ci
         with:
           checks: setup
+      # valgrind for #1184's instruction gate, installed before the gate
+      # reads it. `update` first: valgrind depends on the `libc6-dbg` that
+      # matches the image's `libc6` exactly, a noble-updates package a
+      # stale index can 404 on.
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends valgrind
       - run: cargo run -p mothergod-bench --release --bin baseline_gate -- check
 
   # The crate ships what Cargo.toml's `include` allowlist names, and
