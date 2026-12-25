@@ -11780,6 +11780,10 @@ record.
   empty model decodes 2.25x faster, under the 3.1x and 4.2x the bar
   needs, and the 13 weakest contexts buy 1.53x for +0.041 b/B of train,
   full record in its own entry.
+  The split of `-4` decode by stage is accepted in S2-A220 as a
+  measurement: the remainder is about half and spread over four parts,
+  so at zero cost it leaves 1.92x on Silesia and 2.01x on Canterbury,
+  full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file.
 - S2-A178 | ACCEPTED | Charter #2125 step 1, S2-R43's stage table re-read
@@ -14891,3 +14895,81 @@ record.
   keeper; encode, the CLI's encode carrying the `Method::Lz` search;
   spread beyond three decodes a slice; a CPU other than this one.
   `research/progress.jsonl` it507.
+- S2-A220 | ACCEPTED | Charter #2131, the split S2-R62 left unmeasured:
+  where `-4`'s decode time goes, stage by stage, on both finals.
+  Hypothesis: one part of S2-R62's remainder (the literal walk, the outer
+  mixer, the five calibration tables, the coder, the tables' fill) holds
+  most of it, so a cut aimed at that part could reach the bar without
+  touching the inputs. | Mechanism: a measurement, no code. `mothergod`
+  built in release with line tables only
+  (`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`, codegen unchanged);
+  each frame decoded under `perf record -e task-clock -F 4999`, pinned to
+  CPU 3; every decode `cmp`-equal to its input. A scratch script, deleted
+  with this verdict, mapped each sample's address through `addr2line -i`
+  and assigned it to a stage by the `cm_path.rs` line of `CmPath::walk`'s
+  node closure in its inline chain, else by its symbol; samples inside
+  `BitMix::walk` with no closure line are the literal walk. Attribution
+  reads where a sample retires, so a stage that waits on another's
+  result carries that wait. | Measured, main `e7fedc6`, version 30, rustc
+  1.101.0, perf 7.0.14, AMD EPYC 7763 4 cores. Silesia: S2-R62's four
+  1 MiB midpoint slices of `xml`, `dickens`, `ooffice` and `mr` at the
+  `bench/corpus.toml` pins, `-4` frames 867,766 bytes in all, the total
+  S2-R62 read; unprofiled decode 17.07 s user, 0.19 s system; two
+  profile passes, 89,360 and 90,031 samples. Canterbury: the 11 files of
+  the pinned archive (fetched from its mirror, the primary answering
+  403), frames 369,168 bytes, unprofiled decode 10.71 s user, 0.58 s
+  system; one pass, 59,207 samples. Shares of samples:
+
+  | stage | Silesia pass 1 | Silesia pass 2 | Canterbury |
+  |---|---|---|---|
+  | contexts: `claim_nibble`, `slots` | 23.47% | 23.40% | 22.20% |
+  | contexts: each slot's `stretch`, linear input, `seen_order` | 12.99% | 13.19% | 13.05% |
+  | contexts: `Contexts::update` | 9.39% | 9.17% | 8.58% |
+  | contexts: keys (`context_hashes`, `Words`, `Records`, `Indirect`) | 2.49% | 2.45% | 2.46% |
+  | match model | 3.64% | 3.75% | 3.46% |
+  | calibration: `refine` | 10.26% | 10.34% | 8.97% |
+  | calibration: rows, `Logit::position` | 5.09% | 5.05% | 5.08% |
+  | calibration: `update` | 3.68% | 3.59% | 3.36% |
+  | calibration: `fma` | 1.00% | 0.99% | 1.02% |
+  | mixer: dot over 43 inputs | 6.55% | 6.59% | 6.58% |
+  | mixer: `squash` | 5.28% | 5.39% | 5.30% |
+  | mixer: gradient step | 1.55% | 1.44% | 1.47% |
+  | literal: `BitMix` walk | 6.40% | 6.28% | 5.65% |
+  | literal: its input's `stretch` | 1.89% | 2.38% | 2.46% |
+  | coder: `decode_bit` | 3.52% | 3.58% | 3.39% |
+  | kernel, libc `memcpy`, rest | 2.79% | 2.41% | 6.97% |
+
+  By part, Silesia pass 1 then Canterbury: the inputs (contexts with
+  their keys, match model) 52.0% and 49.8%; calibration 20.0% and
+  18.4%; mixer 13.4% and 13.4%; literal 8.3% and 8.1%; coder 3.5% and
+  3.4%; kernel, libc and rest 2.8% and 7.0%. Per file on Silesia the
+  inputs read 48.3% (`xml`) to 54.3% (`dickens`), the calibration 19.0%
+  to 20.9%, the mixer 11.1% to 15.9%. The smallest Canterbury decode,
+  `grammar.lsp` (3,721 bytes), takes 83 ms of samples, 69% of them in the
+  kernel and 10% in libc: the per-decode fixed cost of writing the 80
+  MiB of tables, which S2-R61 traced to `Slot::FRESH` not being zero. |
+  Verdict: **accepted** as a measurement; no part holds most of the
+  remainder. S2-R62's remainder is 48.0% of `-4` decode on the Silesia
+  slices and 50.3% on Canterbury, spread over four parts, the largest
+  the calibration at 18% to 20%. Arithmetic on these shares, not a
+  measurement: the remainder at zero cost leaves the inputs, 1.92x on
+  Silesia and 2.01x on Canterbury; S2-R62 read the inputs at zero as
+  2.25x on Silesia. The bar needs 3.07x and 4.22x (the pass generated at
+  `27bd81d`), and Canterbury's files fit one frame each, so no frame
+  concurrency helps there. Neither half reaches the bar even at zero
+  cost, and the single largest stage, the claim at 22% to 23%, caps at
+  1.3x; so a route has to make both halves about 4.2x cheaper together,
+  which is a different model's cost and not a cut of this one's. Two
+  shares moved from earlier readings, read by attribution here and by
+  removal there: the mixer, about 3% of encode in S2-A201 at version 26,
+  is 13.4% of decode now, about 0.57 us of 4.26 us a profiled byte
+  against S2-A201's about 0.4 us of 13.8, so it shrank less than the
+  rest; whether the dot's samples are its own in-order add chain or the
+  inputs it waits on is not separated. The fill is 7.0% of Canterbury's
+  decode against 2.4% to 2.8% on the slices; a zero `Slot::FRESH` that
+  leaves unclaimed pages unmapped caps at about 1.07x there, frames
+  unchanged, a cut and not a route. | **Not measured:** removal costs
+  of any stage, so no share above is a speedup; encode; cycles and
+  cache misses, the VM exposing no PMU; Silesia's other eight files and
+  the full twelve; a CPU other than this one. `research/progress.jsonl`
+  it508.
