@@ -454,8 +454,15 @@ the newest token at any minute.
 because a session can end at any minute and takes unpushed edits with
 it. The workflow token's identity is `github-actions[bot]`, blessed
 for issue comments, issue creation and PR comments, never for pushes
-(first bullet above) and never for merges. The reviewer's runs end
-inside the hour and its `gh` rides `github.token` job-wide.
+(first bullet above) and never for merges. The reviewer runs no
+sidecar. Its `gh-comment` rides `github.token`, which lasts the job,
+so the verdict comment lands at any minute. Every other `gh` in its
+Claude step, `post-verdict`'s labels and `merge-pr`'s squash included,
+rides the app token the action mints, which expires an hour in. The
+job's `timeout-minutes` allows longer, so it does not keep a run
+inside that hour; the runs' own length does (`gh run list --workflow
+agent-review.yml` measures it), and a run past the hour posts its
+verdict with no label and no merge.
 
 Issue creation is `.github/scripts/gh-comment --new`, the only path
 (issue #489). That identity must never open a pull request, and the
