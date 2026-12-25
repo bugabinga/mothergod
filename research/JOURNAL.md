@@ -15003,8 +15003,9 @@ record.
   about 2.9x at +8.5% (S2-R62), past Silesia's size room; and on
   Canterbury, every file one frame, concurrency (S2-R56, S2-A214) buys
   nothing. So the bar is a different model's cost (S2-A220). The
-  block-sorting class, same pass: bzip3 `-b 16` runs 10.4x the bar's
-  rate both ways on Silesia and 4.4x on Canterbury, and sits 7.61% and
+  block-sorting class, same pass: bzip3 `-b 16` runs the bar's rate
+  10.4x to encode and 10.1x to decode on Silesia (10.441 and 10.069
+  MB/s) and 4.4x both ways on Canterbury, and sits 7.61% and
   3.49% over its size; the best block-sorting rows per file at
   whole-file blocks sit 5.78% and 2.44% over (S2-R58). That class spends
   its rate nowhere, so the open question is size alone: whether a
@@ -15019,11 +15020,18 @@ record.
   `FORMAT_VERSION` bump, an ADR, a golden fixture, and `Cm`'s decode kept
   for every version the spec covers (ADR-0050). Decode inverts by LF
   mapping: one counting pass, then one walk of n steps, holding the
-  sorted frame and a `u32` a byte, 80 MiB a frame at `BLOCK_LEN` and 320
-  MiB at `MAX_CONCURRENT_DECODES`, under `-4`'s 947.1 MiB Silesia peak
-  in the same pass. An index at or past the frame's length is the one
-  new rejection; any index under it decodes in n steps, so hard rule 2
-  holds by construction. SIMPLICITY cost: encode gains a linear-time
+  back end's output and a `u32` a byte, 80 MiB a frame at `BLOCK_LEN`,
+  plus the frame's 16 MiB output. Summed with a back end the size of
+  `Cm`'s model, about 127 MB (121 MiB) a frame (S2-A212), held through
+  the walk, a frame decodes in about 217 MiB and
+  `MAX_CONCURRENT_DECODES` frames in about 868 MiB, before the input
+  and filter bank buffers. `-4`'s 947.1 MiB Silesia peak in the same
+  pass is one process's largest resident set, encode or decode, all
+  buffers included, so whether the route fits under it is unmeasured.
+  Freeing the back end's state before the walk caps a frame at the
+  larger of the two phases, the choice slice 4 makes. An index at or
+  past the frame's length is the one new rejection; any index under it
+  decodes in n steps, so hard rule 2 holds by construction. SIMPLICITY cost: encode gains a linear-time
   suffix-array construction (SA-IS class), the largest new part,
   because a comparison sort is quadratic on runs, an encode-time hazard
   on adversarial input; decode gains the inverse, tens of lines; the
@@ -15045,6 +15053,7 @@ record.
   re-deciding the bar now, because the route's ceiling is one
   measurement away and needs no format change. **Not measured:** any
   back end over a BWT built here; the BCJ's effect ahead of a sort; the
-  suffix sort's rate at 16 MiB in this codebase; the method on
+  suffix sort's rate at 16 MiB in this codebase; the route's decode
+  peak beside `-4`'s; the method on
   Canterbury's small files, where the block is the whole file and an
   adaptive back end has the least input to learn from.
