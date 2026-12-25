@@ -186,8 +186,12 @@ pub fn format_report(
          (`research/corpus/POLICY.md`, \"Growing the corpus\").\n\n\
          The `mothergod encode MB/s`/`mothergod decode MB/s` columns are \
          indicative of this one machine only, not a cross-machine claim: \
-         {machine}.\n",
-        versions.gzip, versions.zstd, versions.xz
+         {machine}. Each file was timed in {passes} passes over the corpus \
+         and keeps each process's quickest time (issue #2329).\n",
+        versions.gzip,
+        versions.zstd,
+        versions.xz,
+        passes = crate::reference::DEFAULT_PASSES,
     )
     .expect("writing to a String never fails");
 
@@ -342,6 +346,11 @@ mod tests {
         assert!(
             report.contains("test machine, 1 logical core(s)"),
             "expected the machine description next to the MB/s columns: {report}"
+        );
+        let passes = crate::reference::DEFAULT_PASSES;
+        assert!(
+            report.contains(&format!("timed in {passes} passes over the corpus")),
+            "expected the per-file pass count next to the MB/s columns: {report}"
         );
     }
 

@@ -119,7 +119,6 @@ pub fn machine_info() -> String {
     let threads = decode_threads(cores);
     format!(
         "{cpu}, {cores} logical core(s), {runner}, mothergod timed one file at a time, \
-         the quickest of {DEFAULT_PASSES} passes kept per file, \
          its decode on up to {threads} thread(s), one per 16 MiB frame \
          (`mothergod::MAX_CONCURRENT_DECODES`), no other measurement running \
          (`reference::measure_all`)"
@@ -301,12 +300,10 @@ pub fn measure_all(
             })
             .collect::<Result<Vec<_>, _>>()
     };
-    let mut timed = time_pass(1)?;
-    for pass in 2..=DEFAULT_PASSES {
-        for (best, again) in timed.iter_mut().zip(time_pass(pass)?) {
-            *best = best.faster(again);
-        }
-    }
+    let passes = (1..=DEFAULT_PASSES)
+        .map(time_pass)
+        .collect::<Result<Vec<_>, _>>()?;
+    let timed = quickest_per_file(passes);
     let references: Vec<Result<(usize, usize, usize), String>> = std::thread::scope(|scope| {
         let handles: Vec<_> = files
             .iter()
@@ -353,6 +350,27 @@ pub fn measure_all(
 /// longest row of a pass, and the other levels keep one timing, as
 /// `level_row` does.
 pub const DEFAULT_PASSES: usize = 3;
+
+/// The passes [`measure_all`] timed, merged into one point per file with
+/// [`FieldPoint::faster`]. Every pass holds the same files in the same
+/// order, `measure_all`'s input order; empty for no passes.
+///
+/// # Panics
+///
+/// If two passes differ in length, a caller bug that would otherwise pair
+/// one file's timing with another's.
+fn quickest_per_file(passes: Vec<Vec<FieldPoint>>) -> Vec<FieldPoint> {
+    passes
+        .into_iter()
+        .reduce(|best, again| {
+            assert_eq!(best.len(), again.len(), "every pass times every file");
+            best.into_iter()
+                .zip(again)
+                .map(|(best, again)| best.faster(again))
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// The level a finals report times apart from the default, in its own
 /// section, so that one report pass can split in two jobs (issue #1926):
@@ -563,9 +581,42 @@ pub fn apart_section(
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_PASSES, GZIP_ARGS, Part, compressed_len, decode_threads, generated_at,
-        machine_info, run_to_stdout, tool_version, versions,
+        GZIP_ARGS, Part, compressed_len, decode_threads, generated_at, machine_info,
+        quickest_per_file, run_to_stdout, tool_version, versions,
     };
+    use crate::field::FieldPoint;
+
+    /// One file's point in one pass: `secs` is (encode, decode), `rss_kib`
+    /// is (encode, decode).
+    fn point(secs: (f64, f64), rss_kib: (u64, u64)) -> FieldPoint {
+        FieldPoint {
+            compressed_len: 700,
+            encode_secs: secs.0,
+            decode_secs: secs.1,
+            encode_peak_rss_kib: rss_kib.0,
+            decode_peak_rss_kib: rss_kib.1,
+        }
+    }
+
+    // Each kept value sits in a different pass, so keeping the first pass,
+    // the last, or merging only two of the three fails an assert.
+    #[test]
+    fn quickest_per_file_keeps_each_file_quickest_times_across_every_pass() {
+        let passes = vec![
+            vec![point((0.9, 0.1), (100, 50)), point((0.4, 0.8), (10, 20))],
+            vec![point((0.2, 0.4), (300, 40)), point((0.6, 0.7), (30, 10))],
+            vec![point((0.5, 0.3), (200, 60)), point((0.3, 0.9), (20, 15))],
+        ];
+        assert_eq!(
+            quickest_per_file(passes),
+            vec![point((0.2, 0.1), (300, 60)), point((0.3, 0.7), (30, 20))]
+        );
+    }
+
+    #[test]
+    fn quickest_per_file_of_no_passes_is_no_files() {
+        assert_eq!(quickest_per_file(Vec::new()), Vec::new());
+    }
 
     #[test]
     fn part_reads_no_flag_as_whole_and_each_flag_alone() {
@@ -758,9 +809,11 @@ mod tests {
             info.contains("one file at a time"),
             "expected the timing shape named, got {info:?}"
         );
+        // The apart section prints this line beside single timings, so the
+        // default's pass count belongs to the default's own text (#2330).
         assert!(
-            info.contains(&format!("the quickest of {DEFAULT_PASSES} passes")),
-            "expected the pass count named, got {info:?}"
+            !info.contains("passes"),
+            "expected no pass count on the shared machine line, got {info:?}"
         );
         let threads = decode_threads(
             std::thread::available_parallelism().map_or(0, std::num::NonZeroUsize::get),
