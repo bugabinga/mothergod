@@ -71,6 +71,14 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
 
+      # bench's tests run every field tool, so the session's own
+      # `cargo x check` needs what rust-ci installs for CI's lanes
+      # (#2312). A wake outlives an apt fault: the session then meets
+      # two red bench tests that name the tool.
+      - uses: ./.github/actions/field-tools
+        if: steps.guard.outputs.paused != 'true'
+        continue-on-error: true
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: steps.guard.outputs.paused != 'true'
 

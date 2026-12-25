@@ -1,0 +1,24 @@
+name: field-tools
+description: >-
+  The benchmark field's tools the hosted Linux images lack, for any job
+  that runs bench's tests. Those tests run every `field::competitors`
+  tool, and the images ship all of them but bzip3 (#2274). rust-ci
+  runs this for CI's lanes and every seat with a Rust toolchain runs
+  it for the session's own `cargo x check`: on 2026-12-25 seven
+  sessions met two red bench tests without it, five installed bzip3
+  by hand and two pushed past the red (#2312). The image's own
+  archive pins the version, which each report's header records.
+
+  One list, here and not in the workflows, because a tool the field
+  gains is then one word in the PR that adds it: every seat can push
+  an action, only the BDFL can push a workflow. The update runs only
+  when the image's package lists cannot find a tool.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        install=(sudo apt-get install -y --no-install-recommends bzip3)
+        "${install[@]}" || { sudo apt-get update && "${install[@]}"; }
