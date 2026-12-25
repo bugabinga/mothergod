@@ -11784,6 +11784,9 @@ record.
   measurement: the remainder is about half and spread over four parts,
   so at zero cost it leaves 1.92x on Silesia and 2.01x on Canterbury,
   full record in its own entry.
+  The charter's recommended route, a block-sorting method with a
+  heavier context-mixing back end, its format and SIMPLICITY cost and
+  its slices, is S1-P10, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file.
 - S2-A178 | ACCEPTED | Charter #2125 step 1, S2-R43's stage table re-read
@@ -14985,3 +14988,63 @@ record.
   cache misses, the VM exposing no PMU; Silesia's other eight files and
   the full twelve; a CPU other than this one. `research/progress.jsonl`
   it508.
+- S1-P10 | LEAD | Charter #2131's recommended route for `-4`'s speed
+  (S1-P9): a block-sorting method, a BWT of each frame (`BLOCK_LEN`,
+  16 MiB) behind the filter bank, with a context-mixing back end
+  heavier than bzip3's, written at `-4` in place of `Method::Cm`. The
+  route leaves one axis open, size; every cut of the present model
+  leaves both. | Evidence, from the pass generated at `06e46bf`, where
+  the bar is 1 MB/s both ways at or under 1.646156 b/B on Silesia and
+  1.263281 on Canterbury: `-4` needs 6.29x encode and 3.12x decode on
+  Silesia, 11.6x and 4.27x on Canterbury, with S2-A216's 2.34x encode
+  already in those figures. The present model: S2-A220 splits decode
+  into inputs and remainder, about half each, and either at zero cost
+  leaves 1.92x to 2.25x; the cuts on record combine, as arithmetic, to
+  about 2.9x at +8.5% (S2-R62), past Silesia's size room; and on
+  Canterbury, every file one frame, concurrency (S2-R56, S2-A214) buys
+  nothing. So the bar is a different model's cost (S2-A220). The
+  block-sorting class, same pass: bzip3 `-b 16` runs 10.4x the bar's
+  rate both ways on Silesia and 4.4x on Canterbury, and sits 7.61% and
+  3.49% over its size; the best block-sorting rows per file at
+  whole-file blocks sit 5.78% and 2.44% over (S2-R58). That class spends
+  its rate nowhere, so the open question is size alone: whether a
+  heavier back end turns up to 4x of rate into 7.6% of size. A
+  per-frame choice between this method and `Cm` caps the rate at 2.16x
+  (S2-R58's arithmetic), so the method has to carry the code and mixed
+  binary frames too, where bsc and bzip3 lose 18% to 33% to `-4`
+  (`mozilla`, `ooffice`, `samba`, `sao`). That loss is the route's main
+  risk; the filter bank's BCJ ahead of the sort, which no S2-R58 row
+  had, is its one unmeasured counter. | Format cost: a `Method` byte
+  whose payload is a primary index and the back end's stream, a
+  `FORMAT_VERSION` bump, an ADR, a golden fixture, and `Cm`'s decode kept
+  for every version the spec covers (ADR-0050). Decode inverts by LF
+  mapping: one counting pass, then one walk of n steps, holding the
+  sorted frame and a `u32` a byte, 80 MiB a frame at `BLOCK_LEN` and 320
+  MiB at `MAX_CONCURRENT_DECODES`, under `-4`'s 947.1 MiB Silesia peak
+  in the same pass. An index at or past the frame's length is the one
+  new rejection; any index under it decodes in n steps, so hard rule 2
+  holds by construction. SIMPLICITY cost: encode gains a linear-time
+  suffix-array construction (SA-IS class), the largest new part,
+  because a comparison sort is quadratic on runs, an encode-time hazard
+  on adversarial input; decode gains the inverse, tens of lines; the
+  back end reuses `cm_path`'s walk, mixer and coder or is new, the
+  choice slice 2 makes. Once the method replaces `Cm` at `-4`, nothing
+  writes `Cm` and its encoder goes. | Slices, in order: (1) ceiling, no
+  format change: the present `Cm` model over the BWT of each finals file
+  at `BLOCK_LEN`, the filter bank ahead, size alone, the read S2-R58
+  leaves unmeasured; no driver sorts, so a capability patch in
+  `mothergod_bench` comes first. (2) A back end built for sorted input,
+  low-order contexts over its runs, read the same way when (1) misses.
+  (3) Rate of the better back end on both finals against 1 MB/s. (4)
+  Wiring, under the format cost above. Stop rule: both back ends over
+  1.646156 b/B on Silesia ends the route, and with it the charter's
+  last candidate, which returns the bar to the charter's author. |
+  Rejected as the route: more cuts of the present model (S2-A220,
+  S2-R62); smaller frames (S2-R56, 2.1x to 2.8x at +1.73% on Silesia,
+  nothing on Canterbury); a per-frame choice alone (S2-R58, 2.16x);
+  re-deciding the bar now, because the route's ceiling is one
+  measurement away and needs no format change. **Not measured:** any
+  back end over a BWT built here; the BCJ's effect ahead of a sort; the
+  suffix sort's rate at 16 MiB in this codebase; the method on
+  Canterbury's small files, where the block is the whole file and an
+  adaptive back end has the least input to learn from.
