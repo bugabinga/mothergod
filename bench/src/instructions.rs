@@ -1,17 +1,16 @@
-//! Decode cost in instructions, the unit #1184's step 2 swaps the speed
-//! gate to: no calibration kernel, so no per-CPU spread to spend.
+//! Decode cost in instructions, the unit of the speed gate since #1184's
+//! step 2: no calibration kernel, so no per-CPU spread to spend.
 //!
-//! `baseline_gate instructions` runs its own `decode-once` mode under
-//! `valgrind --tool=callgrind`, collecting only inside
-//! `mothergod::decompress`, and reads callgrind's `Collected` total from
+//! `baseline_gate -- speed` and `check` run the binary's own `decode-once`
+//! mode under `valgrind --tool=callgrind`, collecting only inside
+//! `mothergod::decompress`, and read callgrind's `Collected` total from
 //! stderr. The total, not a per-object sum, is the figure: it carries no
 //! parse of callgrind's file, and its only run-to-run variation is libc's,
 //! which [`PINNED_TUNABLES`] pins (JOURNAL S2-A196: 1.5e-6 across three
 //! runs, equal to 560 instructions across an EPYC 7763 and a 9V74).
 //!
-//! This module holds the arguments and the line format; the binary owns
-//! the process. The mode prints a reading and gates nothing: the swap needs
-//! `valgrind` on the `ratio` runner first.
+//! This module holds the arguments, the arithmetic and the line format;
+//! the binary owns the process, and [`crate::speed`] the gate's constants.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -59,21 +58,28 @@ pub fn parse_collected(stderr: &str) -> Option<u64> {
     })
 }
 
-/// Text before the cost in an [`instructions_line`].
-const LINE_PREFIX: &str = "bench instruction gate: decode cost ";
-
-/// The line `baseline_gate instructions` prints: `total` instructions over
-/// `bytes` decoded bytes, as a per-byte figure to two places, then both
-/// counts, so a reader can redo the division.
+/// `total` instructions per decoded byte, the decode cost the speed gate
+/// compares with `speed::BASELINE_DECODE_COST`.
 #[must_use]
 #[allow(
     clippy::cast_precision_loss,
     reason = "a total under 2^53 instructions is a decode of years"
 )]
+pub fn per_byte(total: u64, bytes: usize) -> f64 {
+    total as f64 / bytes as f64
+}
+
+/// Text before the cost in an [`instructions_line`].
+const LINE_PREFIX: &str = "bench speed gate: decode cost ";
+
+/// The line `baseline_gate -- speed` and `check` print: [`per_byte`] of
+/// `total` over `bytes` to two places, then both counts, so a reader can
+/// redo the division.
+#[must_use]
 pub fn instructions_line(total: u64, bytes: usize) -> String {
     format!(
         "{LINE_PREFIX}{:.2} instructions/byte, {total} over {bytes} bytes",
-        total as f64 / bytes as f64
+        per_byte(total, bytes)
     )
 }
 
@@ -126,7 +132,7 @@ mod tests {
     fn the_line_states_the_division_it_made() {
         assert_eq!(
             instructions_line(1_000_000, 400),
-            "bench instruction gate: decode cost 2500.00 instructions/byte, \
+            "bench speed gate: decode cost 2500.00 instructions/byte, \
              1000000 over 400 bytes"
         );
     }

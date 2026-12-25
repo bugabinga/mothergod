@@ -13,9 +13,13 @@
 //! finals reports are not checked here: their one writer is the publish PR
 //! cut from the pass on main (ADR-0076, issue #1437).
 //!
-//! `check` also gates decode speed (issue #907): [`mothergod_bench::speed`]
-//! measures the cost in calibration steps per decoded byte and fails past
-//! `BASELINE_DECODE_COST`'s margin, with the CPU printed beside the number.
+//! `check` also gates decode speed (issue #907): it runs this build's
+//! `decode-once` under `valgrind --tool=callgrind` and fails when the
+//! instructions `mothergod::decompress` spent per decoded byte exceed
+//! [`mothergod_bench::speed`]'s `BASELINE_DECODE_COST` past its margin
+//! (issue #1184: one number on every CPU model,
+//! [`mothergod_bench::instructions`]). It needs `valgrind` installed, and a
+//! run that cannot read the count fails, never passes.
 //!
 //! `measure` and `delta <file>` are the research loop's arithmetic
 //! (issue #1169): `measure` prints the gate cases' bits/byte in
@@ -34,23 +38,11 @@
 //! options, so `measure` records them in the file and `delta` refuses a
 //! file whose record differs (issue #1894), before it measures anything.
 //!
-//! `spread` is the table #1184 validates on (issue #1186): it reads CI log
-//! text on stdin and prints per-CPU runs, min, median, max and range of the
-//! cost lines `speed` prints, so a claim about the pool's spread cites a
-//! command a reviewer reruns. The line format is owned by
-//! [`mothergod_bench::speed::cost_line`], which the parser sits beside.
-//!
 //! `pair <base binary>` is a decode speed claim's one line (issue #1978):
 //! it alternates the base build's `decode-seconds` with its own build's,
 //! as child processes, and prints each pair and the
 //! [`mothergod_bench::pair::PairReport`] (see [`PAIR_USAGE`]); `--level
 //! <1-4>` times the frames that level writes, so a `-4` claim has a line.
-//!
-//! `instructions` is #1184's step 2, read but not yet gating: it runs this
-//! build's `decode-once` under `valgrind --tool=callgrind` and prints the
-//! instructions `mothergod::decompress` spent per decoded byte on the gate
-//! cases, a figure that is one number on every CPU model
-//! ([`mothergod_bench::instructions`]). It needs `valgrind` installed.
 //!
 //! Usage: `cargo run -p mothergod-bench --release --bin baseline_gate --
 //! check` (the default) or `... -- write` (after a codec change, to
@@ -58,8 +50,7 @@
 //! so an accepted loosening is a hand edit of the JSON) or `... -- speed` (print the
 //! decode cost, to commit as `BASELINE_DECODE_COST` after an accepted
 //! slowdown) or `... -- measure` or `... -- delta <file>` or
-//! `... -- spread [--fp] < logs` (see [`SPREAD_USAGE`]) or
-//! `... -- pair <base binary> [--pairs <n>] [--level <1-4>]` or `... -- instructions`.
+//! `... -- pair <base binary> [--pairs <n>] [--level <1-4>]`.
 //! `measure` and
 //! `delta <file>` take the [`parse_probe`] options after their own
 //! arguments.
@@ -76,7 +67,6 @@ use mothergod_bench::reference::cpu_model;
 use mothergod_bench::speed;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::io::Read as _;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -87,27 +77,19 @@ fn baseline_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("baseline.json")
 }
 
-/// Measures [`speed::decode_cost`] on the gate cases once, prints it under
-/// each [`speed::Kernel`] with the CPU it ran on, and returns the gating
-/// [`speed::Kernel::Walk`] cost. The candidate's line gates nothing (#1184).
-fn measure_decode_cost() -> f64 {
-    let (seconds, bytes) =
-        speed::decode_seconds(&mothergod_bench::baseline::cases(), Level::default());
-    let cpu = cpu_model().unwrap_or_else(|| "unknown CPU".to_string());
-    let print_cost = |kernel: speed::Kernel| {
-        let cost = speed::decode_cost(kernel, seconds, bytes, kernel.seconds());
-        println!("{}", speed::cost_line(kernel, cost, &cpu));
-        cost
-    };
-    let gating = print_cost(speed::Kernel::Walk);
-    print_cost(speed::Kernel::Fp);
-    gating
+/// Measures the gate cases' decode cost in instructions per decoded byte
+/// ([`run_instructions`]), prints its line, and returns it. `Err` names
+/// what kept the count from being read.
+fn measure_decode_cost() -> Result<f64, String> {
+    let (total, bytes) = run_instructions()?;
+    println!("{}", instructions::instructions_line(total, bytes));
+    Ok(instructions::per_byte(total, bytes))
 }
 
 /// Names a speed regression and the way to accept it.
 fn report_slowdown(slow: &speed::Slowdown) {
     eprintln!(
-        "bench speed gate: decode cost {:.2} -> {:.2} calibration steps/byte \
+        "bench speed gate: decode cost {:.2} -> {:.2} instructions/byte \
          (+{:.1}%, margin {:.0}%)",
         slow.baseline,
         slow.measured,
@@ -216,11 +198,11 @@ fn check(measured: &Snapshot) -> ExitCode {
     };
     let regs = regressions(&baseline.bpb(), &measured.bpb());
     let changed = output_changes(&baseline, measured);
-    let slow = speed::slowdown(
-        speed::BASELINE_DECODE_COST,
-        measure_decode_cost(),
-        speed::MAX_SLOWDOWN,
-    );
+    let cost = measure_decode_cost();
+    let slow = cost
+        .as_ref()
+        .ok()
+        .and_then(|&cost| speed::slowdown(speed::BASELINE_DECODE_COST, cost, speed::MAX_SLOWDOWN));
 
     if !regs.is_empty() {
         eprintln!("bench baseline gate: {} case(s) regressed:", regs.len());
@@ -251,11 +233,14 @@ fn check(measured: &Snapshot) -> ExitCode {
              \x20 cargo run -p mothergod-bench --release --bin baseline_gate -- write"
         );
     }
+    if let Err(err) = &cost {
+        eprintln!("bench speed gate: no decode cost read: {err}");
+    }
     if let Some(slow) = &slow {
         report_slowdown(slow);
     }
 
-    if regs.is_empty() && changed.is_empty() && slow.is_none() {
+    if regs.is_empty() && changed.is_empty() && cost.is_ok() && slow.is_none() {
         println!(
             "bench baseline gate: {} cases, no regression, output unchanged, decode speed within margin",
             measured.cases.len()
@@ -360,24 +345,6 @@ fn parse_probe(args: impl IntoIterator<Item = String>) -> Result<Probe, String> 
     }
     Ok(probe)
 }
-
-/// `spread`'s `--help`: what it reads and the pipe that fetches it.
-const SPREAD_USAGE: &str = "\
-usage: baseline_gate spread [--fp] < logs
-
-Reads CI log text on stdin, keeps the `bench speed gate: decode cost ...` lines
-`baseline_gate speed` prints, and prints runs, min, median, max and range
-((max - min) / min) of the cost per CPU model. `--fp` reads the
-`bench speed gate: fp kernel decode cost ...` lines instead, the candidate
-kernel #1184 validates; only runs of a build that prints them carry any.
-
-The `ratio` job's log of every `ci.yml` push run on main:
-
-  gh run list --workflow ci.yml --branch main --event push --limit 200 \\
-      --json databaseId --jq '.[].databaseId' \\
-    | while read -r id; do gh run view \"$id\" --log; done \\
-    | cargo run -p mothergod-bench --release --bin baseline_gate -- spread
-";
 
 /// `pair`'s `--help`: what it runs, what its line says, and how to build
 /// the base it reads.
@@ -534,10 +501,10 @@ fn run_pairs(args: &PairArgs) -> Result<PairReport, String> {
     Ok(PairReport::new(cpu_model(), level, read).expect("a nonzero count ran at least one pair"))
 }
 
-/// The `instructions` mode: this build's `decode-once` under callgrind,
-/// the total it collected over the gate cases' bytes. `Err` names what
-/// failed: no `valgrind`, a run that failed, or one that collected nothing.
-fn run_instructions() -> Result<String, String> {
+/// This build's `decode-once` under callgrind: the instructions it collected
+/// and the gate cases' bytes they decoded. `Err` names what failed: no
+/// `valgrind`, a run that failed, or one that collected nothing.
+fn run_instructions() -> Result<(u64, usize), String> {
     let binary =
         std::env::current_exe().map_err(|err| format!("failed to locate this build: {err}"))?;
     let out_file =
@@ -547,7 +514,12 @@ fn run_instructions() -> Result<String, String> {
         .env("GLIBC_TUNABLES", instructions::PINNED_TUNABLES)
         .stdout(Stdio::null())
         .output()
-        .map_err(|err| format!("failed to run valgrind (is it installed?): {err}"));
+        .map_err(|err| {
+            format!(
+                "failed to run valgrind ({err}); the speed gate counts instructions under it: \
+                 `sudo apt-get install valgrind`"
+            )
+        });
     // The profile is read by nobody here; a leftover file is a temp file.
     drop(std::fs::remove_file(&out_file));
     let output = output?;
@@ -562,21 +534,7 @@ fn run_instructions() -> Result<String, String> {
         .iter()
         .map(|case| case.data.len())
         .sum();
-    Ok(instructions::instructions_line(total, bytes))
-}
-
-/// The `instructions` mode's line on stdout, or its error on stderr.
-fn instructions_mode() -> ExitCode {
-    match run_instructions() {
-        Ok(line) => {
-            println!("{line}");
-            ExitCode::SUCCESS
-        }
-        Err(err) => {
-            eprintln!("{err}");
-            ExitCode::FAILURE
-        }
-    }
+    Ok((total, bytes))
 }
 
 /// The `decode-seconds` mode over the arguments after it: the gate cases'
@@ -624,35 +582,14 @@ fn pair_mode(args: Vec<String>) -> ExitCode {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let mode = args.next().unwrap_or_else(|| "check".to_string());
-    if mode == "spread" {
-        let kernel = match args.next().as_deref() {
-            Some("--help" | "-h") => {
-                print!("{SPREAD_USAGE}");
-                return ExitCode::SUCCESS;
-            }
-            Some("--fp") => speed::Kernel::Fp,
-            None => speed::Kernel::Walk,
-            Some(other) => {
-                eprintln!("unknown spread option {other:?}; see `spread --help`");
-                return ExitCode::FAILURE;
+    if mode == "speed" {
+        return match measure_decode_cost() {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("{err}");
+                ExitCode::FAILURE
             }
         };
-        let mut log = String::new();
-        if let Err(err) = std::io::stdin().read_to_string(&mut log) {
-            eprintln!("failed to read stdin: {err}");
-            return ExitCode::FAILURE;
-        }
-        let rows = speed::spread(kernel, &log);
-        if rows.is_empty() {
-            eprintln!("no cost line of that kernel on stdin; see `spread --help`");
-            return ExitCode::FAILURE;
-        }
-        print!("{}", speed::format_spread(&rows));
-        return ExitCode::SUCCESS;
-    }
-    if mode == "speed" {
-        measure_decode_cost();
-        return ExitCode::SUCCESS;
     }
     if mode == "decode-seconds" {
         return decode_seconds_mode(args);
@@ -660,9 +597,6 @@ fn main() -> ExitCode {
     if mode == "decode-once" {
         speed::decode_once(&mothergod_bench::baseline::cases());
         return ExitCode::SUCCESS;
-    }
-    if mode == "instructions" {
-        return instructions_mode();
     }
     if mode == "pair" {
         return pair_mode(args.collect());
@@ -711,7 +645,7 @@ fn main() -> ExitCode {
         "check" => check(&measure_gate()),
         other => {
             eprintln!(
-                "unknown mode {other:?}, expected \"check\", \"write\", \"speed\", \"spread\", \"measure\", \"delta\", \"pair\", \"instructions\", \"decode-seconds\" or \"decode-once\""
+                "unknown mode {other:?}, expected \"check\", \"write\", \"speed\", \"measure\", \"delta\", \"pair\", \"decode-seconds\" or \"decode-once\""
             );
             ExitCode::FAILURE
         }

@@ -47,9 +47,11 @@ Null deltas are invalid for every other record.
 
 `decode_cost_delta` is required on a slice that changes what `decode` does
 (a wiring slice, a format bump) and absent otherwise: the change in
-`baseline_gate -- speed`'s decode cost, calibration steps per decoded byte,
-against the champion measured on the same machine in the same session
-(positive = slower). A slice whose cost lands past `speed::MAX_SLOWDOWN`
+`baseline_gate -- speed`'s decode cost against the champion's
+(positive = slower): instructions per decoded byte, one number on every
+CPU model, on every line after `it501` (issue #1184's gate swap);
+calibration steps per decoded byte, measured on the same machine in the
+same session, on `it501` and every line before it. A slice whose cost lands past `speed::MAX_SLOWDOWN`
 of `speed::BASELINE_DECODE_COST` fails `baseline_gate check`, so the constant
 moves in that PR with the trade stated; ROADMAP's SPEED floor is defended
 there, not by the ratio alone (#907).

@@ -16,7 +16,7 @@
 use crate::baseline;
 use crate::literal_pairing::literal_replay;
 use crate::reference::cpu_model;
-use crate::speed::{self, Kernel, median_of_sorted};
+use crate::speed::{self, median_of_sorted};
 use mothergod::coder::binary::{BinaryDecoder, BinaryEncoder};
 use mothergod::literal::Context;
 use mothergod::literal::bit_mix::BitMix;
@@ -354,9 +354,8 @@ impl RateReport {
         median_of_sorted(&self.sorted_ratios())
     }
 
-    /// The spread of the rounds' ratios, largest over smallest less one,
-    /// [`speed::CpuSpread::range`]'s convention: how far this run's own
-    /// readings disagree.
+    /// The spread of the rounds' ratios, largest over smallest less one:
+    /// how far this run's own readings disagree.
     #[must_use]
     pub fn spread(&self) -> f64 {
         speed::spread_of_sorted(&self.sorted_ratios())
@@ -385,14 +384,13 @@ impl RateReport {
         comparable.then(|| self.ratio() < before.ratio() * (1.0 - margin))
     }
 
-    /// A walk's median seconds in [`Kernel::Walk`] steps per literal byte,
-    /// the unit the charter prices decode cost in (`research/JOURNAL.md`
-    /// S2-A141).
+    /// A walk's median seconds in [`speed::calibration_seconds`] steps per
+    /// literal byte, the unit the charter prices decode cost in
+    /// (`research/JOURNAL.md` S2-A141).
     fn cost(&self, walk: fn(&RateRound) -> f64) -> f64 {
         let mut seconds: Vec<f64> = self.rounds.iter().map(walk).collect();
         seconds.sort_by(f64::total_cmp);
         speed::decode_cost(
-            Kernel::Walk,
             median_of_sorted(&seconds),
             self.literal_bytes,
             self.calibration_seconds,

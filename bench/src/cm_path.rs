@@ -5,7 +5,8 @@
 //! The model lives in the codec crate, where [`mothergod::cm_path::encode`]
 //! codes it through the range coder; this module prices the same walk at
 //! ideal cost, [`coded_bits`] reads the coded stream's real size,
-//! [`decode_costs_vs_hybrid`] times its decode in the speed gate's unit, and
+//! [`decode_costs_vs_hybrid`] times its decode in calibration steps per byte
+//! (the speed gate's unit until #1184), and
 //! [`extreme_frames_vs_real_bitstream`] reads the frames the wired path
 //! writes.
 //! `cost_bits` stays libm `log2` (`bench/clippy.toml`) because it prices a
@@ -119,8 +120,8 @@ pub fn decode_seconds(cases: &[Case]) -> (f64, usize) {
 /// decode on the same cases, calibration steps per byte, lower is faster.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DecodeCosts {
-    /// [`speed::decode_seconds`]'s cost, what `baseline_gate -- speed`
-    /// prints.
+    /// [`speed::decode_seconds`]'s cost at the default level, the decode
+    /// `baseline_gate -- speed` counts in instructions.
     pub hybrid: f64,
     /// [`decode_seconds`]'s cost.
     pub cm_path: f64,
@@ -133,11 +134,11 @@ pub fn decode_costs_vs_hybrid() -> DecodeCosts {
     let cases = baseline::cases();
     let calibration = speed::calibration_seconds();
     let (seconds, bytes) = speed::decode_seconds(&cases, mothergod::Level::default());
-    let hybrid = speed::decode_cost(speed::Kernel::Walk, seconds, bytes, calibration);
+    let hybrid = speed::decode_cost(seconds, bytes, calibration);
     let (seconds, bytes) = decode_seconds(&cases);
     DecodeCosts {
         hybrid,
-        cm_path: speed::decode_cost(speed::Kernel::Walk, seconds, bytes, calibration),
+        cm_path: speed::decode_cost(seconds, bytes, calibration),
     }
 }
 
