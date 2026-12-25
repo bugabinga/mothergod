@@ -56,10 +56,10 @@ test("settle-push's no---sha default is what push-branch recorded", () => {
   }
 });
 
-// The hour-mark fallback (issue #734): a read that meets the app token's 401
-// (issue #81) retries once on GH_WORKFLOW_TOKEN; close and reopen never do,
-// because the actor they carry is their whole point.
-const fallbackDriver = `
+// No answer is routed around (#1694): the token sidecar keeps the session's
+// token fresh (#1687), so a 401 dies where it is met, read or write, with
+// GH_WORKFLOW_TOKEN in reach.
+const deadDriver = `
 import importlib.machinery, importlib.util, json, os, subprocess, sys
 sys.path.insert(0, sys.argv[1])
 
@@ -72,35 +72,32 @@ calls = []
 def fake_run(cmd, capture_output=True, text=True, env=None):
     token = (env or os.environ).get("GH_TOKEN")
     calls.append([list(cmd[1:3]), token])
-    if token != "workflow":
-        return subprocess.CompletedProcess(cmd, 1, "", "gh: Bad credentials (HTTP 401)")
-    return subprocess.CompletedProcess(cmd, 0, "{}", "")
+    return subprocess.CompletedProcess(cmd, 1, "", "gh: Bad credentials (HTTP 401)")
 
 sp.subprocess.run = fake_run
 os.environ.pop("GH_TOKEN", None)
 os.environ.pop("GH_TOKEN_FILE", None)
 os.environ["GH_WORKFLOW_TOKEN"] = "workflow"
-read = sp.gh("api", "repos/o/r/actions/runs")
-try:
-    sp.gh("pr", "close", "1")
-    closed = True
-except SystemExit:
-    closed = False
-print(json.dumps({"read": read, "closed": closed, "calls": calls}))
+died = []
+for args in (("api", "repos/o/r/actions/runs"), ("pr", "close", "1")):
+    try:
+        sp.gh(*args)
+        died.append(False)
+    except SystemExit:
+        died.append(True)
+print(json.dumps({"died": died, "calls": calls}))
 `;
 
-test("settle-push reads retry on the workflow token past the hour, close and reopen do not", () => {
-  const run = spawnSync("python3", ["-c", fallbackDriver, scriptsDir], { encoding: "utf8" });
+test("a 401 dies on the session token, read and write alike, never retried on the workflow token", () => {
+  const run = spawnSync("python3", ["-c", deadDriver, scriptsDir], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   const out = JSON.parse(run.stdout);
-  assert.equal(out.read, "{}");
-  assert.equal(out.closed, false, "an attributed write must die on the session token");
+  assert.deepEqual(out.died, [true, true]);
   assert.deepEqual(out.calls, [
     [["api", "repos/o/r/actions/runs"], null],
-    [["api", "repos/o/r/actions/runs"], "workflow"],
     [["pr", "close"], null],
   ]);
-  assert.match(run.stderr, /#81/);
+  assert.match(run.stderr, /token-sidecar\.log/);
 });
 
 // The token sidecar's file (#1687): where GH_TOKEN_FILE names it, every gh

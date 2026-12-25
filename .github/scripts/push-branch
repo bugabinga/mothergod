@@ -29,14 +29,11 @@ fails on the remote rather than here, one turn later, in a 403 that reads like
 a permissions bug.
 
 Where a seat runs the token sidecar, GH_TOKEN_FILE names its newest mint and
-the app token here is that one, at most 45 minutes old (#1687); the rest of
-this paragraph is the path without it. Past the hour mark the token the
-session started with answers 401 (issue #81). A push in flight then retries
-once on the admin PAT when the environment holds one, says so on stderr, and
-lands operator-attributed (issue #734). 401 only: a 403 is a permission
-answer, not a dead token, and is never routed around (merge-pr's rule).
-Without a PAT the failure names the expiry and the one write that still
-works, so the next context can post what the push held instead of retrying.
+the app token here is that one, at most 45 minutes old, so a push lands at
+any minute of a run (#1687). No answer is routed around: a 401 means the
+sidecar could not mint or the token was revoked, and the failure names the
+one write that still works, so the next context can post what the push held
+instead of retrying.
 
 Commit identity follows the credential, which follows the paths: app token
 commits as `claude[bot]`, admin PAT commits as the operator. Nothing to
@@ -133,22 +130,10 @@ def gh(args, token=None, stdin=None):
 
 
 class Credential:
-    """The token a push rides and the identity its commit will carry. One
-    object threads through every call, so the hour-mark fallback moves the
-    whole push onto the PAT, not one request of it."""
+    """The token a push rides and the identity its commit will carry."""
 
     def __init__(self, token, identity):
         self.token, self.identity = token, identity
-
-    def escalate(self):
-        """Move an expired app token onto the admin PAT, once (issue #734)."""
-        admin = os.environ.get("GH_ADMIN_TOKEN", "")
-        if self.identity != "app token" or not admin:
-            return False
-        note("the app token answered 401, the hour-mark expiry (issue #81); "
-             "retrying on the admin PAT, so this commit is operator-attributed")
-        self.token, self.identity = admin, "admin PAT"
-        return True
 
 
 def session_credential():
@@ -171,21 +156,20 @@ def api(method, path, cred, body=None, allow_missing=False):
         args += ["--input", "-"]
     payload = json.dumps(body) if body is not None else None
     proc = gh(args, cred.token, payload)
-    if proc.returncode != 0 and expired(proc) and cred.escalate():
-        proc = gh(args, cred.token, payload)
     if proc.returncode != 0:
         if allow_missing and "404" in proc.stderr:
             return None
         if expired(proc):
             hint = (
-                "The app token expires about an hour into a session (issue #81); "
-                "nothing was pushed. `gh-comment` still writes on the workflow "
-                "token: post what this push held there, and stop."
+                "The token sidecar could not mint ($RUNNER_TEMP/token-sidecar.log "
+                "says why) or the token was revoked; nothing was pushed. "
+                "`gh-comment` still writes on the workflow token: post what "
+                "this push held there, and stop."
                 if cred.identity == "app token"
                 else "The PAT does not expire mid-run: it is revoked or mistyped, "
                 "which is blocked-on-human."
             )
-            die(f"{method} {path}: the {cred.identity} answered 401 with no fallback left.", hint)
+            die(f"{method} {path}: the {cred.identity} answered 401.", hint)
         die(f"{method} {path} failed: {proc.stderr.strip()}")
     return json.loads(proc.stdout) if proc.stdout.strip() else {}
 

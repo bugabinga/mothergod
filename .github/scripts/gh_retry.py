@@ -12,8 +12,8 @@ post-verdict's label flip.
 `Server Error`, `Bad Gateway`, `Gateway Timeout`, `Service Unavailable`,
 and GraphQL's `Something went wrong while executing your query`, the
 API's timeout inside a 200 envelope. A 4xx is never retried: a 401 is
-the hour (#81), a 404 or a 422 is the caller's, and a second try changes
-nothing.
+a dead credential, a 404 or a 422 is the caller's, and a second try
+changes nothing.
 
 `once` runs the write. On a transient failure it first asks `landed`,
 when the caller gave one, whether the first try took effect despite the

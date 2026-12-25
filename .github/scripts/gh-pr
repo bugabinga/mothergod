@@ -46,13 +46,12 @@ exist. A refusal at open costs one retry; a warning costs nothing and
 changes nothing. The squash appends ` (#N)`, which the cap deliberately
 ignores: 72 on the title is the rule as written.
 
-The token the session started with expires about an hour in (issue #81).
 Where a seat runs the token sidecar, GH_TOKEN_FILE names its newest mint
-and this script rides that instead, at most 45 minutes old (#1687).
-Without it, a run whose work outlasts the token pushes its branch and dies
-here, which `stalled-prs` reports as `branch-orphaned` and GOVERNANCE's
-sixth signature rescues. Put the rationale in the commit message, where
-that rescue reads it.
+and this script rides that, at most 45 minutes old, so a PR opens at any
+minute of a run (#1687). A session that ends between its push and this
+script leaves a branch with no PR, which `stalled-prs` reports as
+`branch-orphaned` and GOVERNANCE's sixth signature rescues. Put the
+rationale in the commit message, where that rescue reads it.
 
 `--edit <number>` rewrites an open PR's body through the same assembly
 (#1466). The body is the squash message, so a result corrected after a push

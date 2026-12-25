@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Deny, once, a Bash call past the token's clock while edits sit unpushed (PreToolUse hook).
+"""Deny, once, a Bash call 25 minutes into a session whose edits sit unpushed (PreToolUse hook).
 
 `.claude/settings.json` wires this as a PreToolUse hook on Bash; the
 harness runs it before each shell command.
 
-The claude app token a session pushes with is a GitHub App installation
-token: minted seconds before the session starts, dead sixty minutes
-later (issue #81, first hit run 32590951126). Past that no credential
-pushes: the workflow token's pushes trigger nothing and the admin PAT is
-the operator's (GOVERNANCE.md "Push identity"). #81 closed on a
-sentence, "front-load token-dependent writes", and the sentence failed
-three times in thirty-two days. The 2026-08-22 director lost its ops-log
-comment seconds after its merges landed. The 2026-09-13 director could
-not push #557's one-line fix. The 2026-09-23 maintainer verified fifty
-mutants for an hour, then posted the patch as a comment on #697 because
-the branch would not go up. Each time the work existed and the push did
-not.
+A session ends without asking: a timeout, a kill, a turn cap, a usage
+pause. Edits it never pushed end with it, on a runner that is destroyed.
+The hook was built for a harder wall, the sixty minutes of the app token
+a session starts with (issue #81), past which nothing pushed. #81 closed
+on a sentence, "front-load token-dependent writes", and the sentence
+failed three times in thirty-two days: the 2026-08-22 director lost its
+ops-log comment seconds after its merges landed, the 2026-09-13 director
+could not push #557's one-line fix, and the 2026-09-23 maintainer
+verified fifty mutants for an hour, then posted the patch as a comment
+on #697 because the branch would not go up. The token sidecar removed
+that wall (#1687): push-branch and gh-pr land at any minute of a run.
+The end of the session is the wall that stays.
 
-The sentence stated an ordering: push before the clock runs out.
+The rule is an ordering: push before the session can end.
 Ordering is what a PreToolUse hook can see. The first Bash call in a
 session stamps its start; the first later call past the threshold, while
 the working tree carries edits and nothing has been pushed this session,
@@ -25,11 +25,10 @@ is denied with the push command in the reason. Then the hook allows: the
 writer is present and may judge the edits not ready, and a hook that
 denies forever holds a dead session open.
 
-The threshold is derived, not chosen: sixty minutes of token life, minus
-the longest a single Bash call may run (BASH_MAX_TIMEOUT_MS, thirty
-minutes in settings.json and assumed when unset), minus five minutes for
-the gap between the token's minting and the first stamped call. A call
-that starts before the threshold ends before the token does.
+The threshold is the one the token's clock derived, kept because nothing
+has measured a better one: sixty minutes, minus the longest a single
+Bash call may run (BASH_MAX_TIMEOUT_MS, thirty minutes in settings.json
+and assumed when unset), minus five. Twenty-five minutes as configured.
 
 Predicates. Age: now minus the stamp, a file in the temp directory keyed
 by session_id, written by this hook on its first call. Unpushed: `git
@@ -50,8 +49,8 @@ guard that cannot see fails open and says so on stderr. Exit 2 denies;
 stderr is shown to the model.
 
 Liveness: the one deny per session appends a line to GITHUB_STEP_SUMMARY
-and the audit's record (`walls.py`) naming the age and the path count. Downstream, a retrospect session past
-an hour whose posted output says it could not push, while the summary
+and the audit's record (`walls.py`) naming the age and the path count. Downstream, a session past
+the threshold that ended with edits it never pushed, while the summary
 shows no deny, means the hook stopped firing.
 """
 
@@ -77,18 +76,17 @@ GIT_TIMEOUT_S = 20
 
 MESSAGE = (
     "Session {age} min old, {count} edited path{plural} unpushed: {paths}. "
-    "The claude app token dies about 60 min after the session starts "
-    '(agents/GOVERNANCE.md "Push identity", #81); past that no credential '
-    "pushes and the work stays on this runner. Push now: "
+    "A session that ends, by timeout, kill or turn cap, takes unpushed edits "
+    "with it. Push now: "
     "`.github/scripts/push-branch claude/<slug> <paths>`, commit message on "
     "stdin. A branch without a PR triggers no run, so push what you have and "
-    "open the PR with gh-pr when the work is done. This check fires once; "
-    "rerun your command after the push."
+    "open the PR with gh-pr when the work is done; both land at any minute "
+    "of the run. This check fires once; rerun your command after the push."
 )
 
 
 def threshold_s() -> int:
-    """Seconds after the stamp from which a call may outlive the token."""
+    """Seconds after the stamp from which unpushed edits are denied once."""
     try:
         bash_max_ms = int(os.environ.get("BASH_MAX_TIMEOUT_MS", ""))
     except ValueError:

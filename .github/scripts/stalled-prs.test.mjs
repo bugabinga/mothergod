@@ -461,11 +461,15 @@ test("a branch pushed and never PR'd, past grace, is stalled work", () => {
   assert.match(found.detail, /2026-09-02T22:20:48Z/);
   assert.match(found.rescue, /gh-pr claude\/bdfl-miri-lane/);
   // The third outcome, a handoff another PR already landed, is deleted on
-  // the sidecar's token: the session's own has died by the time a long run
-  // meets the branch (#1860's review).
-  assert.match(
+  // the newest token at any minute: the sidecar's file once it exists,
+  // because the session's own has died by the time a long run meets the
+  // branch (#1860's review), and the session's own before minute 45, when
+  // the file does not exist yet (#1694).
+  assert.ok(
+    found.rescue.includes(
+      "GH_TOKEN=$(cat \"$GH_TOKEN_FILE\" 2>/dev/null || echo \"$GH_TOKEN\") gh api -X DELETE repos/$GITHUB_REPOSITORY/git/refs/heads/claude/bdfl-miri-lane",
+    ),
     found.rescue,
-    /GH_TOKEN=\$\(cat "\$GH_TOKEN_FILE"\) gh api -X DELETE repos\/\$GITHUB_REPOSITORY\/git\/refs\/heads\/claude\/bdfl-miri-lane/,
   );
 });
 

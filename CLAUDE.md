@@ -260,8 +260,8 @@ platform requirement). New files follow the placement rule in `agents/README.md`
   leave it alone. `ready-to-ship` marks an issue whose thread holds a
   complete, verified diff with nothing left to build, waiting on a
   credential or a review alone: whoever leaves the diff applies it
-  with the same `gh-comment --label` that posts the diff, because `gh
-  issue edit` dies with the session token at the hour (#1621);
+  with the same `gh-comment --label` that posts the diff, one command
+  on the credential with no clock (#1621);
   `agent-queue` and the heartbeat's ladder rank it ahead of every
   urgency tier, and it leaves with the ship (#454 sat built for 18 days
   behind fresh bugs, #840; #979 sat invisible to the heartbeat).

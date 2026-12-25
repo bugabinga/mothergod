@@ -99,7 +99,7 @@ test("an aged session with edits and no push is denied once, told the path and t
   assert.equal(first.status, 2);
   assert.match(first.stderr, /40 min old, 1 edited path unpushed: src\.rs\./);
   assert.match(first.stderr, /\.github\/scripts\/push-branch claude\/<slug> <paths>/);
-  assert.match(first.stderr, /#81/);
+  assert.match(first.stderr, /both land at any minute of the run/);
   assert.doesNotMatch(first.stderr, /—/);
   assert.equal(readFileSync(summary, "utf8"), "deny-unpushed-work: denied at 40 min, 1 paths unpushed\n");
   assert.deepEqual(JSON.parse(readFileSync(record, "utf8")), {
@@ -132,7 +132,7 @@ test("the push itself is exempt", () => {
   assert.equal(JSON.parse(readFileSync(stamp, "utf8")).fired, false);
 });
 
-test("the threshold follows BASH_MAX_TIMEOUT_MS: 60 min of token, minus the longest call, minus 5", () => {
+test("the threshold follows BASH_MAX_TIMEOUT_MS: 60 min, minus the longest call, minus 5", () => {
   const { dir, dirty } = repo();
   dirty();
   // Default 30 min ceiling: threshold 25, so 30 min old is past it.

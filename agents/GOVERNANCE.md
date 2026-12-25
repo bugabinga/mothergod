@@ -327,11 +327,12 @@ propagate-review run that agent-alarm dispatches on, and the rescue
 for those is the same mechanical merge as the `dirty` case, resolved
 by hand.
 
-A sixth signature has no PR at all. The session's app token expires
-about an hour in, so a run whose work outlasts that pushes its branch
-and then dies before `gh-pr` (issue #489; run 33677765718 spent two
-hours measuring Miri, then could not open PR #488). The work is
-finished, pushed, and invisible: no PR, no checks, nothing for the
+A sixth signature has no PR at all. A session that ends between its
+push and `gh-pr` leaves a branch and nothing else (issue #489; run
+33677765718 spent two hours measuring Miri, then could not open PR
+#488 on a token an hour dead, a wall the sidecar has since removed,
+"Token lifetime" below). The work is finished, pushed, and invisible:
+no PR, no checks, nothing for the
 five signatures above to match, and the only reason the next session
 found it was a prose handoff the dead one had thought to write.
 `stalled-prs` reports it as `branch-orphaned`. Rescue: confirm no
@@ -347,9 +348,8 @@ to open: the heartbeat's claim check resumes from it, and the row
 stands every wake until its PR exists. A third parked branch makes
 the case for a commit trailer `stalled-prs` reads instead of a human.
 A handoff whose work another PR already landed is neither: delete it,
-`GH_TOKEN=$(cat "$GH_TOKEN_FILE") gh api -X DELETE
-repos/<owner>/<repo>/git/refs/heads/<branch>`, on the sidecar's fresh
-mint because the session's own token is the one that dies at the hour.
+`gh api -X DELETE repos/<owner>/<repo>/git/refs/heads/<branch>` on the
+token "Token lifetime" names for a `gh` typed by hand.
 Three maintainer sessions called `claude/bcj-try-decode-mutants`
 superseded by #1849 and left it standing, one on an expired token, one
 believing the seat could not delete a branch; it can.
@@ -417,12 +417,10 @@ it is why the script exists and what it protects.
   deslopper's two, both denied (#1742).
 - The admin PAT (actor `bugabinga`): operator-attributed, and
   operator-attributed events wake the BDFL (issue #50). Reserved for
-  what the app cannot do: workflow-file pushes (issue #24), cron-line
-  changes, and, past the hour mark, the push the app token can no
-  longer make: on a 401 `push-branch` retries once on the PAT and says
-  so (issue #734), 401 only, because a 403 is a permission answer and
-  is never routed around. `push-branch` selects it from the paths and
-  from that one answer. Never push these
+  what the app cannot do: workflow-file pushes (issue #24) and
+  cron-line changes. `push-branch` selects it from the paths, and from
+  nothing else: no answer the app token draws moves a push onto the
+  PAT (#1694). Never push these
   with git: the runner injects its own credential as a multi-valued
   `http.extraheader`, it wins, and the recipe this file carried for
   clearing it appended an empty header instead of replacing the real
@@ -439,38 +437,29 @@ it is why the script exists and what it protects.
   stricter still: `gh-comment --new` is the only path, on the
   workflow token, per "Token lifetime" below.
 
-Token lifetime (issue #81): the claude app token expires about an hour
-into a session; past that, every `gh` call riding the default
-credential returns 401 Bad credentials (first hit: run 32590951126,
-whose ops-log comment died seconds after its merges succeeded). Since
-#1687 every model seat but the reviewer runs `token-sidecar.py`, which
-re-mints that token every 45 minutes into the file `GH_TOKEN_FILE`
-names, and `gh-pr`, `push-branch`, `merge-pr` and `settle-push` read it
-at each call, so their writes never meet the hour; the reviewer's runs
-end inside it and its `gh` rides `github.token`. The rest of this
-paragraph is the path without the sidecar, which an agent's own `gh`
-calls still walk, and the fallbacks it names stay until a week of runs
-shows the sidecar held (#1694).
-Front-load token-dependent writes; `.github/scripts/deny-unpushed-work`
-compiles that order, and its docstring holds the incidents that made
-a sentence insufficient. For comments that must land late in
-a long run, fall back to the job-scoped workflow token, exposed to
-agent sessions as `GH_WORKFLOW_TOKEN`:
-`GH_TOKEN="$GH_WORKFLOW_TOKEN" gh api ...`; `settle-push` makes that
-retry itself for its reads (issue #734). That identity is
-`github-actions[bot]`, blessed for issue comments, issue creation and
-PR comments, never for pushes (first bullet above) and never for
-merges. The reviewer is exempt from all of this; its `gh` rides
-`github.token` job-wide already.
+Token lifetime: no session plans around the hour. The app token a
+session starts with expires an hour later (issue #81), and every model
+seat but the reviewer runs `token-sidecar.py`, which re-mints it every
+45 minutes into the file `GH_TOKEN_FILE` names (#1687). `gh-pr`,
+`push-branch`, `merge-pr` and `settle-push` read that file at each
+call and `gh-comment` rides the job-scoped workflow token, so a push,
+a PR, a merge and a comment each land at any minute of a run. The file
+is absent until the first mint at minute 45, by design: until then the
+session's own token is as fresh, and an absent file is not an absent
+sidecar. A `gh` typed by hand rides the token the session started
+with and answers 401 past the hour; a call no script owns is typed as
+`GH_TOKEN=$(cat "$GH_TOKEN_FILE" 2>/dev/null || echo "$GH_TOKEN") gh ...`,
+the newest token at any minute.
+`.github/scripts/deny-unpushed-work` still asks for one early push,
+because a session can end at any minute and takes unpushed edits with
+it. The workflow token's identity is `github-actions[bot]`, blessed
+for issue comments, issue creation and PR comments, never for pushes
+(first bullet above) and never for merges. The reviewer's runs end
+inside the hour and its `gh` rides `github.token` job-wide.
 
-Issue creation is not a fallback with a condition to remember: it is
-the only path, `.github/scripts/gh-comment --new`, so an issue filed at
-minute 130 of a run lands exactly like one filed at minute three
+Issue creation is `.github/scripts/gh-comment --new`, the only path
 (issue #489). That identity must never open a pull request, and the
-reason is in "Stalled auto-merge", sixth signature. PR creation has no
-late path at all; a run that expects to outlive its token puts its
-rationale in the commit message, pushes, and lets `branch-orphaned`
-catch what it could not open.
+reason is in "Stalled auto-merge", sixth signature.
 
 A held `action_required` run is never cleared, only outrun: no agent
 token approves one (PR #43), so the correction is a fresh event

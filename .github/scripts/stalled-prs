@@ -130,8 +130,8 @@ is not proof, and a failed read never ends the sweep. A refire inside the
 grace is held as well, so a review that died into an outage is not
 reopened into the same wall by a wake minutes later. A refresh inside
 the hour after the gate went red is held too: the author's own session
-lives about as long as its app token (issue #81), and a merge commit
-pushed under a live session turns its next push-branch non-fast-forward.
+may still be alive, and a merge commit pushed under a live session
+turns its next push-branch non-fast-forward.
 The refresh is bounded by construction: a refreshed head is no longer
 behind main, so a PR whose red is its own costs one extra ci run per
 green main advance, never a cycle. Every other signature stays
@@ -221,9 +221,11 @@ LAND = "approved-not-landing"
 REFRESH = "red-from-drift"
 
 # How long a red gate stays the author's before a refresh may run under it.
-# The author's session lives about as long as its app token (issue #81), and
-# a merge commit pushed under a live session turns its next push-branch
-# non-fast-forward. An hour after the gate ended, nobody is coming.
+# The author's session may still be alive, and a merge commit pushed under a
+# live session turns its next push-branch non-fast-forward. An hour after the
+# gate ended the session has almost always ended too (the token sidecar lets
+# one outlive the hour, #1687); one that has not is refused by push-branch's
+# stale guard, which names the recovery.
 DRIFT_GRACE = timedelta(hours=1)
 
 # The one path prefix that makes a merge the BDFL's by operator ruling
@@ -655,7 +657,7 @@ def classify_branch(branch, now):
         f"`.github/scripts/gh-pr {branch['name']} \"<title>\"` with that body; "
         "work it calls unfinished is the heartbeat's handoff through the issue "
         "it names, leave it; work already on main under another PR is deleted: "
-        "`GH_TOKEN=$(cat \"$GH_TOKEN_FILE\") gh api -X DELETE "
+        '`GH_TOKEN=$(cat "$GH_TOKEN_FILE" 2>/dev/null || echo "$GH_TOKEN") gh api -X DELETE '
         f"repos/$GITHUB_REPOSITORY/git/refs/heads/{branch['name']}`",
     )
 
