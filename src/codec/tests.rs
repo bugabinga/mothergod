@@ -1855,6 +1855,30 @@ fn the_screen_keeps_every_candidate_below_its_minimum_length_and_below_two_candi
 }
 
 #[test]
+fn screen_scores_pairs_each_candidate_with_its_score_in_list_order_at_any_workers() {
+    let candidates = [
+        Candidate::Bcj,
+        Candidate::Identity,
+        Candidate::Reverse,
+        Candidate::Base64,
+        Candidate::Delta(crate::test_support::nz(2)),
+    ];
+    let score = |candidate: Candidate| match candidate {
+        Candidate::Bcj => 7,
+        Candidate::Identity | Candidate::Reverse => 3,
+        Candidate::Base64 => 1,
+        _ => 9,
+    };
+    for workers in 1..=6 {
+        assert_eq!(
+            screen_scores(&candidates, crate::test_support::nz(workers), score),
+            [(7, 0), (3, 1), (3, 2), (1, 3), (9, 4)],
+            "{workers} workers"
+        );
+    }
+}
+
+#[test]
 fn the_screen_keeps_the_first_of_candidates_that_sample_equal_at_any_workers() {
     // Zeros reversed are zeros, so both candidates sample the same body and
     // the earlier one in the list is the serial rule's winner.

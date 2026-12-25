@@ -250,6 +250,12 @@ release.
 
 ### Changed
 
+- perf: `-4` compresses input of 4 MiB or more faster, all of Silesia
+  2,988 s down to 1,277 s of wall time (2.34x) on one 4-core Intel Xeon
+  6975P-C, because it fully codes only the filters whose sample codes
+  within 0.1% of the best one. Output grows by 0.015% on Silesia (`xml`
+  +0.87%, `mr` +0.13%, the other ten files unchanged). Smaller input,
+  decoding and the format are unchanged (#2297).
 - perf: the library's `decompress` and `decompress_bounded` decode input
   over 16 MiB faster, the four such Silesia files together 1.7x at the
   default level on one 4-core AMD EPYC 7763 (`mozilla` 2.18 to 2.20 s down
