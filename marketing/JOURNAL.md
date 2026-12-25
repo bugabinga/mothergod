@@ -39,6 +39,26 @@ that does not change week to week):
   reaches past that returns zero or a sampled count for the rows still
   there (#2262). A day older than that is lost, not zero.
 
+## 2026-12-25: Editorial: the read-back time follows the decoder, again
+
+The default level's speed paragraph said Silesia reads back in "about six
+seconds" and encodes "about twenty times slower than decoding".
+`docs/benchmarks/silesia.md` at b64206d now measures 60.143 MB/s decode
+over 211.9 MB, 3.5 s, and a 29.6x ratio to its 2.029 MB/s encode. Both
+phrases sat inside their test bands while overstating the read-back 1.7x
+and understating the gap 1.5x: the 2026-12-20 entry set the band rule
+(0.5x to 2x of the phrase) for seconds, and the decoder kept getting
+faster inside it.
+
+- **The phrases say four and thirty**, with bands 2 s to 8 s and 15x to
+  60x, the same rule for all three words, now written in the test.
+- A band wide enough to survive run-to-run spread is also wide enough to
+  hide a real speedup that halves the time. The rule stays, because a
+  tighter band turns every regeneration into a prose edit; the cost is
+  this entry recurring when the decoder moves.
+- Checked by `cargo test --test claims site_silesia_speed`. No changelog
+  line: the site is not a release artifact.
+
 ## 2026-12-25: Editorial: the level the hero sells names its own memory
 
 The hero and the README's first screen sell `-4`, and both surfaces gave
