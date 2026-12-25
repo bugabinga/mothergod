@@ -11773,6 +11773,9 @@ record.
   Loading the low nibble's candidate sets one node before the claim is
   rejected in S2-R60: +11.5% of `-4` decode time, the loads alone
   costing it, full record in its own entry.
+  Tables a quarter the size, 20 MiB under a 32 MiB L3, are rejected in
+  S2-R61: about 1.08x of `-4` decode for 1.6% to 3.6% of size once the
+  input fills them, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14772,3 +14775,53 @@ record.
   lead of two nodes; all four ways warmed; the high nibble's claim, whose
   keys need the whole byte; Silesia and Canterbury; encode; a CPU other
   than this one. `research/progress.jsonl` it505.
+- S2-R61 | REJECTED | Charter #2131 candidate 3, the lead S2-R60 left:
+  smaller hashed tables, priced at their speed ceiling. `claim_nibble` is
+  a fifth of `-4` decode and bound by misses (S2-R55, S2-R60), and the
+  20 order tables are 80 MiB (`ORDER_BUCKET_BITS` 16, 64-byte buckets).
+  Hypothesis: at 2^14 buckets the tables are 20 MiB, under this host's
+  32 MiB L3, so the claims hit cache and `-4` decodes faster at a train
+  cost near S2-A138's +0.0000515 for the same halving. | Mechanism:
+  `ORDER_BUCKET_BITS` 16 to 14, one constant, reverted with this verdict.
+  | Measured, main `7caa5d0`, version 30, rustc 1.101.0, release, AMD
+  EPYC 7763 4 cores, 32 MiB L3. Train at `CASE_LEN`, `baseline_gate
+  measure --level 4` on main then `delta --level 4`: mean **-0.000015**
+  over 11 cases. `baseline_gate pair <main's gate binary> --level 4`:
+  `bench speed pair: mothergod -4 head/base decode time 0.8538, median
+  of 7 pairs, range 0.8380 to 0.9168, margin 9.4% (this run's spread):
+  head decode time -14.6% on AMD EPYC 7763 64-Core Processor`. That
+  reading is mostly the tables' fill, not their misses: `Slot::FRESH` is
+  not zero, so every decode writes all of them. Twenty `mothergod -d -c`
+  of one 50,000-byte `-4` frame, `/usr/bin/time`: main 5.82 and 5.77 s
+  wall, 1.15 and 1.11 s system, 31,188 minor faults a decode; 2^14 4.84
+  and 4.85 s wall, 0.59 s system, 15,829 faults; the system time is 0.54
+  s of the 0.95 s gap. At a length the tables fill, `baseline_gate
+  measure --level 4 --len 4194304` on main then `delta` with the same
+  options: train mean **+0.001676** over 11 cases, `interleaved_audio16`
+  +0.011245, `json_records` +0.004587 (+3.6%), `sqlite_like_records`
+  +0.002201, `base64_wrapped` +0.001797 (+1.7%), the ladders and the
+  trap within 0.0005. A diagnostic, hand-run and not a speed claim,
+  `mothergod -4` through the CLI on two local samples: 1,781,905 bytes
+  of `cat src/*.rs src/*/*.rs docs/*.md research/JOURNAL.md`, frame
+  351,057 to 363,703 (+3.60%), decode user 8.30, 8.22, 8.24 to 7.58,
+  7.56, 7.58 s (-8.4%), encode 40.30 to 39.11 s; the first 4,194,304
+  bytes of `cat /usr/lib/x86_64-linux-gnu/*.so*`, frame 299,490 to
+  304,312 (+1.61%), decode 17.17, 17.38, 17.03 to 15.87, 16.02, 15.93 s
+  (-7.4%), encode 62.04 to 58.96 s; peak RSS of decode 129 to 67 MiB.
+  Every frame decodes to its input. | Verdict: **rejected**, no code.
+  Four times smaller tables, the size where they fit this L3, buy about
+  1.08x of decode and 1.03x to 1.05x of encode once the input fills them,
+  and cost 1.6% to 3.6% of size there; the bar needs 3.1x on decode and
+  5.7x on encode on Silesia (the pass generated at `27bd81d`). Train at
+  `CASE_LEN` does not see the trade: the same halving reads -0.000015
+  there and +0.001676 at 4 MiB, and S2-A138's halvings were priced at
+  that length alone; why the short cases miss it is not measured. Two
+  findings for later tries: a table-size change needs `--len` past
+  `CASE_LEN` to price, and
+  `pair --level 4` charges every case the 80 MiB fill, so it overstates
+  any change to the tables' size. With S2-R59 and S2-R60, no cut of
+  `claim_nibble` or the calibration left in candidate 3 reaches 1.3x. |
+  **Not measured:** 2^15; fewer contexts at full size, which S2-R53
+  priced; Silesia and Canterbury; sealed, there being no keeper; cache
+  misses, `perf stat` refused on this VM; a CPU other than this one.
+  `research/progress.jsonl` it506.
