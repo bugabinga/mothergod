@@ -1174,7 +1174,8 @@ fn extreme_level_figures_match_their_generated_report() {
 /// `xz -9e`'s from the same `-4` section, one decimal as the report prints:
 /// the hero sells `-4`, so its memory price stands beside its speed price
 /// rather than only the default level's. The memory card's "about a GiB at
-/// `-4`" holds while the peak sits within a factor 1.5 of 1024 MiB.
+/// `-4`" holds while the peak sits within a factor 1.5 of the size the card
+/// names, read from the card itself (#2318).
 #[test]
 fn extreme_level_peak_memory_matches_its_generated_report() {
     let source = "docs/benchmarks/silesia.md";
@@ -1207,10 +1208,47 @@ fn extreme_level_peak_memory_matches_its_generated_report() {
     };
     check_figures("README.md", source, locate, &truth, name);
     check_figures("site/index.html", source, locate, &truth, name);
+    let (phrase, card) = memory_card_extreme_level_mib(&read("site/index.html"));
     assert!(
-        (1024.0 / 1.5..=1024.0 * 1.5).contains(&four),
-        "site/index.html's memory card says about a GiB at -4, {source} says {four} MiB"
+        (card / 1.5..=card * 1.5).contains(&four),
+        "site/index.html's memory card says about {phrase} at -4, {source} says {four} MiB"
     );
+}
+
+/// The size the site's memory card gives `-4`, as the phrase between
+/// "about" and "at `-4`" and its value in MiB: "a GiB" is 1024, "2 GiB"
+/// 2048, "700 MiB" 700. Scoped to the card after its `Memory` tag, because
+/// "at `-4`" recurs across the page. Panics when the card or the phrase is
+/// gone, so a deleted claim fails rather than passing unread.
+fn memory_card_extreme_level_mib(page: &str) -> (String, f64) {
+    let page = normalize_whitespace(page);
+    let (_, card) = page
+        .split_once(r#"<span class="tag">Memory</span>"#)
+        .expect("site/index.html has a Memory card");
+    let card = &card[..card.find("</p>").expect("the Memory card's paragraph ends")];
+    let (before, _) = card
+        .split_once(" at <code>-4</code>")
+        .unwrap_or_else(|| panic!("the Memory card names no size at -4: {card:?}"));
+    let phrase = before
+        .rsplit_once("about ")
+        .unwrap_or_else(|| panic!("the Memory card's -4 size opens with no \"about\": {card:?}"))
+        .1;
+    let (count, unit) = phrase
+        .split_once(' ')
+        .unwrap_or_else(|| panic!("{phrase:?} is not a count and a unit"));
+    let count = if count == "a" {
+        1.0
+    } else {
+        count
+            .parse::<f64>()
+            .unwrap_or_else(|_| panic!("{phrase:?} counts with neither \"a\" nor a number"))
+    };
+    let mib = match unit {
+        "GiB" => 1024.0,
+        "MiB" => 1.0,
+        _ => panic!("{phrase:?} sizes in neither GiB nor MiB"),
+    };
+    (phrase.to_owned(), count * mib)
 }
 
 /// README and site say `-4` "writes both corpora smaller than any level of
