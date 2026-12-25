@@ -11760,6 +11760,9 @@ record.
   sample coded whole, is accepted in S2-A216: Silesia `-4` encode 2.34x at
   +0.0149% of size, train and sealed unchanged, full record in its own
   entry.
+  `Slot::update` in integers, bit for bit, is accepted in S2-A218 as work
+  removed by construction: -10.6% of `-4` decode instructions, no speed
+  claimed, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14569,3 +14572,54 @@ record.
   plus three outputs; Silesia's aggregate `-4` decode rate, which the
   next report pass reads; user time on B; run-to-run spread, one round
   per build; any CPU but these. `research/progress.jsonl` it501.
+- S2-A218 | ACCEPTED | Charter #2131 candidate 3, the counter update in a
+  fresh `-4` decode profile: `Slot::update`, `adapt`'s `f64` rule run for
+  20 hashed tables per bit. Hypothesis: the rule's exact step in units,
+  `2 m / (2 count + 3)` toward the bit's end at distance `m`, is never a
+  rounding tie, since `k + 1/2` would make the even `4 m` equal an odd
+  product, so it sits at least `1 / (4 count + 6)` units from every
+  boundary while the two rounded `f64` steps put it under `2^-30` units
+  off; an exact integer step then gives the same unit for every state,
+  and `-4` decodes in fewer instructions with every frame bit for bit. |
+  Mechanism: the step is `floor((4 m + d) / (2 d))` with `d = 2 count +
+  3`, the division a multiply by `ceil(2^38 / (2 d))` from a 1,024-entry
+  table and a shift, exact because the dividend is under `2^25` and the
+  divisor under `2^13`; the clamp one unit below one stays. No divide,
+  no float conversion and no `round::nearest` remain in the update.
+  Checked once, a scratch test since deleted: every unit, count and bit,
+  8,589,934,592 states, equal to the `f64::round` oracle. The in-tree
+  oracle test fails on a floor step and on a 30-bit shift. | Measured,
+  main `fa8a9e5`, rustc 1.101.0, release, AMD EPYC 7763 4 cores. Profile
+  first, `perf record -F 5000 -g` on main's `mothergod -d -c` of a
+  262,144-byte local text sample (the first bytes of `cat src/*.rs
+  src/*/*.rs docs/*.md research/JOURNAL.md`, `-4` frame 53,414 bytes):
+  the walk's node closure inside `BitMix::walk` 23.0%, `claim_nibble`
+  21.4%, `Contexts::update` 16.7%, `Contexts::map` with `stretch` 10.4%,
+  `Calibration::refine`'s closure 7.3%, `Logit::position` 3.5%,
+  `decode_bit` 3.2%, `Calibration::update` 2.5%, `fma` 0.8%. Callgrind
+  on the same decode, every instruction: main 8,609,298,338, this build
+  **7,693,366,222 (-10.6%)**; `Contexts::update` 2,153,737,914 to
+  1,237,805,918 (-42.5%); `claim_nibble` 502,164,799 in both. The frame
+  is byte-identical to main's and decodes to the sample. `baseline_gate
+  measure` on main then `delta` on this build at `--level 4`: train mean
+  **+0.000000** over 11 cases, sealed **+0.000000** over 2;
+  `baseline_gate check`: 13 cases, output unchanged. `baseline_gate pair
+  <main's gate binary> --level 4`: `bench speed pair: mothergod -4
+  head/base decode time 0.9163, median of 7 pairs, range 0.8437 to
+  0.9758, margin 15.7% (this run's spread): no reading (inside the
+  margin) on AMD EPYC 7763 64-Core Processor`; with `--pairs 15`: `bench
+  speed pair: mothergod -4 head/base decode time 0.9189, median of 15
+  pairs, range 0.8458 to 0.9786, margin 15.7% (this run's spread): no
+  reading (inside the margin) on AMD EPYC 7763 64-Core Processor`, so
+  the slice claims no speed. Encode, the session's clock, `mothergod -4
+  -c` of the sample, user seconds, main and this build alternated, three
+  rounds: 6.16, 6.21, 6.35 to 5.69, 5.65, 6.01. | Verdict: **accepted**
+  as work removed by construction: a divide, two conversions, a rounding
+  and a float clamp per slot update replaced by one multiply and a
+  shift, shown in the instruction count, no frame, `FORMAT_VERSION` or
+  ratio change. Of the profile the large parts stand: `claim_nibble`'s
+  bucket loads (S2-R55), the stretch over 20 slots per node, the
+  calibration. | **Not measured:** time on a runner quiet enough for a
+  pair reading; Silesia and Canterbury; a CPU other than this one; the
+  default level, whose walk has no `Slot`. `research/progress.jsonl`
+  it502.
