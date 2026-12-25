@@ -21,8 +21,8 @@ as the other:
 
 The report binaries end each finals report in two frontier sections (issue
 #1340): every level
-of gzip 1 to 9, zstd 1 to 22 and xz 0 to 9e, with `bzip2 -9` and
-`brotli -q 11` (issue #2274), beside mothergod at
+of gzip 1 to 9, zstd 1 to 22 and xz 0 to 9e, with `bzip2 -9`,
+`brotli -q 11` and `bzip3 -b 16` (issue #2274), beside mothergod at
 `mothergod -1`, `mothergod -2` and `mothergod` for the default `-3`, then
 the same competitor levels beside `mothergod -4` in a section of its own
 (issue #1926), one row each, with bits/byte, encode and decode MB/s and peak

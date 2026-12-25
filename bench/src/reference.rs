@@ -8,6 +8,7 @@
 
 use crate::field::{
     Competitor, FieldPoint, LEVELS, Tool, competitors, level_label, measure, measure_mothergod,
+    single_level,
 };
 use crate::finals::{FileMeasurement, Versions};
 use crate::frontier::{Machine, Row, format_level_section, format_section, rows_to_retime};
@@ -196,26 +197,36 @@ pub fn tool_version(cmd: &str) -> io::Result<String> {
 }
 
 /// [`tool_version`] of every tool a finals report names in its header: the
-/// three pinned reference compressors and the field's other tools.
+/// three pinned reference compressors and [`single_level`]'s tools.
 ///
 /// # Errors
 ///
-/// Returns every tool's result in one message if any probe fails.
+/// Returns every failed probe in one message if any fails.
 pub fn versions() -> Result<Versions, String> {
-    let probe = |tool: Tool| tool_version(tool.command());
-    let all = [Tool::Gzip, Tool::Zstd, Tool::Xz, Tool::Bzip2, Tool::Brotli].map(probe);
-    match all {
-        [Ok(gzip), Ok(zstd), Ok(xz), Ok(bzip2), Ok(brotli)] => Ok(Versions {
+    let mut failures = Vec::new();
+    let mut probe = |tool: Tool| {
+        tool_version(tool.command()).unwrap_or_else(|err| {
+            failures.push(format!("{}: {err}", tool.command()));
+            String::new()
+        })
+    };
+    let [gzip, zstd, xz] = [Tool::Gzip, Tool::Zstd, Tool::Xz].map(&mut probe);
+    let single_level = single_level()
+        .into_iter()
+        .map(|competitor| (competitor.label(), probe(competitor.tool)))
+        .collect();
+    if failures.is_empty() {
+        Ok(Versions {
             gzip,
             zstd,
             xz,
-            bzip2,
-            brotli,
-        }),
-        [gzip, zstd, xz, bzip2, brotli] => Err(format!(
-            "failed to read a compressor's version: gzip={gzip:?} zstd={zstd:?} \
-             xz={xz:?} bzip2={bzip2:?} brotli={brotli:?}"
-        )),
+            single_level,
+        })
+    } else {
+        Err(format!(
+            "failed to read a compressor's version: {}",
+            failures.join("; ")
+        ))
     }
 }
 
@@ -664,13 +675,24 @@ mod tests {
         }
     }
 
-    // bzip2 and brotli are on the Linux CI images, not FreeBSD's base system
-    // or the macOS and Windows lanes', as `field`'s measure test states.
+    // The single-level tools are on the Linux CI lanes, not FreeBSD's base
+    // system or the macOS and Windows lanes', as `field`'s measure test
+    // states.
     #[test]
     #[cfg_attr(not(target_os = "linux"), ignore = "needs every field tool on PATH")]
     fn versions_names_every_tool_the_report_header_records() {
         let versions = versions().unwrap_or_else(|err| panic!("{err}"));
-        for (tool, line) in [("bzip2", &versions.bzip2), ("brotli", &versions.brotli)] {
+        let labels: Vec<&str> = versions
+            .single_level
+            .iter()
+            .map(|(l, _)| l.as_str())
+            .collect();
+        assert_eq!(labels, ["bzip2 -9", "brotli -q 11", "bzip3 -b 16"]);
+        for (label, line) in &versions.single_level {
+            let tool = label
+                .split_whitespace()
+                .next()
+                .expect("a label names its tool");
             assert!(line.contains(tool), "{tool}: {line:?}");
         }
     }

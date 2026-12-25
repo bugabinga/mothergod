@@ -247,6 +247,9 @@ release.
   `brotli -q 11` beside every gzip, zstd and xz level, so a reader sees the
   tool that wrote Silesia smaller and faster than `-1` and `-2` in the
   reading that prompted it (#2274).
+- Benchmarks: the frontier tables also put `bzip3 -b 16` beside the field,
+  so a reader sees the tool that wrote Silesia 3.1% under `xz -9e`'s size
+  at 8.6x `-3`'s encode rate in the reading that prompted it (#2274).
 
 ### Changed
 

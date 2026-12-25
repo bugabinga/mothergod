@@ -25,8 +25,9 @@ Outcome metrics (the product):
   on /status, written by the test workflows themselves (#449).
 - **SPEED**: encode and decode MB/s and peak RSS on the finals, mothergod's
   row beside every level of pinned `gzip`, `zstd` and `xz`, and beside
-  `bzip2 -9` and `brotli -q 11`, the one level each that JOURNAL S2-A203
-  read on a frontier (#2274), on the same machine (ADR-0074). Success is
+  `bzip2 -9`, `brotli -q 11` and `bzip3 -b 16`, the one level each that
+  JOURNAL S2-A203 read on a frontier (#2274), on the same machine
+  (ADR-0074). Success is
   position on the field's frontier, read as
   two neighbours per corpus: the fastest competitor level that compresses
   at least as well, and the best-compressing level that is at least as
