@@ -15,6 +15,7 @@ use crate::baseline::bits_per_byte;
 use crate::field::{FieldPoint, Tool, single_level};
 use crate::finals::{FileMeasurement, mb_per_sec};
 use crate::graph::escape_markdown_cell;
+use crate::reference::DEFAULT_PASSES;
 use std::fmt::Write as _;
 
 /// One compressor at one level, aggregated over every file of a corpus.
@@ -339,7 +340,9 @@ pub fn format_section(mothergod: &Row, others: &[Row], field: &[Row]) -> String 
          adjacent level of its tool, or the one level of its tool, was \
          timed again, and keeps each process's quicker time (issues #2069, \
          #2295). \
-         `mothergod` is the default level, `-3`; the other bold rows \
+         `mothergod` is the default level, `-3`, which sums the files as \
+         the table above timed them, each the quickest of \
+         {DEFAULT_PASSES} passes (issue #2329); the other bold rows \
          are the other levels, each with its own neighbour lines (issue \
          #1708), and the level timed apart has its own section below \
          (issues #1824, #1926). The last two lines are the default level's encode and \

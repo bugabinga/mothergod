@@ -488,6 +488,11 @@ release.
 
 ### Fixed
 
+- bench: a per-file MB/s in the `docs/benchmarks/` finals reports no
+  longer rests on one stalled timing: each file at the default level is
+  timed in three passes over the corpus and keeps its quickest encode and
+  decode. One stall on a CI runner had read Canterbury's aggregate decode
+  at 7.690 MB/s against 31.211 the pass before (#2329).
 - library: a memory-starved process gets `Error::OutOfMemory` instead of an
   abort when it decodes an `Lz` frame, the default method since version 23,
   whose literal model built two tables infallibly (#2143).

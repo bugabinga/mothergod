@@ -267,7 +267,9 @@ fn reference_lens(name: &str, data: &[u8]) -> Result<(usize, usize, usize), Stri
 /// another with nothing else running: timed under a thread per file on 4
 /// cores, `dickens` read 0.022 MB/s against 0.104 alone (S2-A121), each
 /// file carrying a different share of oversubscription and memory
-/// contention. Second, the reference compressors, whose times nobody
+/// contention. That phase runs [`DEFAULT_PASSES`] times over the corpus,
+/// keeping each process's quickest time ([`FieldPoint::faster`]).
+/// Second, the reference compressors, whose times nobody
 /// publishes, run one thread per file and join before returning, spreading
 /// their size runs over every core. `finals_report` and `silesia_report`
 /// both call this so the measurement loop exists in exactly one place.
@@ -285,14 +287,23 @@ pub fn measure_all(
     files: &[(String, Vec<u8>)],
     mothergod_program: &Path,
 ) -> Result<Vec<FileMeasurement>, String> {
-    let timed = files
-        .iter()
-        .map(|(name, data)| {
-            println!("measuring {name} ({} bytes)...", data.len());
-            measure_mothergod(mothergod_program, Level::Best, data)
-                .map_err(|err| format!("mothergod failed on {name}: {err}"))
-        })
+    let time_pass = |pass: usize| {
+        files
+            .iter()
+            .map(|(name, data)| {
+                println!(
+                    "measuring {name} ({} bytes), pass {pass} of {DEFAULT_PASSES}...",
+                    data.len()
+                );
+                measure_mothergod(mothergod_program, Level::Best, data)
+                    .map_err(|err| format!("mothergod failed on {name}: {err}"))
+            })
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let passes = (1..=DEFAULT_PASSES)
+        .map(time_pass)
         .collect::<Result<Vec<_>, _>>()?;
+    let timed = quickest_per_file(passes);
     let references: Vec<Result<(usize, usize, usize), String>> = std::thread::scope(|scope| {
         let handles: Vec<_> = files
             .iter()
@@ -326,6 +337,39 @@ pub fn measure_all(
             })
         })
         .collect()
+}
+
+/// How many passes over the corpus [`measure_all`] times the default level
+/// in, each file keeping each process's quickest time (issue #2329): one
+/// timing per file published Canterbury's decode at 7.690 MB/s against
+/// 31.211 the pass before, its last three files caught by one runner
+/// stall. Whole passes rather than back-to-back repeats, so the repeats of
+/// one file sit a corpus apart: one stall of seconds covers every
+/// back-to-back repeat of a 4 KB file. Three, not more, because each pass
+/// repeats the default's whole serial phase; the [`APART`] level, the
+/// longest row of a pass, and the other levels keep one timing, as
+/// `level_row` does.
+pub const DEFAULT_PASSES: usize = 3;
+
+/// The passes [`measure_all`] timed, merged into one point per file with
+/// [`FieldPoint::faster`]. Every pass holds the same files in the same
+/// order, `measure_all`'s input order; empty for no passes.
+///
+/// # Panics
+///
+/// If two passes differ in length, a caller bug that would otherwise pair
+/// one file's timing with another's.
+fn quickest_per_file(passes: Vec<Vec<FieldPoint>>) -> Vec<FieldPoint> {
+    passes
+        .into_iter()
+        .reduce(|best, again| {
+            assert_eq!(best.len(), again.len(), "every pass times every file");
+            best.into_iter()
+                .zip(again)
+                .map(|(best, again)| best.faster(again))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The level a finals report times apart from the default, in its own
@@ -537,9 +581,42 @@ pub fn apart_section(
 #[cfg(test)]
 mod tests {
     use super::{
-        GZIP_ARGS, Part, compressed_len, decode_threads, generated_at, machine_info, run_to_stdout,
-        tool_version, versions,
+        GZIP_ARGS, Part, compressed_len, decode_threads, generated_at, machine_info,
+        quickest_per_file, run_to_stdout, tool_version, versions,
     };
+    use crate::field::FieldPoint;
+
+    /// One file's point in one pass: `secs` is (encode, decode), `rss_kib`
+    /// is (encode, decode).
+    fn point(secs: (f64, f64), rss_kib: (u64, u64)) -> FieldPoint {
+        FieldPoint {
+            compressed_len: 700,
+            encode_secs: secs.0,
+            decode_secs: secs.1,
+            encode_peak_rss_kib: rss_kib.0,
+            decode_peak_rss_kib: rss_kib.1,
+        }
+    }
+
+    // Each kept value sits in a different pass, so keeping the first pass,
+    // the last, or merging only two of the three fails an assert.
+    #[test]
+    fn quickest_per_file_keeps_each_file_quickest_times_across_every_pass() {
+        let passes = vec![
+            vec![point((0.9, 0.1), (100, 50)), point((0.4, 0.8), (10, 20))],
+            vec![point((0.2, 0.4), (300, 40)), point((0.6, 0.7), (30, 10))],
+            vec![point((0.5, 0.3), (200, 60)), point((0.3, 0.9), (20, 15))],
+        ];
+        assert_eq!(
+            quickest_per_file(passes),
+            vec![point((0.2, 0.1), (300, 60)), point((0.3, 0.7), (30, 20))]
+        );
+    }
+
+    #[test]
+    fn quickest_per_file_of_no_passes_is_no_files() {
+        assert_eq!(quickest_per_file(Vec::new()), Vec::new());
+    }
 
     #[test]
     fn part_reads_no_flag_as_whole_and_each_flag_alone() {
@@ -731,6 +808,12 @@ mod tests {
         assert!(
             info.contains("one file at a time"),
             "expected the timing shape named, got {info:?}"
+        );
+        // The apart section prints this line beside single timings, so the
+        // default's pass count belongs to the default's own text (#2330).
+        assert!(
+            !info.contains("passes"),
+            "expected no pass count on the shared machine line, got {info:?}"
         );
         let threads = decode_threads(
             std::thread::available_parallelism().map_or(0, std::num::NonZeroUsize::get),
