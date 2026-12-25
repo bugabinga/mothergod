@@ -11770,6 +11770,9 @@ record.
   One gather of the node's claimed slots in place of three passes is
   accepted in S2-A219 as work removed by construction: -7.33% of `-4`
   decode instructions, no speed claimed, full record in its own entry.
+  Loading the low nibble's candidate sets one node before the claim is
+  rejected in S2-R60: +11.5% of `-4` decode time, the loads alone
+  costing it, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file;
   decode cost of any candidate.
@@ -14729,3 +14732,43 @@ record.
   is not measured. | **Not measured:** cycles and cache misses; time on
   a runner quiet enough for a pair reading; Silesia and Canterbury; a CPU
   other than this one. `research/progress.jsonl` it504.
+- S2-R60 | REJECTED | Charter #2131 candidate 3, `claim_nibble`'s loads
+  issued one node ahead. S2-R55 issued them at the claim itself, with no
+  work left to hide them behind, and left open whether the claim's cost
+  is overlapped misses or serialized ones. Hypothesis: at a high nibble's
+  last node (`node` 8 to 15) the low nibble's root is one of two, so
+  loading the first way of both roots' 40 sets before that node's work
+  overlaps their misses with it, the low nibble's claim then hits cache,
+  and `-4` decodes faster bit for bit. | Mechanism: a scratch
+  `Contexts::warm`, deleted with its verdict, hashed both roots' keys for
+  every context, XORed the 40 sets' way-0 checks into one `u16` and
+  passed it to `std::hint::black_box`, called at the top of the node
+  closure. A safe load stands in for a prefetch because `_mm_prefetch`
+  still needs `unsafe` on rustc 1.101.0, now for its `#[target_feature]`
+  (E0133) and not its pointer, and `forbid(unsafe_code)` stays. The `-4`
+  frame of a 262,144-byte local text sample (the first bytes of
+  `research/JOURNAL.md`) is 61,040 bytes under main and the try,
+  `cmp`-equal, and decodes back to the sample. | Measured, main
+  `35e11ba`, rustc 1.101.0, release, AMD EPYC 9V74 4 cores, `baseline_gate
+  pair <main's gate binary> --level 4`: `bench speed pair: mothergod -4
+  head/base decode time 1.1151, median of 7 pairs, range 1.0620 to
+  1.1633, margin 9.5% (this run's spread): head decode time +11.5% on AMD
+  EPYC 9V74 80-Core Processor`. Control, the same 40 hashes and the
+  barrier with each load replaced by its set's index: `bench speed pair:
+  mothergod -4 head/base decode time 1.0248, median of 7 pairs, range
+  0.9481 to 1.0417, margin 9.9% (this run's spread): no reading (inside
+  the margin) on AMD EPYC 9V74 80-Core Processor`. | Verdict:
+  **rejected**, no code. The loads alone cost the 11.5%, the hashing and
+  the barrier reading inside the margin. Half of them land in a set the
+  claim never reads, and a demand load holds retirement until it returns
+  whatever the work behind it, so a one-node lead does not buy what a
+  non-blocking prefetch would. Twenty loads a low nibble that no claim
+  uses cost more than the twenty it warms save; whether the cost is
+  their misses or the lines they evict is not separated. No safe
+  reordering of the claim's loads under `forbid(unsafe_code)` has now
+  read faster in three shapes (S2-R55's two, this one); what is left is
+  fewer or smaller tables, a ratio trade. | **Not measured:** cache
+  misses and cycles, `perf stat` reading `<not supported>` on this VM; a
+  lead of two nodes; all four ways warmed; the high nibble's claim, whose
+  keys need the whole byte; Silesia and Canterbury; encode; a CPU other
+  than this one. `research/progress.jsonl` it505.
