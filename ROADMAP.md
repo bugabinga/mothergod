@@ -174,9 +174,10 @@ concurrent frame decode (S2-A214) opened a route the clause had not
 counted: frames decode on separate cores, so the share moves without
 touching the walk. One frame length for every stream read short of
 the bar with rung 1 held (S2-R57, charter #2273), and the CLI delivers
-the concurrent rate (#2271). The route open is a length chosen per
-stream (charter #2341): S2-R57's own per-file table puts its ceiling at
-the bar, and the operator's pick on #2183 holds until it reads. A share
+the concurrent rate (#2271). A length chosen per
+stream (charter #2341), its rule fixed on train and read once, misses the
+bar with rung 1 held (S2-R64), so the bar is back with the operator on
+#2183. A share
 earned on several cores counts toward the bar, as
 encode's two always have, with the cores named wherever the rate is
 published. While M9 is open the BDFL's own queue ships only

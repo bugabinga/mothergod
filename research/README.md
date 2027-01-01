@@ -5,7 +5,9 @@ work; append to both files for every experiment.
 
 ## progress.jsonl schema
 
-One JSON object per experiment, append-only:
+One JSON object per experiment, append-only.
+A line that breaks this schema is corrected in place, by a PR that drops no
+figure (#2078, #2366).
 
 ```json
 {
@@ -30,6 +32,13 @@ The byte is the case's whole input, `CASE_LEN` for baseline cases, never a
 sub-stream's symbol count: it174's first figures divided by literal count and
 overstated the train mean 80x (PR #823). The bench crate's pairing driver
 (#828) owns that division so no scratch binary redoes it.
+`train_delta_bpb` is read on train data or it is `null`, never a held-out
+final's figure (`corpus/POLICY.md`, #2366).
+A record that read no size delta on train data, such as a finals-only read,
+a rate reading or a run of external tools, carries `null` in both delta
+fields; its `corpus` says why and states the figure it did read.
+`0.0` with no train read is for a change that by construction moves no
+output byte.
 `val_delta_bpb` comes from the sealed validation set — an accept requires
 train improvement AND no validation regression.
 For a `kind="patch"` whose sole purpose is enabling measurement and which has
