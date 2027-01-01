@@ -50,6 +50,22 @@ test("the response leads and the provenance trails", () => {
   assert.match(out.trimEnd(), /\n_heartbeat, 12 turns, 8m_$/);
 });
 
+test("the provenance names the model that did the work", () => {
+  // Operator request, 2027-01-01: the ladder falls back and thrifts, so the
+  // seat alone does not say who wrote the words. A title generation's 17
+  // tokens are not the writer, and a record in another shape names nobody
+  // rather than breaking the notice.
+  const telemetry = (modelUsage) => ({ telemetry: { num_turns: 12, duration_ms: 480000, modelUsage } });
+  const named = notice({
+    metadata: ok(telemetry({ "claude-haiku-5-5": { outputTokens: 17 }, "claude-opus-5-5": { outputTokens: 9000 } })),
+    response: "Merged #545.",
+  });
+  assert.match(named.out.trimEnd(), /\n_heartbeat, claude-opus-5-5, 12 turns, 8m_$/);
+  const odd = notice({ metadata: ok(telemetry("opus")), response: "Merged #545." });
+  assert.equal(odd.status, 0);
+  assert.match(odd.out.trimEnd(), /\n_heartbeat, 12 turns, 8m_$/);
+});
+
 test("a short complete summary offers no run link", () => {
   // The link is offered exactly when the message is not the whole story;
   // an unconditional link trains the operator to ignore it.

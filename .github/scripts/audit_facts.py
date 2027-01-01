@@ -54,6 +54,17 @@ def notional_cost(model_usage):
     return sum(costs) if costs else None
 
 
+def working_model(model_usage):
+    """The model that did the work, not every model the session touched: a
+    sub-agent or a title generation can add a second entry worth 17 tokens.
+    Empty for a run that recorded none, or recorded it in another shape.
+    """
+    if not isinstance(model_usage, dict) or not model_usage:
+        return ""
+    return max(model_usage.items(),
+               key=lambda kv: kv[1].get("outputTokens", 0) if isinstance(kv[1], dict) else 0)[0]
+
+
 def facts(meta):
     """Whitelist the numbers. Everything else in the artifact is ignored."""
     tele = meta.get("telemetry") or {}
@@ -63,12 +74,6 @@ def facts(meta):
 
     out = sum(v.get("outputTokens", 0) for v in model_usage.values()
               if isinstance(v, dict)) or usage.get("output_tokens") or 0
-    # The model that did the work, not every model the session touched: a
-    # sub-agent or a title generation can add a second entry worth 17 tokens.
-    model = ""
-    if model_usage:
-        model = max(model_usage.items(),
-                    key=lambda kv: (kv[1] or {}).get("outputTokens", 0))[0]
     thinking = details.get("thinking_tokens")
     trigger = meta.get("trigger") if isinstance(meta.get("trigger"), dict) else {}
     persona = meta.get("persona") if isinstance(meta.get("persona"), dict) else {}
@@ -95,7 +100,7 @@ def facts(meta):
         # and folding them in as zeros moved the bdfl median output from
         # 9724 to 3314 tokens.
         "measured": bool(tele),
-        "model": model,
+        "model": working_model(model_usage),
         "out": out,
         "cost": notional_cost(model_usage),
         # Share of output spent thinking: the direct read on whether an

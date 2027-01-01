@@ -135,8 +135,8 @@ Shared house rules; your per-agent voice rides in your prompt from
   No slapstick, no laugh-signaling.
 - A final response is posted text too, a status post (S1, S2): several
   workflows send its opening lines straight to the operator's phone
-  (`run-notice.py`). Leave the run's label, turn count and link to the
-  machinery that already appends them.
+  (`run-notice.py`). Leave the run's label, model, turn count and link
+  to the machinery that already appends them, there and in `tg-send`.
 - Speak as yourself, an agent of mothergod, never as the operator.
 - Per artifact, the rule a retrospect or a review cites by id (#485;
   `retrospect` prints every seat's artifacts under these sets):

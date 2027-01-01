@@ -14,9 +14,12 @@ The result leads and the provenance trails. Every notice used to open with
 answers a question the operator was not asking; they read past it to reach
 the one line that differed (operator report, 2026-09-13). Uniform text at the
 end of a message is a signature, uniform text at the front is a wall. So the
-run's own words come first, and the label, turn count and duration go last in
-one italic line. A failed run inverts this, because there the fact that it
-failed IS the news.
+run's own words come first, and the label, model, turn count and duration go
+last in one italic line. A failed run inverts this, because there the fact
+that it failed IS the news. The model is the one the audit recorded doing the
+work, the id as the API spells it (operator request, Telegram, 2027-01-01):
+the ladder falls back and thrifts (agents/models.json), so the seat alone
+does not say who wrote the words above it.
 
 Reads the files agent-audit extracted, AFTER its secret scrub, so this text
 inherits that redaction and adds no new leak surface. Composing only; the
@@ -34,6 +37,7 @@ import json
 import os
 import sys
 
+from audit_facts import working_model
 from opener import trim
 
 # Chars of response kept. 500 cut mid-sentence and lost the conclusion the
@@ -79,8 +83,10 @@ def main() -> int:
     # The link is offered exactly when this message is not the whole story.
     if failed or clipped or not response:
         lines.append(run_url)
+    model = working_model(telemetry.get("modelUsage"))
     facts = (
         [label]
+        + ([model] if model else [])
         + ([f"{turns} turns"] if turns is not None else [])
         + ([f"{minutes}m"] if minutes else [])
     )
