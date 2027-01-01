@@ -11786,7 +11786,9 @@ record.
   full record in its own entry.
   The charter's recommended route, a block-sorting method with a
   heavier context-mixing back end, its format and SIMPLICITY cost and
-  its slices, is S1-P10, full record in its own entry.
+  its slices, is S1-P10, full record in its own entry. Both its back ends
+  miss the bar's size on Silesia (S2-R63, S2-R65), so its stop rule
+  returns the bar to #2131's author.
   Shorter frames at the default level chosen per stream, charter #2341,
   are read on train in S2-A221: equal frames gated on a literal share of
   0.2 read 1.79x of train decode at -0.021% of bytes, and that rule is
@@ -14996,7 +14998,7 @@ record.
   the full twelve; a CPU other than this one. `research/progress.jsonl`
   it508.
 - S2-A222 | ACCEPTED | Charter #2131, S1-P10 slice 1's capability patch:
-  a driver that sorts. S1-P10 asks what size the present `Cm` model
+  a driver that sorts (left main with S2-R65). S1-P10 asks what size the present `Cm` model
   reaches over the BWT of each finals file, and nothing in
   `mothergod_bench` sorted a block. Hypothesis: a suffix sort linear in
   the block and the real coder behind it price one 16 MiB block in
@@ -15033,7 +15035,8 @@ record.
   the rest. | **Not measured:** any final, which is slice 1's read and the
   next step; the sort's peak on any block but those five, 24.0 being the
   most seen and not a proven bound. `research/progress.jsonl` it510.
-- S1-P10 | LEAD | Charter #2131's recommended route for `-4`'s speed
+- S1-P10 | EXHAUSTED 2027-01-01, closed by S2-R65 under its own stop rule
+  (slice 1: S2-R63) | Charter #2131's recommended route for `-4`'s speed
   (S1-P9): a block-sorting method, a BWT of each frame (`BLOCK_LEN`,
   16 MiB) behind the filter bank, with a context-mixing back end
   heavier than bzip3's, written at `-4` in place of `Method::Cm`. The
@@ -15091,7 +15094,9 @@ record.
   `mothergod_bench` comes first (accepted in S2-A222, full record in its
   own entry); the read itself is rejected in S2-R63, 7.53% over the bar
   on Silesia, full record in its own entry. (2) A back end built for sorted input,
-  low-order contexts over its runs, read the same way when (1) misses.
+  low-order contexts over its runs, read the same way when (1) misses;
+  read and rejected in S2-R65, 2.93% over the bar on Silesia, full record
+  in its own entry.
   (3) Rate of the better back end on both finals against 1 MB/s. (4)
   Wiring, under the format cost above. Stop rule: both back ends over
   1.646156 b/B on Silesia ends the route, and with it the charter's
@@ -15099,9 +15104,8 @@ record.
   Rejected as the route: more cuts of the present model (S2-A220,
   S2-R62); smaller frames (S2-R56, 2.1x to 2.8x at +1.73% on Silesia,
   nothing on Canterbury); a per-frame choice alone (S2-R58, 2.16x);
-  re-deciding the bar now, because slice 1 missed it (S2-R63) and slice
-  2's read, which the stop rule waits on, needs no format change.
-  **Not measured:** a back end built for sorted input; the route's decode
+  re-deciding the bar before slice 2 read, because its read needed no
+  format change. **Not measured:** the route's decode
   peak beside `-4`'s; the method on
   Canterbury's small files, where the block is the whole file and an
   adaptive back end has the least input to learn from.
@@ -15368,3 +15372,113 @@ record.
   forced on `mozilla` and `samba`; blocks past 16 MiB, which S2-R58's
   column has and this one does not; rate. `research/progress.jsonl`
   it511.
+- S2-R65 | REJECTED | Charter #2131, S1-P10 slice 2: a context-mixing back
+  end built for sorted input, read once on Silesia. Hypothesis: contexts
+  that belong to the sorted column (recency ranks, runs, the text a row is
+  already known to open with) code each 16 MiB block 7.00% smaller than
+  `Cm` does over the same sort, which puts Silesia at the bar's 1.646156
+  b/B. | Mechanism: an unwired model in `mothergod_bench`, deleted with
+  this entry, as is S2-A222's driver, which has no reader left. Each bit
+  mixes 29 stretched probabilities and a bias through six weight sets,
+  then a mixer over the six, then two calibration tables averaged half and
+  half with it, into `BinaryEncoder`. Three kinds of input:
+
+  - The column: order 0 at two rates; the byte above at two rates, then
+    with the byte above it, with the run length and the run before, and
+    with the last four rank classes; the three most recent distinct bytes.
+  - Recency: each of the four most recent distinct bytes still possible at
+    the node votes for its own bit, its confidence learned under the run
+    length and the last three rank classes; one input reads all four
+    votes at once.
+  - The known text, which `Cm` over a sort never sees. The block's 256
+    symbol counts, sent ahead as LEB128, give every row's first symbol.
+    Decoding byte `b` at a row names the row of the suffix one symbol
+    longer, the LF step the inverse takes anyway, so a later row whose
+    suffix less its first symbol sorts above it opens with text already
+    decoded, up to seven symbols of it. Inputs read the first one, two,
+    three and five of those, and gapped ones (the second alone, second and
+    third, third and fourth). The distance between the source rows of two
+    neighbours says how deeply their contexts agree, and keys contexts and
+    weights.
+
+  Design read no final and no sealed case. Bytes on four local files, two
+  2 MiB slices of `librustc_driver`, 1,040,375 bytes of this journal and a
+  2 MiB tar of this repo, 7,331,831 in all, where `Cm` over the same sort
+  reads 1,874,203; from the third row on, one filter a file, the best the
+  second row found:
+
+  | the model so far | bytes | against `Cm` |
+  |---|---|---|
+  | column and recency | 1,795,448 | -4.20% |
+  | and the known text | 1,777,844 | -5.14% |
+  | and the distance between source rows | 1,754,507 | -6.39% |
+  | and contexts keyed on it, gapped text, a fifth weight set | 1,746,348 | -6.82% |
+  | and the source row's run and ranks, count-scaled inputs, a falling mixer rate | 1,744,080 | -6.94% |
+  | and slower floors, finer runs, softer calibration, tables four times larger, lower fresh weights | 1,740,387 | -7.14% |
+
+  The last row's five are worth 0.01% to 0.17% each on four 5 MiB slices,
+  two more weight sets 0.03% and other mixer rates nothing, so further
+  tuning had little left to give. On four local 16 MiB blocks it read
+  -5.90% before that last row. An oracle that handed every row its second
+  symbol free saves 1.61% on the 5 MiB slices, before the header that
+  would carry it, so it was not built.
+
+  Silesia, the 12 whole files at the `bench/corpus.toml` pins (SHA-256
+  checked), every constant fixed first, read once: 84 trials, every filter
+  `select::pick` shortlists, the smallest kept per block, each size the
+  real coder's stream, its counts and S2-R63's 28 bytes a frame. All 19
+  kept streams were decoded from the stream and the index alone and
+  compared equal. Main `3c98cda`'s `src/` and `bench/`, version 30, rustc
+  1.101.0, release for the host's CPU, which codes the same sizes as the
+  default build on the 5 MiB slices; AMD EPYC 7763, 4 logical cores,
+  four trials at a time. `Cm` over the sort is S2-R63's, `-4` S2-R56's:
+
+  | file | bytes | b/B | against `Cm`, sorted | against `-4` | filter kept, by block |
+  |---|---|---|---|---|---|
+  | `dickens` | 2,210,654 | 1.735131 | -4.91% | -2.64% | none |
+  | `mozilla` | 15,171,646 | 2.369622 | -4.88% | +27.01% | Reverse three times, then none |
+  | `mr` | 2,085,906 | 1.673651 | -0.63% | -3.55% | Reverse |
+  | `nci` | 1,208,855 | 0.288222 | -6.70% | -9.77% | none |
+  | `ooffice` | 2,099,657 | 2.730288 | -7.09% | +12.37% | Bcj |
+  | `osdb` | 2,113,815 | 1.676685 | -2.15% | -5.98% | none |
+  | `reymont` | 952,262 | 1.149519 | -5.41% | +1.92% | none |
+  | `samba` | 3,795,517 | 1.405331 | -6.06% | +14.58% | none |
+  | `sao` | 4,629,144 | 5.106652 | -0.46% | +20.95% | Reverse |
+  | `webster` | 6,630,567 | 1.279455 | -6.13% | +1.62% | none |
+  | `x-ray` | 3,623,890 | 3.421088 | -0.35% | -1.27% | Reverse |
+  | `xml` | 365,259 | 0.546664 | -10.41% | +1.97% | none |
+  | total | 44,887,172 | **1.694346** | -4.28% | +10.93% | |
+
+  It is the smallest block-sorting total this journal holds: 3.32% under
+  bzip3 `-b 64` and 2.69% under S2-R58's best row per file, both at blocks
+  spanning whole files. The design files overstated it: the model takes
+  7.14% off `Cm` there, past the 7.00% the bar needs, and 4.28% here; why
+  the gain did not transfer is not measured. It is also uneven: `sao`,
+  `x-ray` and `mr` move under 1%, the rest 2.15% to 10.41%; why those
+  three do not move is not measured. `mozilla`, `ooffice`, `samba` and
+  `sao` lose 4,742,310 bytes to `-4`; the other eight together win 317,878.
+  Train reads +0.111869 b/B against `-4`'s frames and +0.039011 against
+  `Cm` over the sort, because the counts cost at least 0.041 b/B of a
+  50,000-byte case; the sealed cases, read once after the constants were
+  fixed, +0.127040 and -0.019200. | Verdict: **rejected**: 2.93% over the
+  bar's 43,610,490 bytes, 7.37% under xz -9e where the bar asks 10%. Both
+  back ends are over, so S1-P10's stop rule ends the route and returns the
+  bar to the charter's author. | For that author, arithmetic on the two
+  tables and not a measurement: S2-R58 dropped a per-frame choice between
+  the two methods because it left 46.3% of Silesia on `-4`'s path, a cap
+  of 2.16x. With this back end, `-4` on `sao` and `samba` alone, 13.6% of
+  the bytes, lands at 43,602,469, under the bar by 8,021, and caps the
+  rate at 7.3x against the 6.29x and 3.12x S1-P10 says `-4` needs. That
+  margin holds only at the full 1.5 GiB of tables: it is 0.022% of the
+  36,462,511 bytes this back end would code, and a quarter of the tables
+  cost 0.14% on the local 16 MiB blocks, which at the same rate is about
+  51,000 bytes and over the bar; on Silesia that cost is not measured. What
+  is left is this back end's own rate: with four running at once it took
+  4.2 to 4.8 microseconds a byte to decode, a diagnostic and not a speed
+  claim, and a file of one frame has one core. | Re-run condition: a bar
+  the author moves, or a ruling that opens the choice above. | **Not
+  measured:** Canterbury, whose host answered 403, and which cannot turn a
+  verdict Silesia alone decides; rate alone on a core; how much of the
+  final gain each input kind carries; blocks past 16 MiB; the finals in
+  less memory than 1.5 GiB of tables; f32 arithmetic across platforms,
+  which wiring would owe ADR-0024. `research/progress.jsonl` it513.
