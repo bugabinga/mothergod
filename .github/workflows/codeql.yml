@@ -134,7 +134,7 @@ jobs:
 
           # A change to this file re-scans everything, so the filter is always
           # exercised against the full matrix by the diff that edits it.
-          if echo "$files" | grep -qE '^\.github/workflows/codeql\.yml$'; then
+          if grep -qE '^\.github/workflows/codeql\.yml$' <<< "$files"; then
             echo "languages=$all" >> "$GITHUB_OUTPUT"
             echo "codeql.yml changed; analyzing everything"
             exit 0
@@ -145,19 +145,19 @@ jobs:
           # drifts only when a toolchain changes.
           langs=""
           add() { langs="${langs:+$langs,}\"$1\""; }
-          if echo "$files" | grep -qE '^\.github/(workflows/.*\.ya?ml$|actions/)'; then
+          if grep -qE '^\.github/(workflows/.*\.ya?ml$|actions/)' <<< "$files"; then
             add actions
           fi
-          if echo "$files" | grep -qE '\.[cm]?[jt]sx?$'; then
+          if grep -qE '\.[cm]?[jt]sx?$' <<< "$files"; then
             add javascript-typescript
           fi
           # .py by extension, plus the extensionless scripts under
           # .github/scripts/: those carry a python shebang and are where
           # this project's credentials move (issue #189).
-          if echo "$files" | grep -qE '\.py$|^\.github/scripts/[^./]+$'; then
+          if grep -qE '\.py$|^\.github/scripts/[^./]+$' <<< "$files"; then
             add python
           fi
-          if echo "$files" | grep -qE '\.rs$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain|^\.cargo/|(^|/)rustfmt\.toml$|(^|/)clippy\.toml$'; then
+          if grep -qE '\.rs$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain|^\.cargo/|(^|/)rustfmt\.toml$|(^|/)clippy\.toml$' <<< "$files"; then
             add rust
           fi
 
