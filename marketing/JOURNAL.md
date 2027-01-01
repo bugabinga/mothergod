@@ -53,7 +53,7 @@ Sixteenth survey, eight days after the fifteenth.
 | External issue authors, excluding machine-filed | 0 of 134 | 0 of 133 | `gh issue list --state all --limit 4000`, before this survey's own filing: 96 `app/claude`, 38 `bugabinga`; 598 `app/github-actions` excluded |
 | External PR authors | 0 of 1635 | 0 of 1565 | `gh pr list --state all --limit 4000`: 1562 `app/claude`, 38 `bugabinga`, 35 `app/dependabot` |
 | mothergod.dev pageloads | 3 in 7d | 5 in 7d | Cloudflare Web Analytics GraphQL, `rumPageloadEventsAdaptiveGroups`, account-level, site tag `7c1ab790…`, window 2026-12-25 18:50 UTC to the fetch of 2027-01-01 18:50 UTC, `avg { sampleInterval }` 1 on every row; a second fetch returned the same 3 |
-| Hacker News mentions | 0 | 0 | Algolia API: query `mothergod.dev` returns no hits; query `mothergod`, `hitsPerPage=100`, returns 100 hits, none naming `bugabinga`, the domain or compression anywhere in the hit; query `bugabinga` returns 11 hits, all read, none about the project |
+| Hacker News mentions | 0 | 0 | Algolia API: query `mothergod.dev` returns no hits; query `mothergod`, `hitsPerPage=100`, returns 100 hits, none naming `bugabinga`, the domain or compression anywhere in the hit; query `bugabinga`, `hitsPerPage=100`, returns 11 hits, all read, none about the project; they are typo matches and the count moves between calls, where `typoTolerance=false` returns 0 |
 | lobste.rs submissions | 0 | 0 | `https://lobste.rs/domains/mothergod.dev` still 404 |
 | reddit mentions | not measured | not measured | `reddit.com/search.json` still 403 to the runner IP |
 | Web search presence | absent | absent | WebSearch for `"bugabinga/mothergod"`: mythology, game and wiki pages only; for `mothergod.dev lossless compressor`: image-compression pages and unrelated tools only |
@@ -74,14 +74,14 @@ and `/pull/142` are still in the top ten, at 2 views each.
 **The site's loads, by day.** One-day queries read `/` on 12-25 (Canada),
 `/decisions` on 12-26 (Singapore), `/` on 12-28 (US) and `/` on 01-01
 (Moldova), all desktop. The first came before the 7-day window opens, so
-the table's 3 are the other three. 12-24 reads 0. Singapore was last week's
-`/agents` and `/status` pair; whether it is the same reader the rows cannot
-say.
+the table's 3 are the other three. Singapore was last week's `/agents` and
+`/status` pair; whether it is the same reader the rows cannot say.
 
-**One of the three has a referrer, and it may not be a reader.**
+**One of the three has a referrer, and it is referrer spam.**
 `linkchex.com` serves an empty page titled "Link Chex", marked `noindex`,
-with no link to us in its HTML. That fits a link checker. Without it the
-week is 2 loads.
+whose one script redirects to `pbn.haus`, a seller of backlinks. Neither
+page links to us. The name suggests a link checker and the HTML alone does
+not contradict it; the script does. Without that load the week is 2.
 
 **The instrument still forgets.** #2262 is open, so there is still no
 ledger for site pageloads.
