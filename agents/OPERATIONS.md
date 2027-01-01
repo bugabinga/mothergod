@@ -19,10 +19,8 @@ The system is inert until these are done:
    Leave Actions PR creation and approval disabled: the app opens PRs and the reviewer records a verdict by comment and label, not a GitHub approval.
 5. **Enable auto-merge** (Settings → General → Pull Requests → "Allow
    auto-merge") and **squash merging**.
-6. **Branch protection / ruleset on `main`** (Settings → Branches): require
-   the status checks ci.yml's header names (the ci workflow's required
-   jobs; names must match the ruleset exactly) to pass
-   before merging.
+6. **Branch protection / ruleset on `main`** (Settings → Branches): match the check names in the effective `required_status_checks` rule below, including `package`.
+   An unsatisfiable extra rule can block every merge without naming the offending rule.
    The reviewer and agent authors share the `claude[bot]` identity, so GitHub self-approval cannot satisfy an approval requirement.
    Verify the effective rules at `GET /repos/{owner}/{repo}/rules/branches/main`:
    `non_fast_forward`, `deletion`, `required_status_checks`,
