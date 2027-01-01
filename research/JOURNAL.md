@@ -15085,7 +15085,8 @@ record.
   at `BLOCK_LEN`, the filter bank ahead, size alone, the read S2-R58
   leaves unmeasured; no driver sorts, so a capability patch in
   `mothergod_bench` comes first (accepted in S2-A222, full record in its
-  own entry). (2) A back end built for sorted input,
+  own entry); the read itself is rejected in S2-R63, 7.53% over the bar
+  on Silesia, full record in its own entry. (2) A back end built for sorted input,
   low-order contexts over its runs, read the same way when (1) misses.
   (3) Rate of the better back end on both finals against 1 MB/s. (4)
   Wiring, under the format cost above. Stop rule: both back ends over
@@ -15229,3 +15230,56 @@ record.
   on train. | **Not measured:** a
   rule that predicts the smaller cut without that trial; which of `mr`'s
   pieces carries the saving.
+- S2-R63 | REJECTED | Charter #2131, S1-P10 slice 1: the present `Cm`
+  model as the back end over sorted blocks, read on Silesia. Hypothesis:
+  `-4`'s own model over the BWT of each 16 MiB block, the filter bank
+  ahead, codes Silesia at or under the bar's 1.646156 b/B, so the route
+  needs no new back end. | Mechanism: a measurement, no code.
+  `sorted_size` (S2-A222) over the 12 whole files at the
+  `bench/corpus.toml` pins, read once: 84 trials, the smallest kept per
+  block, each size the real coder's stream plus 28 bytes of frame, every
+  sort inverted and compared. `cm_path`'s decode of these streams was not
+  run. main `d4af666`, version 30, rustc 1.101.0, release, AMD EPYC 9V45,
+  4 logical cores on 2 physical, two processes on two logical cores each,
+  68 CPU minutes in all. Bytes against S2-R56's `-4` frames (version 30),
+  beside S2-R58's best block-sorting row per file, whose blocks span the
+  whole file, against the same:
+
+  | file | sorted, `Cm` | b/B | against `-4` | S2-R58's best against `-4` | filter kept, by block |
+  |---|---|---|---|---|---|
+  | `dickens` | 2,324,733 | 1.824671 | +2.39% | -1.61% | Reverse |
+  | `mozilla` | 15,950,142 | 2.491213 | +33.53% | +32.55% | Reverse, all four |
+  | `mr` | 2,099,184 | 1.684305 | -2.93% | -1.97% | Reverse |
+  | `nci` | 1,295,732 | 0.308936 | -3.29% | -9.77% | none |
+  | `ooffice` | 2,259,807 | 2.938539 | +20.94% | +32.35% | Bcj |
+  | `osdb` | 2,160,189 | 1.713470 | -3.91% | -1.30% | none |
+  | `reymont` | 1,006,673 | 1.215201 | +7.74% | +4.93% | Reverse |
+  | `samba` | 4,040,335 | 1.495977 | +21.97% | +18.03% | none, then Reverse |
+  | `sao` | 4,650,581 | 5.130300 | +21.51% | +22.10% | Reverse |
+  | `webster` | 7,063,467 | 1.362989 | +8.26% | -1.19% | none |
+  | `x-ray` | 3,636,588 | 3.433075 | -0.93% | -0.37% | Reverse |
+  | `xml` | 407,693 | 0.610173 | +13.82% | +4.17% | none |
+  | total | 46,895,124 | **1.770140** | +15.90% | +14.01% | |
+
+  Three findings. The model buys nothing over the class's: at bzip3's
+  own 16 MiB block the total is 0.07% under `-b 16`'s 46,929,960 bytes
+  (S2-R58), and with no filter ahead of the sort it is 0.96% over, so
+  S2-R58's hope that a heavier back end spends rate on size does not hold
+  for this one. The BCJ counter to the route's main risk is real and
+  short: on `ooffice` it takes 12.6% off the unfiltered sort and the
+  file still sits 20.94% over `-4`; on `sao` and `x-ray` it codes larger
+  than no filter, and `select::pick` shortlisted it for no block of
+  `mozilla` or `samba`. The four files S1-P10 names as that risk
+  (`mozilla`, `ooffice`, `samba`, `sao`) carry 5,947,211 of the
+  6,432,384 bytes lost to `-4`. | Verdict: **rejected**: 7.53% over the
+  bar's 43,610,490 bytes, 3.22% under xz -9e where the bar asks 10%.
+  S1-P10's stop rule needs both back ends over the bar, so slice 2, a
+  back end built for sorted input, is next, and it has to code Silesia
+  7.00% smaller than this one. | **Not measured:** Canterbury, whose host
+  answered 403 and whose mirror 429 through the session, and which cannot
+  turn a verdict Silesia alone decides; why the model gains nothing on
+  sorted bytes (its high-order contexts and match model read neighbours
+  in sort order, not in the text, a suspect and not a reading); BCJ
+  forced on `mozilla` and `samba`; blocks past 16 MiB, which S2-R58's
+  column has and this one does not; rate. `research/progress.jsonl`
+  it511.
