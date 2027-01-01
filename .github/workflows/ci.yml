@@ -1,6 +1,6 @@
 # Quality gate for every change. This is the ground truth all other
 # automation (including agent-driven workflows) trusts: nothing merges red.
-# The required job names (fmt, clippy, test, doc, ratio, worker, em-dash) are
+# Required jobs (fmt, clippy, test, doc, ratio, worker, em-dash, package) are
 # load-bearing: the main ruleset requires exactly these check names. Rename
 # only together with the ruleset: a mismatch blocks every merge.
 name: ci
@@ -82,7 +82,7 @@ jobs:
             exit 0
           fi
           files="$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')"
-          if echo "$files" | grep -qE '\.(rs|md|markdown|json|jsonl|toml|ya?ml|[cm]?js|[cm]?ts|html|svg)$|(^|/)Cargo\.lock$|^rust-toolchain|^\.cargo/|^rustfmt\.toml$|^clippy\.toml$|^\.github/workflows/ci\.yml$|^\.github/actions/rust-ci/'; then
+          if grep -qE '\.(rs|md|markdown|json|jsonl|toml|ya?ml|[cm]?js|[cm]?ts|html|svg)$|(^|/)Cargo\.lock$|^rust-toolchain|^\.cargo/|^rustfmt\.toml$|^clippy\.toml$|^\.github/workflows/ci\.yml$|^\.github/actions/rust-ci/' <<< "$files"; then
             echo "quality=true" >> "$GITHUB_OUTPUT"
           else
             echo "quality=false" >> "$GITHUB_OUTPUT"
@@ -93,12 +93,12 @@ jobs:
           # docs/TESTING.md: tests/claims.rs holds the "Try it" platform
           # sentences to its lane table (#1771); a read input this filter
           # misses passes every PR and fails on main's next push (#1009).
-          if echo "$files" | grep -qE '\.(rs|mgdc|plaintext)$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain|^\.cargo/|^rustfmt\.toml$|^clippy\.toml$|^\.github/workflows/ci\.yml$|^\.github/actions/rust-ci/|^tests/|^(README|CHANGELOG|CLAUDE)\.md$|^LICENSE$|^site/|^docs/benchmarks/|^bench/corpus\.toml$|^research/progress\.jsonl$|^fuzz/fuzz_targets/|^docs/TESTING\.md$'; then
+          if grep -qE '\.(rs|mgdc|plaintext)$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain|^\.cargo/|^rustfmt\.toml$|^clippy\.toml$|^\.github/workflows/ci\.yml$|^\.github/actions/rust-ci/|^tests/|^(README|CHANGELOG|CLAUDE)\.md$|^LICENSE$|^site/|^docs/benchmarks/|^bench/corpus\.toml$|^research/progress\.jsonl$|^fuzz/fuzz_targets/|^docs/TESTING\.md$' <<< "$files"; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
           else
             echo "rust=false" >> "$GITHUB_OUTPUT"
           fi
-          if echo "$files" | grep -qE '\.rs$|(^|/)Cargo\.(toml|lock)$|(^|/)baseline\.json$|^rust-toolchain|^\.cargo/|^\.github/workflows/ci\.yml$|^\.github/actions/rust-ci/'; then
+          if grep -qE '\.rs$|(^|/)Cargo\.(toml|lock)$|(^|/)baseline\.json$|^rust-toolchain|^\.cargo/|^\.github/workflows/ci\.yml$|^\.github/actions/rust-ci/' <<< "$files"; then
             echo "ratio=true" >> "$GITHUB_OUTPUT"
           else
             echo "ratio=false" >> "$GITHUB_OUTPUT"
