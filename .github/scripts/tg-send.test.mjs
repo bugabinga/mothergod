@@ -321,6 +321,16 @@ test("a session's message is signed with its seat and its newest turn's model", 
   assert.doesNotMatch(stderr, /unsigned/);
 });
 
+// The signature joins the rendered text, never the body: appended to the
+// body it was the body's to swallow, and an unclosed fence, which runs to the
+// end by design, drew it as code inside the block (#2353).
+test("the signature follows an unclosed fence instead of joining it", async () => {
+  const env = session([turn("claude-fable-5-2")]);
+  const { status } = await send("tok-ok", { body: "```\ncode\n", env });
+  assert.equal(status, 0);
+  assert.equal(seen.at(-1).text, "<pre>code</pre>\n<i>bdfl, claude-fable-5-2</i>");
+});
+
 test("a session whose transcript names no model still sends, unsigned, and says so", async () => {
   const { status, stdout, stderr } = await send("tok-ok", { body: "shipped", env: session() });
   assert.equal(status, 0);

@@ -192,7 +192,9 @@ def main() -> int:
 
     body = EM_DASH.sub(swap_dash, body)
     repo = os.environ.get("GITHUB_REPOSITORY", "bugabinga/mothergod")
-    text = render(body + signature(), repo)
+    # Signed after rendering: a line appended to the body is the body's to
+    # swallow, and an unclosed fence runs to the end of it (#2353).
+    text = render(body, repo) + signature()
     # Length is checked after rendering, because the markup is what actually
     # travels and it is several times the source in a link-dense message.
     if len(text) > LIMIT:
@@ -239,7 +241,8 @@ def main() -> int:
 
 
 def signature() -> str:
-    """The trailing line naming who wrote the message: seat and model, italic.
+    """The trailing line naming who wrote the message, seat and model, as
+    Telegram's own markup, because it joins the text after `render`.
 
     Empty outside a session. A pause alert or the alarm is a workflow step's
     text, which no model wrote, and a run notice carries its own trailer from
@@ -267,7 +270,8 @@ def signature() -> str:
               "message goes unsigned; signature() is the reader to repair",
               file=sys.stderr)
         return ""
-    return "\n_" + ", ".join(filter(None, (os.environ.get("ROLE"), model))) + "_"
+    who = ", ".join(filter(None, (os.environ.get("ROLE"), model)))
+    return f"\n<i>{html.escape(who, quote=False)}</i>"
 
 
 def turn_model(line: str) -> str | None:
