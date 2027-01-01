@@ -15080,8 +15080,10 @@ record.
   `mothergod::decompress` in a child process (`field`'s child mode),
   checked equal to the case. Decode wall is the quicker of two rounds,
   every process run alone. Literal share is `codec::byte_classes`'s
-  literal bytes over output bytes of the one-frame stream. Encode is
-  one in-process wall per case: the whole case, then the three equal
+  `literals / (literals + copied)` on the one-frame stream: a share of
+  the filtered bytes the tokens write, not of the output, whose length
+  differs under a length-changing filter (`base64_wrapped` reads 0.039,
+  and 0.029 over its output). Encode is one in-process wall per case: the whole case, then the three equal
   pieces one after another, each piece on both encode workers. Main
   `7a5b76e`, version 30, rustc 1.101.0, release, Intel Xeon Platinum
   8573C, 4 logical cores on 2 physical. Bytes against the one frame
@@ -15101,16 +15103,39 @@ record.
   | `sqlite_like_records` | 0.256 | 3,998,225 | 0.546 | +0.04%, 0.463 | +0.40%, 0.291 | +0.12%, 0.241 | +0.12%, 0.270 | +0.32%, 0.276 | 6.38 / 14.62 |
   | `x86_dense_code` | 0.066 | 2,863,194 | 0.221 | +0.59%, 0.187 | +0.52%, 0.134 | +1.26%, 0.117 | +1.28%, 0.124 | +1.86%, 0.129 | 7.67 / 13.70 |
 
+  The fixed 2 MiB cut (four 2 MiB pieces and 1.5 MiB) has its own table,
+  because its first reading was not recorded and the re-read ran on
+  another CPU: the driver rebuilt to this paragraph, the codec as at
+  `7a5b76e`, the quickest of four rounds, Intel Xeon 6975P-C,
+  4 logical cores on 2 physical, with the one frame and the three equal
+  frames decoded again beside it. Seconds compare within this table only:
+
+  | case | 2 MiB fixed bytes | decode s, 1 frame | 3 equal | 2 MiB fixed |
+  |---|---|---|---|---|
+  | `entropy_ladder_h1` | +1.00% | 0.113 | 0.059 | 0.061 |
+  | `entropy_ladder_h2` | +0.40% | 0.223 | 0.110 | 0.117 |
+  | `entropy_ladder_h4` | +0.35% | 0.499 | 0.221 | 0.240 |
+  | `entropy_ladder_h6` | -0.31% | 1.098 | 0.472 | 0.510 |
+  | `entropy_ladder_h8` | 0 | 0.040 | 0.042 | 0.041 |
+  | `markov_h8_2_trap` | +0.42% | 0.248 | 0.121 | 0.129 |
+  | `json_records` | +0.43% | 0.099 | 0.054 | 0.055 |
+  | `base64_wrapped` | -0.96% | 0.085 | 0.046 | 0.050 |
+  | `interleaved_audio16` | -0.43% | 1.334 | 0.563 | 0.602 |
+  | `sqlite_like_records` | +0.18% | 0.517 | 0.227 | 0.241 |
+  | `x86_dense_code` | +1.94% | 0.212 | 0.115 | 0.115 |
+
   Four findings. Balance, not length, buys the cores: an 8 + 1.5 MiB
   cut saves 13% to 19% of a coded case's decode, two equal frames 39%
   to 48%, three equal frames 47% to 58%, and five equal frames no more
-  than three on 2 physical cores; the stored case moves within 8%. S2-R57 cut fixed lengths only, so its 8 MiB
-  row left most of the 8 MiB share unread on the files it split
+  than three on 2 physical cores; the stored case moves within 8%. The
+  fixed 2 MiB cut decodes 6% to 9% slower than three equal frames on
+  every case at 0.234 or more. S2-R57 cut fixed lengths only, so its
+  8 MiB row left most of the 8 MiB share unread on the files it split
   unevenly. Literal share sorts the cost: every case at 0.234 or more
   pays at most +0.19% for three equal frames and together they hold 77%
   of the train decode seconds, while the cases at 0.108 or less pay up
-  to +1.26%, with `base64_wrapped`'s +9.26% at 3,333,333-byte pieces
-  unexplained (its fixed and five-way cuts shrink it). Summed over
+  to +1.26% apart from `base64_wrapped`, whose +9.26% at 3,333,333-byte
+  pieces is unexplained (its fixed and five-way cuts shrink it). Summed over
   train, three equal frames gated at a share of 0.2 read -0.021% of
   bytes and 1.79x the decode rate; ungated, +0.208% and 2.22x; two equal
   frames gated, +0.022% and 1.58x. The share read off the three pieces
@@ -15122,11 +15147,13 @@ record.
 
   **The rule, fixed here on train before any finals read:** a stream
   `compress -3` writes as one frame today (at most 16 MiB) whose frame's
-  literal share is 0.2 or more is written as ceil(length / 4 MiB)
-  frames of equal length; every other stream, every stream of more than
-  one block, and every `-4` stream is unchanged. 0.2 sits in train's gap
-  between 0.108 and 0.234, where any threshold reads the same; the equal
-  4 MiB shape is train's fastest decode on every case it gates. The
+  literal share, `literals / (literals + copied)` as above, is 0.2 or
+  more is written as ceil(length / 4 MiB) frames of equal length. A
+  stored frame has no tokens, so no share, and is not cut. Every other
+  stream, every stream of more than one block, and every `-4` stream is
+  unchanged. 0.2 sits in train's gap between 0.108 and 0.234, where any
+  threshold reads the same; the equal 4 MiB shape is train's fastest
+  decode on every case it gates, against the cuts of both tables. The
   one-block scope is S2-R57's mechanism (files already split gain next
   to nothing), not a constant from its table. The finals read prices
   encode as the whole-frame encode plus the pieces' for each gated
@@ -15142,7 +15169,7 @@ record.
   sequential 1.71x; a sampled literal share, the charter's second
   candidate, which would not need the whole-block parse first; why
   `base64_wrapped` grows at three equal pieces; train cases longer than
-  16 MiB; any CPU but this one. `research/progress.jsonl` it509.
+  16 MiB; any CPU but these two. `research/progress.jsonl` it509.
 - S1-P11 | LEAD | Charter #2341 step 4: a cut kept when it is smaller, a
   RATIO lead apart from decode. A frame cut shorter than 16 MiB can code
   smaller than the one frame, because the model and the parse restart
