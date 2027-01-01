@@ -171,11 +171,12 @@ pub fn cpu_model() -> Option<String> {
     std::env::var("PROCESSOR_IDENTIFIER").ok()
 }
 
-/// First line of `cmd --version`'s output (stdout, falling back to stderr
-/// if stdout is empty), trimmed. Names which build produced a reference
-/// number: `research/corpus/POLICY.md` pins the flags (`zstd -19`,
-/// `xz -9e`), not the installed binary version, so a report quoting these
-/// numbers carries this line as its honesty record (CLAUDE.md rule 4).
+/// First line of `cmd --version`'s output, trimmed: stdout's, or stderr's
+/// when stdout is empty or a bzip2 stream. Names which build produced a
+/// reference number: `research/corpus/POLICY.md` pins the flags
+/// (`zstd -19`, `xz -9e`), not the installed binary version, so a report
+/// quoting these numbers carries this line as its honesty record
+/// (CLAUDE.md rule 4).
 ///
 /// # Errors
 ///
@@ -183,17 +184,25 @@ pub fn cpu_model() -> Option<String> {
 /// either stream.
 pub fn tool_version(cmd: &str) -> io::Result<String> {
     let output = Command::new(cmd).arg("--version").output()?;
-    let text = if output.stdout.is_empty() {
-        String::from_utf8_lossy(&output.stderr).into_owned()
+    version_line(&output.stdout, &output.stderr)
+        .ok_or_else(|| io::Error::other(format!("{cmd} --version produced no output")))
+}
+
+/// [`tool_version`]'s stream choice, apart from the process so a test
+/// reaches every arm on any host. Some bzip2 1.0.8 builds print the version to stderr and then compress
+/// the empty stdin to stdout, so stdout starting with `BZh` (the stream
+/// magic) is data, never a version (#2348).
+fn version_line(stdout: &[u8], stderr: &[u8]) -> Option<String> {
+    let text = if stdout.is_empty() || stdout.starts_with(b"BZh") {
+        String::from_utf8_lossy(stderr)
     } else {
-        String::from_utf8_lossy(&output.stdout).into_owned()
+        String::from_utf8_lossy(stdout)
     };
     text.lines()
         .next()
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| io::Error::other(format!("{cmd} --version produced no output")))
 }
 
 /// [`tool_version`] of every tool a finals report names in its header: the
@@ -582,7 +591,7 @@ pub fn apart_section(
 mod tests {
     use super::{
         GZIP_ARGS, Part, compressed_len, decode_threads, generated_at, machine_info,
-        quickest_per_file, run_to_stdout, tool_version, versions,
+        quickest_per_file, run_to_stdout, tool_version, version_line, versions,
     };
     use crate::field::FieldPoint;
 
@@ -772,6 +781,24 @@ mod tests {
                 .expect("a label names its tool");
             assert!(line.contains(tool), "{tool}: {line:?}");
         }
+    }
+
+    // Each stream arm fails alone: dropping the `BZh` check returns the
+    // compressed bytes as the version, dropping the empty check returns
+    // nothing, and preferring stderr always breaks the stdout case.
+    #[test]
+    fn version_line_reads_stderr_when_stdout_is_empty_or_a_bzip2_stream() {
+        let bzip2 = b"bzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019.\n";
+        let want = Some("bzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019.");
+        let empty_stream = b"BZh9\x17\x72\x45\x38\x50\x90\x00\x00\x00\x00";
+        assert_eq!(version_line(empty_stream, bzip2).as_deref(), want);
+        assert_eq!(version_line(b"", bzip2).as_deref(), want);
+        assert_eq!(
+            version_line(b"  xz (XZ Utils) 5.4.5\nliblzma 5.4.5\n", b"ignored\n").as_deref(),
+            Some("xz (XZ Utils) 5.4.5")
+        );
+        assert_eq!(version_line(b"", b""), None);
+        assert_eq!(version_line(empty_stream, b"  \n"), None);
     }
 
     #[test]
