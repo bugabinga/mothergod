@@ -331,6 +331,27 @@ test("the signature follows an unclosed fence instead of joining it", async () =
   assert.equal(seen.at(-1).text, "<pre>code</pre>\n<i>bdfl, claude-fable-5-2</i>");
 });
 
+// The signature spends from the same cap as the body. A chat form that fits
+// only unsigned falls back to pasted tables; counted after the fallback was
+// decided, the signature pushed it over and the message was refused.
+test("a table's chat form yields to the pasted one where the signature passes the cap", async () => {
+  const signature = "\n<i>bdfl, claude-fable-5-2</i>";
+  const env = session([turn("claude-fable-5-2")]);
+  const rows = Array.from({ length: 30 }, (_, i) => `| f${i} | **1** | #${i} |`);
+  const table = ["| name | bytes | issue |", "|---|---|---|", ...rows].join("\n");
+  await send("tok-ok", { body: `${table}\ny` });
+  const room = 4096 - signature.length - seen.at(-1).text.length + 1;
+
+  const fits = await send("tok-ok", { body: `${table}\n${"y".repeat(room)}`, env });
+  assert.equal(fits.status, 0);
+  assert.equal(seen.at(-1).text.length, 4096);
+  assert.doesNotMatch(seen.at(-1).text, /<pre>/);
+
+  const over = await send("tok-ok", { body: `${table}\n${"y".repeat(room + 1)}`, env });
+  assert.equal(over.status, 0);
+  assert.equal(seen.at(-1).text, `<pre>${table}</pre>\n${"y".repeat(room + 1)}${signature}`);
+});
+
 test("a session whose transcript names no model still sends, unsigned, and says so", async () => {
   const { status, stdout, stderr } = await send("tok-ok", { body: "shipped", env: session() });
   assert.equal(status, 0);

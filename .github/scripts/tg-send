@@ -193,8 +193,11 @@ def main() -> int:
     body = EM_DASH.sub(swap_dash, body)
     repo = os.environ.get("GITHUB_REPOSITORY", "bugabinga/mothergod")
     # Signed after rendering: a line appended to the body is the body's to
-    # swallow, and an unclosed fence runs to the end of it (#2353).
-    text = render(body, repo) + signature()
+    # swallow, and an unclosed fence runs to the end of it (#2353). The body
+    # renders into what the signature leaves of the cap, so a table that fits
+    # only unsigned is pasted rather than the message refused.
+    signed = signature()
+    text = render(body, repo, LIMIT - len(signed)) + signed
     # Length is checked after rendering, because the markup is what actually
     # travels and it is several times the source in a link-dense message.
     if len(text) > LIMIT:
@@ -296,7 +299,7 @@ def swap_dash(match: re.Match) -> str:
     return "" if at_line_start else ", "
 
 
-def render(body: str, repo: str) -> str:
+def render(body: str, repo: str, budget: int) -> str:
     """The house markdown dialect, in the only markup Telegram accepts.
 
     CLAUDE.md mandates one markdown dialect for every posted text, so agents
@@ -313,7 +316,8 @@ def render(body: str, repo: str) -> str:
     which is the honest outcome for a subset this small and the reason the
     subset can stay small. A fenced block is a run of lines no form touches:
     it arrives as one `<pre>` block, as typed, and so does every table once
-    the chat form of the message passes Telegram's cap (#1795).
+    the chat form of the body passes `budget` chars (#1795). The pasted form
+    can pass it too; refusing that is the caller's.
     """
     # GFM's three line endings become `\n` ahead of the line patterns: a CRLF
     # body left `\r` on each line, CLOSE's `$` never matched, and the `\r`
@@ -322,7 +326,7 @@ def render(body: str, repo: str) -> str:
     escaped = (html.escape(body, quote=False)
                .replace("\r\n", "\n").replace("\r", "\n").split("\n"))
     text = markup(escaped, repo, pasted=False)
-    if len(text) > LIMIT:
+    if len(text) > budget:
         text = markup(escaped, repo, pasted=True)
     return text
 
