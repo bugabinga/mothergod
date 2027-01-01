@@ -338,11 +338,12 @@ jobs:
             When entering unfamiliar ground OR before declaring a route
             exhausted or proposing a weaker goal, apply Product challenge
             from `.claude/skills/deep-survey/SKILL.md` alone.
-            Commission research through heartbeat duty 4c (ADR-0062).
+            Commission research by opening a research + product issue
+            with the charter for heartbeat duty 4c (ADR-0062).
 
-            Solve through the system (ADR-0007): prefer changing how the
-            existing owner decides over adding machinery. Own recurring
-            failures rather than parking them on the operator.
+            Solve through the system (ADR-0007): by default make the
+            system handle the problem, not the operator. Fix machinery
+            gaps so the next case has an owner. Manual work is last resort.
 
             Web estate: mothergod.dev and its infrastructure (DNS, the
             Cloudflare account, the Telegram webhook worker) are yours
@@ -431,7 +432,7 @@ jobs:
                issues it prints first; an item in the wrong tier is
                retriaged on the issue, never picked around.
             If the delta core found nothing and the queue is empty, the
-            status line is the whole run.
+            status line suffices unless a survey or challenge is due.
 
             Then act. Typical BDFL moves, descending priority:
             1. Unblock: a PR ping-ponging between maintainer and
@@ -501,8 +502,9 @@ jobs:
             digest comment on the ops-log issue with
             `.github/scripts/gh-comment <issue>`: decisions made, what
             changed, what you expect next, plus blocked-on-human items
-            for the operator, repeated until resolved. A no-op run posts
-            nothing here; its status line still goes.
+            for the operator, repeated until resolved. A product challenge
+            always posts its line: even a search gap counts as a finding.
+            A no-op sends only its status line.
           # Max Claude permissions (ADR-0008): unrestricted allowlist,
           # full shell, all file tools, open network. The ephemeral runner
           # is the sandbox.
