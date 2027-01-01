@@ -11,7 +11,8 @@ Two launches in ten days reached the ladders only after the operator named them 
 The Claude Code CLI accepts a family alias for `--model`: `fable`, `opus`, `sonnet`, `haiku`, each meaning that family's newest model (`claude --help`, v2.1.288; the cli-reference page `docs-watch` follows says the same).
 On the fleet's CLI the aliases resolved to the exact ids the ladders carried, `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-1`, read from the session init event on 2026-10-03.
 The action the workflows run, `claude-code-action@v1`, installs a CLI version it pins per release, and the floating `v1` tag advances with those releases, so the alias table advances without an edit here.
-(Correction, #898: the action is pinned to a commit SHA since 2026-10-09, so the alias table advances with dependabot's weekly grouped bump of that pin, a lag of at most a week that this premise survives because family launches are rare.)
+Correction (#898, #2357): the action is pinned to a commit SHA since 2026-10-09.
+Dependabot checks weekly, but that schedule does not bound the lag: the tagged action still installed the old CLI eleven days after the Opus and Sonnet aliases moved.
 
 Two parts of the machinery assumed a rung is a runtime id.
 `agent-pause` keys the `model-limits` ledger by `system/init.model`, the resolved id, and `agent-guard` compares rungs against ledger keys by exact string, so an alias rung would never be blocked by its own 429.
@@ -37,16 +38,14 @@ The same-day rule that kept two generations of one family on a ladder, the repla
 
 ## Consequences
 
-A generation launch costs no PR, no review and no canary; it arrives with the action's next CLI, and the fleet moves to it on the day the CLI says so rather than on a decision.
+A generation launch costs no ladder PR, but reaching the CLI that resolves the new generation can require an action update.
 The retrospect, which reads every session, is the tell for a generation that reasons worse, and the resolved id stays on record where facts belong: run-telemetry's "model actually run" column and the audit artifacts, so "which model did that" remains a query.
 
 An alias the subscription does not serve, or that the CLI moved to a generation it does not serve yet, is a 404 like any other rung: ledgered for seven days, the seat drops to the next family at the cost of one run, visible in the ledger issue.
 
 `/models` and the ladder now state intent, family and effort, and nothing else.
 The operator's premise becomes a dependency: the fleet's CLI must stay current.
-The floating `v1` tag provides that within hours of each action release.
-A SHA pin would provide it one weekly dependabot PR at a time, because the action hardcodes the CLI version it installs (`base-action/action.yml`, `CLAUDE_CODE_VERSION`) and the pin fixes that version until the pin moves.
-(Corrected 2026-10-03: this line first said a SHA pin "would silently end" the currency. Dependabot has moved this repository's SHA pins since PR #514; operator question, Telegram message 863.)
+The weekly deep survey checks actual model use against the CLI each seat's action installs (`base-action/action.yml`, `CLAUDE_CODE_VERSION`).
 
 ## Rejected alternatives
 

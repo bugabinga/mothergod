@@ -127,21 +127,22 @@ filter would have skipped entirely. Fix by PR like any defect.
 
 ## 6. Model ladders
 
-ADR-0031, ADR-0018, ADR-0059. Rungs in `agents/models.json` are family
-aliases, so a generation launch needs no edit there. It reaches a seat
-only through the CLI its claude-code-action pin installs, and
-dependabot moves that pin on upstream's release tags alone. So compare
-`sessions sql "select role, model, count(*) from sessions where at >=
-date('now', '-7 days') group by 1, 2"` with the Claude API ID row of
-https://platform.claude.com/docs/en/about-claude/models/overview: a
-family whose newest id no seat ran is a stale pin, and moving it is
-this run's work, every other seat to the upstream commit that carries
-the CLI and the BDFL after they ran. A lag is never a watch: the seats
-ran 5.5 for eleven days after 5.6 launched, with both facts in one
-SOURCES entry, until the operator named it (2027-01-01). What else
-needs you: a new family (the model-intel issue or the cli-reference
-page in #578 names it), a seat whose retrospect says its tier or
-effort is wrong, or an alias 404 in the model-limits ledger.
+ADR-0031, ADR-0018, ADR-0059. A generation launch needs no edit to the family aliases in `agents/models.json`.
+The action pin selects the CLI that resolves them.
+Dependabot follows release tags for a tagged SHA and can follow the containing branch head for an untagged SHA.
+Neither guarantees a current CLI.
+
+    .github/scripts/sessions sql "SELECT role, model, max(at) AS last_seen FROM sessions WHERE at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days') AND model IS NOT NULL GROUP BY role, model ORDER BY role, last_seen DESC"
+
+For each seat and observed family, compare only its most recent model with the Claude API ID row at https://platform.claude.com/docs/en/about-claude/models/overview.
+No observation means unknown, not stale.
+A newer run by another seat cannot clear a lag.
+Before blaming the pin, verify that the run used the seat's current action SHA and that a newer CLI resolves the same alias to the new generation.
+A pre-bump run says nothing about the new pin; check the next run.
+For confirmed lag, open the pin update this survey, other seats first and the BDFL only after they run on it (GOVERNANCE.md, Tool envelopes).
+If the pin is current, investigate the resolution or availability gap instead.
+
+Also check for new families (model-intel or #578), a tier or effort the retrospect calls into question and alias 404s in the model-limits ledger.
 
 Set each seat deliberately, from published news and lived experience of
 where the role struggles: judgment-heavy roles reward strength,
