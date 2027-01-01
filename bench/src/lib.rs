@@ -56,7 +56,6 @@
 
 pub mod baseline;
 pub mod bit_mix;
-pub mod bwt;
 pub mod cm_path;
 #[cfg(feature = "corpus-fetch")]
 pub mod corpus;
@@ -71,7 +70,6 @@ pub mod instructions;
 pub mod literal_pairing;
 pub mod pair;
 pub mod reference;
-pub mod sorted;
 pub mod speed;
 pub mod whole_stream;
 
