@@ -276,8 +276,8 @@ release.
   of each four 16 MiB frames streams, the three after it decode beside it.
   The cost is memory: those three frames' outputs and models are held
   until their turn to be written, 36,476 to 86,224 KiB peak on that input,
-  and about 127 MB more per frame at `-4`. A frame declaring over 16 MiB never decodes
-  ahead, so no input raises that. Output and errors are unchanged, and an
+  and about 124 MiB more per frame at `-4`. A frame declaring over 16 MiB
+  never decodes ahead, so no input raises that. Output and errors are unchanged, and an
   input of up to 16 MiB starts no thread (#2288).
 - perf: compressing a short input takes less time, 180 bytes at the default
   level 694 to 703 us down to 400 to 406 us on one Intel Xeon Platinum 8573C,

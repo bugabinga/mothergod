@@ -14229,7 +14229,7 @@ record.
   concurrently is a decoder-only change at no size and no
   `FORMAT_VERSION` bump (#2266), and a shorter `-4` block is an
   encoder-only choice priced by the table above. Each concurrent `-4`
-  decode holds its own model, about 127 MB (S2-A212's RSS), so the thread
+  decode holds its own model, 127,100 KiB (S2-A212's RSS), so the thread
   count is a constant memory multiple. | **Not measured:** 2 MiB pieces,
   cut for the session's clock; a threaded decoder, this being processes;
   Canterbury; a CPU other than this one; whether the 1.39x is memory
@@ -14291,8 +14291,8 @@ record.
   frame unchanged. The Silesia files under 16 MiB are one frame and
   decode as before by construction, and so does all of Canterbury. |
   **Not measured:** `-4`, whose four files take about 2.5 hours to
-  encode; there each concurrent decode holds about 127 MB (S2-A212), so
-  four add about 380 MB over a serial decode, arithmetic and not a
+  encode; there each concurrent decode holds 127,100 KiB (S2-A212), so
+  four add 381,300 KiB over a serial decode, arithmetic and not a
   reading when written, read since in S2-A217 as 370,416 KiB on four
   full frames, and S2-R56's 1.39x contention applies. Also not measured:
   Silesia's aggregate rate, which the next report pass reads; a CPU
@@ -14333,8 +14333,8 @@ record.
   first error against the serial loop over the S2-A214 pool with tight
   bounds, and fails when a failed look-ahead frame returns its error
   without the serial rewrite. | Verdict: **accepted**, decoder only. |
-  **Not measured:** `-4`, where each frame decoded ahead adds about
-  127 MB of model (S2-A212); Silesia, whose next report pass times
+  **Not measured:** `-4`, where each frame decoded ahead adds
+  127,100 KiB of model (S2-A212); Silesia, whose next report pass times
   `decompress`, not the CLI; why the CLI gains 2.45x on four frames where
   S2-A214's `decompress` gains 1.8x on `mozilla`, a different input and
   CPU, whether the streamed first frame or the absent output merge.
@@ -14554,8 +14554,8 @@ record.
 - S2-A217 | ACCEPTED | Issue #2285, the reading S2-A214 left as
   arithmetic: four concurrent `-4` decodes in `decompress_bounded`.
   Hypothesis: each concurrent decode holds its own `Method::Cm` model,
-  about 127 MB (S2-A212), so a stream of four full 16 MiB `-4` frames
-  peaks about 380 MB above its serial decode, and the cap of four
+  127,100 KiB (S2-A212), so a stream of four full 16 MiB `-4` frames
+  peaks 381,300 KiB above its serial decode, and the cap of four
   (`MAX_CONCURRENT_DECODES`) bounds the rise. | Mechanism: a measurement,
   no source change. The runs were taken for #2281 (issue #2272) and its
   review and lived only in `CHANGELOG.md` and a PR body until this entry.
@@ -14582,12 +14582,12 @@ record.
 
   The peak rises **370,416 KiB (379 MB)** on A and 371,372 KiB (380 MB)
   on B: 123,472 and 123,791 KiB per frame past the first, 126 MB each,
-  against S2-A212's 127 MB a model. Wall falls 2.57x on A and 2.51x on
-  B. | Verdict: **accepted** as a reading; no frame, `FORMAT_VERSION` or
-  ratio moves. S2-A214's three extra models at 127 MB, 381 MB, hold
-  within 0.5% on both inputs, so the rise is the models and nothing else
-  of size. User time on A is 1.51x the serial decode's, so a `-4` decode
-  sharing four cores runs slower than alone, beside S2-R56's 1.39x for
+  against S2-A212's 127,100 KiB a model. Wall falls 2.57x on A and 2.51x
+  on B. | Verdict: **accepted** as a reading; no frame, `FORMAT_VERSION`
+  or ratio moves. S2-A214's three extra models at 127,100 KiB, 381,300
+  KiB, hold within 2.9%, the rise 2.9% under them on A and 2.6% on B,
+  so it is the models and nothing else of size. User time on A is 1.51x
+  the serial decode's, so a `-4` decode sharing four cores runs slower than alone, beside S2-R56's 1.39x for
   four processes on an AMD EPYC 9V74; whether that contention or unequal
   frame costs hold the wall at 2.57x of a possible 4x is not isolated. |
   **Not measured:** `decompress_to_writer`, and so `mothergod -d`, at
