@@ -37,6 +37,17 @@ fn main() {
             .map(|(name, bytes)| (name.to_string(), bytes.clone())),
     );
 
+    // Its static-table leg reads a two-byte length, then the stream.
+    write_corpus(
+        "decode_arbitrary",
+        frame_gen::preimages().into_iter().map(|(name, bytes)| {
+            let len = u16::try_from(bytes.len()).expect("preimages are a few KB");
+            let mut input = len.to_le_bytes().to_vec();
+            input.extend(mothergod::static_tables::encode(&bytes));
+            (format!("static_tables_{name}"), input)
+        }),
+    );
+
     // frame_mutate's input is (selector byte, flip-pair bytes); an empty
     // flip list is a valid seed selecting each frame unmodified, letting
     // libFuzzer's own mutation grow the flips from there.

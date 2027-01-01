@@ -1,0 +1,1071 @@
+//! LZ under static entropy tables: the back end `research/JOURNAL.md` S1-P12
+//! builds for ROADMAP M9, after the prototype S2-A223 measured. No frame
+//! carries it yet.
+//!
+//! Every adaptive coder in this crate learns while it decodes, which ties
+//! each decision to the one before it. Here the encoder counts a block
+//! first and writes the tables down, so a literal or a sequence field
+//! decodes by one lookup.
+//!
+//! # Layout
+//!
+//! A stream is a run of blocks, back to back, until the declared length is
+//! reached. Integers are little-endian, `u24` in three bytes.
+//!
+//! ```text
+//! offset  size  field
+//! 0       1     kind: 0 raw, 1 to 4 coded, the value its literal lag
+//! 1       3     bytes the block decodes to, u24, at least one
+//! raw:
+//! 4       ...   those bytes
+//! coded:
+//! 4       3     sequence count, u24
+//! 7       3     literal stream length in bytes, u24
+//! 10      3     sequence stream length in bytes, u24
+//! 13      ...   literal stream, then sequence stream
+//! ```
+//!
+//! A **sequence** is a run of literals, then a copy: a length of at least
+//! `MIN_COPY_LEN` and a distance or one of the repeat slots of
+//! `RepCache`, which carries across coded blocks and which a raw block
+//! leaves alone. Literals after the last sequence fill the block.
+//!
+//! Both streams are bit fields as [`crate::coder::raw`] packs them, padded
+//! to a byte.
+//!
+//! **Literal stream**, empty in a block with no literal: the table count
+//! minus one in 4 bits; a table number for each context 0 to 255, as runs of
+//! a 4-bit number and a 4-bit run length minus one; each table's code
+//! lengths (`huffman`); then every literal of the block under the table
+//! its context picks. A literal's context is the byte `lag` before it in
+//! the stream's output, zero before the output starts.
+//!
+//! **Sequence stream**, empty in a block with no sequence: the shares
+//! (`tans`) of the three run tables, the four offset tables, the four
+//! length tables and the table of low distance bits; the four starting
+//! states, `tans::STATE_BITS` bits each, in the same order; then each
+//! sequence, all its raw bits first, in the order
+//! run, offset, length, then the bits that move each state on, in the order
+//! run, offset, length, low. A field's table is picked by what was decoded
+//! just before it (`run_context`, `offset_context`, `len_context`),
+//! and its state carries from one table to the next.
+//!
+//! A run, and a length minus `MIN_COPY_LEN`, code as `length_bucket`;
+//! an offset as a slot number or a distance's `offset_bucket`, whose
+//! low `LOW_BITS` bits, where it has `LOW_FROM` or more, code through
+//! their own table and not raw.
+
+mod huffman;
+mod tans;
+
+use crate::bittree::ALPHABET;
+use crate::coder::raw::{BitWriter, BufferedReader, REFILL_BITS};
+use crate::lz::{self, Distance, Reach, RepCache, RepSlot, Token};
+use crate::{Error, try_filled_vec};
+
+/// The most bytes one stream decodes to: the length [`crate::compress`]
+/// cuts its blocks at. It bounds the decoder's memory, which holds the whole
+/// output, and every distance reaches inside it.
+pub const MAX_OUTPUT_LEN: u32 = 16 * 1024 * 1024;
+
+/// The shortest copy a sequence holds.
+const MIN_COPY_LEN: u32 = 2;
+
+/// Work units after which a block closes: one a literal, [`SEQUENCE_WORK`]
+/// a sequence. Enough symbols to pay for the tables, few enough that the
+/// tables follow the data (`research/JOURNAL.md` S2-A223).
+const BLOCK_WORK: usize = 128 * 1024;
+const SEQUENCE_WORK: usize = 3;
+
+/// Output bytes after which a block closes whatever its work.
+const BLOCK_LEN: usize = 4 * 1024 * 1024;
+
+/// The longest literal run one sequence holds; a longer one gives
+/// [`RUN_CUT`] bytes at a time to blocks of their own.
+const MAX_RUN: usize = 128 * 1024;
+const RUN_CUT: usize = 64 * 1024;
+
+/// The most literal tables a block writes, a 4-bit number.
+const MAX_LITERAL_TABLES: usize = 16;
+
+/// The farthest back a literal's context is read.
+const MAX_LAG: usize = 4;
+
+/// A block's kind byte when its bytes follow as they are.
+const KIND_RAW: u8 = 0;
+
+/// Bytes of a raw block before its data, and of a coded one before its
+/// streams.
+const RAW_HEADER_LEN: usize = 4;
+const CODED_HEADER_LEN: usize = 13;
+
+/// How many tables each field of a sequence picks from.
+const RUN_TABLES: usize = 3;
+const OFFSET_TABLES: usize = 4;
+const LEN_TABLES: usize = 4;
+
+/// Bits of a distance that code through a table of their own, and the
+/// fewest raw bits a distance has for that.
+const LOW_BITS: u32 = 4;
+const LOW_FROM: u32 = 6;
+
+/// A value split for coding: a symbol, and the raw bits that tell the values
+/// sharing it apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Bucket {
+    symbol: u8,
+    extra: u32,
+    extra_bits: u32,
+}
+
+/// Lengths under this are their own symbol.
+const DIRECT_LENGTHS: u32 = 16;
+
+/// What an offset decodes to is a slot's index up to this, the last one,
+/// and a distance plus this past it.
+const DISTANCE_BIAS: u32 = RepSlot::Third as u32;
+
+/// The symbol of distance 1, the first after the slots.
+const SYMBOL_DISTANCE_ONE: u8 = RepSlot::Third as u8 + 1;
+
+/// What added to a half octave's number gives its symbol: a length's first
+/// is 16's, number 8, after the [`DIRECT_LENGTHS`]; an offset's first is
+/// distance 2's, number 2, after distance 1.
+const LENGTH_HALF_OCTAVES: u32 = DIRECT_LENGTHS - 8;
+const OFFSET_HALF_OCTAVES: u32 = SYMBOL_DISTANCE_ONE as u32 + 1 - 2;
+
+/// `value`, at least 2, by half octaves: number `2 * floor(log2(value))`,
+/// plus one in the octave's upper half, `first_symbol` added.
+fn half_octave(value: u32, first_symbol: u32) -> Bucket {
+    let octave = value.ilog2();
+    let extra_bits = octave - 1;
+    let symbol = first_symbol + 2 * octave + ((value >> extra_bits) & 1);
+    Bucket {
+        symbol: u8::try_from(symbol).expect("at most 2 * 31 + 1, and the first symbol"),
+        extra: value & ((1 << extra_bits) - 1),
+        extra_bits,
+    }
+}
+
+/// The least value of half octave `number`, at least 2, and its raw bits:
+/// [`half_octave`]'s inverse.
+const fn half_octave_values(number: u32) -> (u32, u32) {
+    let extra_bits = number / 2 - 1;
+    ((2 + number % 2) << extra_bits, extra_bits)
+}
+
+/// A run, or a copy length less [`MIN_COPY_LEN`].
+fn length_bucket(value: u32) -> Bucket {
+    if value < DIRECT_LENGTHS {
+        return Bucket {
+            symbol: u8::try_from(value).expect("under 16"),
+            extra: 0,
+            extra_bits: 0,
+        };
+    }
+    half_octave(value, LENGTH_HALF_OCTAVES)
+}
+
+/// [`length_bucket`]'s inverse: a symbol's least value and its raw bits.
+const fn length_values(symbol: u32) -> (u32, u32) {
+    if symbol < DIRECT_LENGTHS {
+        (symbol, 0)
+    } else {
+        half_octave_values(symbol - LENGTH_HALF_OCTAVES)
+    }
+}
+
+/// A distance no slot holds.
+fn offset_bucket(distance: Distance) -> Bucket {
+    if distance == Distance::MIN {
+        return Bucket {
+            symbol: SYMBOL_DISTANCE_ONE,
+            extra: 0,
+            extra_bits: 0,
+        };
+    }
+    half_octave(distance.get(), OFFSET_HALF_OCTAVES)
+}
+
+/// The least number an offset symbol decodes to, and its raw bits: a slot
+/// as itself, a distance plus [`DISTANCE_BIAS`].
+const fn offset_values(symbol: u32) -> (u32, u32) {
+    if symbol <= SYMBOL_DISTANCE_ONE as u32 {
+        (symbol, 0)
+    } else {
+        let (distance, extra_bits) = half_octave_values(symbol - OFFSET_HALF_OCTAVES);
+        (distance + DISTANCE_BIAS, extra_bits)
+    }
+}
+
+/// The last symbol of either alphabet, the widest in raw bits.
+const LAST_SYMBOL: u32 = 49;
+
+const _: () = assert!(
+    LAST_SYMBOL as usize + 1 == tans::SYMBOLS,
+    "the tables hold exactly the two alphabets"
+);
+const _: () = assert!(
+    2 * length_values(LAST_SYMBOL).1 + offset_values(LAST_SYMBOL).1 - LOW_BITS <= REFILL_BITS,
+    "one refill covers a sequence's raw bits"
+);
+const _: () = assert!(
+    4 * tans::STATE_BITS <= REFILL_BITS,
+    "one refill covers the bits that move the four states"
+);
+const _: () = assert!(
+    LITERALS_PER_REFILL * huffman::MAX_CODE_BITS as usize <= REFILL_BITS as usize,
+    "one refill covers a chunk of literals"
+);
+
+const _: () = assert!(
+    tans::Entry::ABSENT.base > MAX_OUTPUT_LEN + DISTANCE_BIAS,
+    "a value from a table no symbol uses is past every length and distance"
+);
+
+/// The run table: by the copy length before it, zero at a block's start.
+#[inline]
+fn run_context(previous_len: u32) -> usize {
+    match previous_len {
+        0..6 => 0,
+        6..16 => 1,
+        _ => 2,
+    }
+}
+
+/// The offset table: by whether the run before it is empty, and whether the
+/// offset before that was a slot.
+#[inline]
+fn offset_context(run: u32, previous_was_slot: bool) -> usize {
+    usize::from(run == 0) + 2 * usize::from(previous_was_slot)
+}
+
+/// The length table: by whether the offset before it was a slot, and how
+/// far it reaches if not.
+#[inline]
+fn len_context(was_slot: bool, distance: u32) -> usize {
+    if was_slot {
+        0
+    } else if distance < 1 << 8 {
+        1
+    } else if distance < 1 << 14 {
+        2
+    } else {
+        3
+    }
+}
+
+/// A run of literals, then a copy of `len` bytes from `distance` back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Sequence {
+    literals: usize,
+    len: u32,
+    distance: Distance,
+}
+
+/// `tokens` as sequences; the literals after the last copy are left out.
+fn sequences(tokens: &[Token]) -> Vec<Sequence> {
+    let mut reps = RepCache::initial();
+    let mut literals = 0;
+    let mut sequences = Vec::new();
+    for token in tokens {
+        let (len, distance) = match *token {
+            Token::Literal(_) => {
+                literals += 1;
+                continue;
+            }
+            Token::Match { len, distance } => {
+                reps.push_front(distance);
+                (len, distance)
+            }
+            Token::Rep { len, slot } => {
+                let distance = reps.get(slot);
+                reps.promote(slot);
+                (len, distance)
+            }
+        };
+        sequences.push(Sequence {
+            literals,
+            len,
+            distance,
+        });
+        literals = 0;
+    }
+    sequences
+}
+
+/// Encodes `data` to the stream [`decode`] reads, under the far parse of
+/// `Method::Lz`. An empty `data` is an empty stream.
+///
+/// # Panics
+///
+/// Panics if `data` is longer than [`MAX_OUTPUT_LEN`], a caller's bug.
+#[must_use]
+pub fn encode(data: &[u8]) -> Vec<u8> {
+    assert!(
+        data.len() <= MAX_OUTPUT_LEN as usize,
+        "a stream holds at most MAX_OUTPUT_LEN bytes"
+    );
+    let tokens = lz::parse_rounds(data, Reach::Far, lz::DP_ROUNDS);
+    encode_sequences(data, sequences(&tokens))
+}
+
+/// Cuts `sequences`, and the literals of `data` past them, into blocks.
+fn encode_sequences(data: &[u8], sequences: impl IntoIterator<Item = Sequence>) -> Vec<u8> {
+    let mut stream = StreamEncoder {
+        data,
+        at: 0,
+        reps: RepCache::initial(),
+        out: Vec::new(),
+    };
+    let mut block = Vec::new();
+    let (mut work, mut len) = (0, 0);
+    for mut sequence in sequences {
+        while sequence.literals > MAX_RUN {
+            stream.block(&block, RUN_CUT);
+            block.clear();
+            (work, len) = (0, 0);
+            sequence.literals -= RUN_CUT;
+        }
+        block.push(sequence);
+        work += sequence.literals + SEQUENCE_WORK;
+        len += sequence.literals + sequence.len as usize;
+        if work >= BLOCK_WORK || len >= BLOCK_LEN {
+            stream.block(&block, 0);
+            block.clear();
+            (work, len) = (0, 0);
+        }
+    }
+    while stream.at < data.len() {
+        let trailing = data.len() - stream.at - len;
+        stream.block(&block, trailing.min(MAX_RUN));
+        block.clear();
+        len = 0;
+    }
+    stream.out
+}
+
+/// The symbols, raw bits and tables of one sequence.
+struct CodedSequence {
+    run: Bucket,
+    run_table: usize,
+    offset: Bucket,
+    offset_table: usize,
+    len: Bucket,
+    len_table: usize,
+    /// The low distance bits, where the offset codes them by table.
+    low: Option<u8>,
+}
+
+/// What a stream's blocks share on the encode side.
+struct StreamEncoder<'a> {
+    data: &'a [u8],
+    /// Bytes of `data` already in a block.
+    at: usize,
+    /// The repeat slots as the decoder will hold them.
+    reps: RepCache,
+    out: Vec<u8>,
+}
+
+impl StreamEncoder<'_> {
+    /// Writes the next block: `sequences`, then `trailing` literals.
+    fn block(&mut self, sequences: &[Sequence], trailing: usize) {
+        let start = self.at;
+        let mut at = start;
+        let mut literals = Vec::new();
+        for sequence in sequences {
+            literals.extend(at..at + sequence.literals);
+            at += sequence.literals + sequence.len as usize;
+        }
+        literals.extend(at..at + trailing);
+        self.at = at + trailing;
+
+        let (coded, reps) = code_sequences(sequences, self.reps);
+        let (lag, literal_stream) = encode_literals(self.data, &literals);
+        let sequence_stream = encode_coded(&coded);
+        let raw = &self.data[start..self.at];
+        let coded_len = CODED_HEADER_LEN + literal_stream.len() + sequence_stream.len();
+        if coded_len >= RAW_HEADER_LEN + raw.len() {
+            self.out.push(KIND_RAW);
+            self.put_u24(raw.len());
+            self.out.extend_from_slice(raw);
+            // The decoder never sees these sequences, so neither do the
+            // slots.
+            return;
+        }
+        self.reps = reps;
+        self.out.push(u8::try_from(lag).expect("at most MAX_LAG"));
+        self.put_u24(raw.len());
+        self.put_u24(sequences.len());
+        self.put_u24(literal_stream.len());
+        self.put_u24(sequence_stream.len());
+        self.out.extend_from_slice(&literal_stream);
+        self.out.extend_from_slice(&sequence_stream);
+    }
+
+    /// A length in a block header. A block holds under [`BLOCK_LEN`] bytes
+    /// and one sequence, so each fits.
+    fn put_u24(&mut self, value: usize) {
+        let bytes = u32::try_from(value)
+            .expect("a block is under 2^24 bytes")
+            .to_le_bytes();
+        assert_eq!(bytes[3], 0, "a block is under 2^24 bytes");
+        self.out.extend_from_slice(&bytes[..3]);
+    }
+}
+
+/// `sequences` as symbols, and the slots after them, given the slots before.
+fn code_sequences(sequences: &[Sequence], mut reps: RepCache) -> (Vec<CodedSequence>, RepCache) {
+    let (mut previous_len, mut previous_was_slot) = (0, false);
+    let coded = sequences
+        .iter()
+        .map(|sequence| {
+            let run = u32::try_from(sequence.literals).expect("at most MAX_RUN");
+            let slot = RepSlot::ALL
+                .into_iter()
+                .find(|&slot| reps.get(slot) == sequence.distance);
+            let mut low = None;
+            let offset = if let Some(slot) = slot {
+                reps.promote(slot);
+                Bucket {
+                    symbol: u8::try_from(slot.index()).expect("under REP_SLOTS"),
+                    extra: 0,
+                    extra_bits: 0,
+                }
+            } else {
+                reps.push_front(sequence.distance);
+                let mut offset = offset_bucket(sequence.distance);
+                if offset.extra_bits >= LOW_FROM {
+                    let bits = offset.extra & ((1 << LOW_BITS) - 1);
+                    low = Some(u8::try_from(bits).expect("LOW_BITS bits"));
+                    offset.extra >>= LOW_BITS;
+                    offset.extra_bits -= LOW_BITS;
+                }
+                offset
+            };
+            let coded = CodedSequence {
+                run: length_bucket(run),
+                run_table: run_context(previous_len),
+                offset,
+                offset_table: offset_context(run, previous_was_slot),
+                len: length_bucket(sequence.len - MIN_COPY_LEN),
+                len_table: len_context(slot.is_some(), sequence.distance.get()),
+                low,
+            };
+            (previous_len, previous_was_slot) = (sequence.len, slot.is_some());
+            coded
+        })
+        .collect();
+    (coded, reps)
+}
+
+/// The sequence stream of `coded`.
+fn encode_coded(coded: &[CodedSequence]) -> Vec<u8> {
+    let mut out = BitWriter::new();
+    if coded.is_empty() {
+        return out.finish();
+    }
+    let mut runs = [[0; tans::SYMBOLS]; RUN_TABLES];
+    let mut offsets = [[0; tans::SYMBOLS]; OFFSET_TABLES];
+    let mut lens = [[0; tans::SYMBOLS]; LEN_TABLES];
+    let mut lows = [0; tans::SYMBOLS];
+    for sequence in coded {
+        runs[sequence.run_table][usize::from(sequence.run.symbol)] += 1;
+        offsets[sequence.offset_table][usize::from(sequence.offset.symbol)] += 1;
+        lens[sequence.len_table][usize::from(sequence.len.symbol)] += 1;
+        if let Some(low) = sequence.low {
+            lows[usize::from(low)] += 1;
+        }
+    }
+    let mut encoder = |counts: &tans::Counts| {
+        let shares = tans::shares(counts);
+        tans::write_shares(&mut out, &shares);
+        tans::Encoder::new(&shares)
+    };
+    let runs = runs.each_ref().map(&mut encoder);
+    let offsets = offsets.each_ref().map(&mut encoder);
+    let lens = lens.each_ref().map(&mut encoder);
+    let lows = encoder(&lows);
+
+    // Last sequence first, each one's fields in reverse of their reading
+    // order, so the list read backwards is the stream.
+    let mut fields: Vec<(u32, u32)> = Vec::with_capacity(coded.len() * 7 + 4);
+    let (mut run, mut offset, mut len, mut low) = (0, 0, 0, 0);
+    for sequence in coded.iter().rev() {
+        if let Some(symbol) = sequence.low {
+            fields.push(lows.step(&mut low, symbol));
+        }
+        fields.push(lens[sequence.len_table].step(&mut len, sequence.len.symbol));
+        fields.push(offsets[sequence.offset_table].step(&mut offset, sequence.offset.symbol));
+        fields.push(runs[sequence.run_table].step(&mut run, sequence.run.symbol));
+        for bucket in [sequence.len, sequence.offset, sequence.run] {
+            fields.push((bucket.extra, bucket.extra_bits));
+        }
+    }
+    for state in [low, len, offset, run] {
+        fields.push((
+            u32::try_from(state).expect("under STATES"),
+            tans::STATE_BITS,
+        ));
+    }
+    for &(value, bits) in fields.iter().rev() {
+        out.write(value, bits);
+    }
+    out.finish()
+}
+
+/// The context of the byte of `data` at `at`.
+fn literal_context(data: &[u8], at: usize, lag: usize) -> usize {
+    at.checked_sub(lag).map_or(0, |at| usize::from(data[at]))
+}
+
+/// The literal stream of the bytes of `data` at `positions` under the lag
+/// that makes it shortest, and that lag.
+fn encode_literals(data: &[u8], positions: &[usize]) -> (usize, Vec<u8>) {
+    if positions.is_empty() {
+        return (1, Vec::new());
+    }
+    let (lag, tables) = (1..=MAX_LAG)
+        .map(|lag| (lag, LiteralTables::new(data, positions, lag)))
+        .min_by_key(|(_, tables)| tables.stream_bits)
+        .expect("there is a lag to try");
+    let mut out = tables.header;
+    let codes: Vec<_> = tables.lengths.iter().map(huffman::codes).collect();
+    for &at in positions {
+        let table = tables.of_context[literal_context(data, at, lag)];
+        let code = codes[usize::from(table)][usize::from(data[at])];
+        out.write(code.bits, code.len);
+    }
+    debug_assert_eq!(out.bit_len(), tables.stream_bits);
+    (lag, out.finish())
+}
+
+/// The literal tables of a block under one lag.
+struct LiteralTables {
+    of_context: [u8; ALPHABET],
+    lengths: Vec<huffman::Lengths>,
+    /// The stream up to its first literal.
+    header: BitWriter,
+    /// Bits of the whole stream.
+    stream_bits: u64,
+}
+
+impl LiteralTables {
+    fn new(data: &[u8], positions: &[usize], lag: usize) -> Self {
+        let mut counts = vec![[0; ALPHABET]; ALPHABET];
+        for &at in positions {
+            counts[literal_context(data, at, lag)][usize::from(data[at])] += 1;
+        }
+        let (groups, of_context) = group(&counts);
+        let mut header = BitWriter::new();
+        let mut nibble = |value: usize| {
+            header.write(u32::try_from(value).expect("under 16"), 4);
+        };
+        nibble(groups.len() - 1);
+        for same in of_context.chunk_by(|a, b| a == b) {
+            for run in same.chunks(16) {
+                nibble(usize::from(run[0]));
+                nibble(run.len() - 1);
+            }
+        }
+        let lengths: Vec<_> = groups.iter().map(huffman::code_lengths).collect();
+        let mut body_bits = 0;
+        for (counts, lengths) in groups.iter().zip(&lengths) {
+            huffman::write_lengths(&mut header, lengths);
+            body_bits += huffman::coded_bits(counts, lengths);
+        }
+        Self {
+            of_context,
+            lengths,
+            stream_bits: header.bit_len() + body_bits,
+            header,
+        }
+    }
+}
+
+/// Estimated bits of a code table on the wire: a fixed part, and a part for
+/// each byte it holds.
+const TABLE_BITS: f64 = 20.0;
+const TABLE_BYTE_BITS: f64 = 4.0;
+
+/// Tables [`group`] may hold before it must merge the next context into one.
+const OPEN_GROUPS: usize = 32;
+
+/// Estimated bits to code `counts` under a table of their own, the table
+/// included.
+fn table_cost(counts: &huffman::Counts) -> f64 {
+    let total = f64::from(counts.iter().sum::<u32>());
+    counts
+        .iter()
+        .filter(|&&count| count > 0)
+        .map(|&count| {
+            let count = f64::from(count);
+            count * crate::surprisal(count / total) + TABLE_BYTE_BITS
+        })
+        .sum::<f64>()
+        + TABLE_BITS
+}
+
+/// Groups the contexts of `counts` that share a table: each group's counts,
+/// at most [`MAX_LITERAL_TABLES`] of them, and each context's group. Every
+/// context, most frequent first, joins the group it costs least in or opens
+/// one; then the pair whose merge saves most merges, while one saves or too
+/// many are left. A context that never occurs is in group 0. Some context
+/// must occur.
+fn group(counts: &[huffman::Counts]) -> (Vec<huffman::Counts>, [u8; ALPHABET]) {
+    let merged = |a: &huffman::Counts, b: &huffman::Counts| -> huffman::Counts {
+        std::array::from_fn(|byte| a[byte] + b[byte])
+    };
+    let mut order: Vec<(u32, usize)> = counts
+        .iter()
+        .enumerate()
+        .map(|(context, counts)| (counts.iter().sum(), context))
+        .filter(|&(total, _)| total > 0)
+        .collect();
+    order.sort_by_key(|&(total, _)| std::cmp::Reverse(total));
+    let mut groups: Vec<(huffman::Counts, f64)> = Vec::new();
+    let mut of_context = [0usize; ALPHABET];
+    for (_, context) in order {
+        let counts = &counts[context];
+        let added =
+            |(group, cost): &(huffman::Counts, f64)| table_cost(&merged(group, counts)) - cost;
+        let alone = table_cost(counts);
+        let best = groups
+            .iter()
+            .map(added)
+            .enumerate()
+            .min_by(|(_, a), (_, b)| a.total_cmp(b));
+        of_context[context] = match best {
+            Some((group, added)) if added < alone || groups.len() >= OPEN_GROUPS => {
+                let both = merged(&groups[group].0, counts);
+                groups[group] = (both, table_cost(&both));
+                group
+            }
+            _ => {
+                groups.push((*counts, alone));
+                groups.len() - 1
+            }
+        };
+    }
+    loop {
+        let mut best = (f64::INFINITY, 0, 0);
+        for (b, (counts_b, cost_b)) in groups.iter().enumerate() {
+            for (a, (counts_a, cost_a)) in groups[..b].iter().enumerate() {
+                let added = table_cost(&merged(counts_a, counts_b)) - cost_a - cost_b;
+                if added < best.0 {
+                    best = (added, a, b);
+                }
+            }
+        }
+        let (added, a, b) = best;
+        if b == 0 || (added >= 0.0 && groups.len() <= MAX_LITERAL_TABLES) {
+            break;
+        }
+        let both = merged(&groups[a].0, &groups[b].0);
+        groups[a] = (both, table_cost(&both));
+        // The last group takes the freed place.
+        groups.swap_remove(b);
+        for group in &mut of_context {
+            if *group == b {
+                *group = a;
+            } else if *group == groups.len() {
+                *group = b;
+            }
+        }
+    }
+    (
+        groups.into_iter().map(|(counts, _)| counts).collect(),
+        of_context.map(|group| u8::try_from(group).expect("under MAX_LITERAL_TABLES")),
+    )
+}
+
+/// Decodes `stream`, which [`encode`] made of `len` bytes, back to them.
+///
+/// `len` is the caller's declared length, checked before any allocation
+/// against `max_len` capped at [`MAX_OUTPUT_LEN`], which bounds the output
+/// buffer. The tables are of constant size. Work is bounded by `stream` and
+/// `len`: a block writes at least one byte of output and a sequence at least
+/// `MIN_COPY_LEN`, and a table is filled only from a block's own bytes.
+///
+/// # Errors
+///
+/// [`Error::TooLarge`] when `len` exceeds the capped `max_len`;
+/// [`Error::OutOfMemory`] when the allocator refuses the output or a table;
+/// [`Error::Truncated`] when `stream` ends inside a block or before `len`
+/// bytes; [`Error::Corrupt`] when a block's fields contradict each other, its
+/// streams or the declared length, a copy reaches before the output's start,
+/// or bytes follow the last block.
+///
+/// # Panics
+///
+/// Never, on any `stream`.
+pub fn decode(stream: &[u8], len: u32, max_len: u32) -> Result<Vec<u8>, Error> {
+    Error::ensure_within(u64::from(len), max_len.min(MAX_OUTPUT_LEN))?;
+    let mut output = try_filled_vec(len as usize, 0)?;
+    let mut tables = Tables::try_new()?;
+    let mut reps = RepCache::initial();
+    let mut at = 0;
+    let mut rest = stream;
+    while at < output.len() {
+        let (block, after) = Block::split(rest)?;
+        rest = after;
+        let end = at + block.len();
+        if block.len() == 0 || end > output.len() {
+            return Err(Error::Corrupt);
+        }
+        match block {
+            Block::Raw(bytes) => output[at..end].copy_from_slice(bytes),
+            Block::Coded { lag, coded, .. } => {
+                let decode = match lag {
+                    1 => decode_coded::<1>,
+                    2 => decode_coded::<2>,
+                    3 => decode_coded::<3>,
+                    MAX_LAG => decode_coded::<MAX_LAG>,
+                    _ => return Err(Error::Corrupt),
+                };
+                decode(&coded, &mut tables, &mut reps, &mut output, at, end)?;
+            }
+        }
+        at = end;
+    }
+    if rest.is_empty() {
+        Ok(output)
+    } else {
+        Err(Error::Corrupt)
+    }
+}
+
+/// One block of a stream, split from the bytes after it.
+enum Block<'a> {
+    Raw(&'a [u8]),
+    Coded {
+        lag: usize,
+        len: usize,
+        coded: Coded<'a>,
+    },
+}
+
+/// What a coded block's header names.
+struct Coded<'a> {
+    sequences: usize,
+    literal_stream: &'a [u8],
+    sequence_stream: &'a [u8],
+}
+
+impl<'a> Block<'a> {
+    /// The block `bytes` starts with, and the bytes after it. Lengths are
+    /// compared with the bytes present and never used as a size.
+    fn split(bytes: &'a [u8]) -> Result<(Self, &'a [u8]), Error> {
+        let (&kind, mut rest) = bytes.split_first().ok_or(Error::Truncated)?;
+        let len = split_u24(&mut rest)?;
+        if kind == KIND_RAW {
+            let (data, rest) = rest.split_at_checked(len).ok_or(Error::Truncated)?;
+            return Ok((Self::Raw(data), rest));
+        }
+        let sequences = split_u24(&mut rest)?;
+        let literal_len = split_u24(&mut rest)?;
+        let sequence_len = split_u24(&mut rest)?;
+        let (literal_stream, rest) = rest.split_at_checked(literal_len).ok_or(Error::Truncated)?;
+        let (sequence_stream, rest) = rest
+            .split_at_checked(sequence_len)
+            .ok_or(Error::Truncated)?;
+        let coded = Coded {
+            sequences,
+            literal_stream,
+            sequence_stream,
+        };
+        let lag = usize::from(kind);
+        Ok((Self::Coded { lag, len, coded }, rest))
+    }
+
+    /// Bytes the block declares it decodes to.
+    fn len(&self) -> usize {
+        match *self {
+            Self::Raw(data) => data.len(),
+            Self::Coded { len, .. } => len,
+        }
+    }
+}
+
+/// Takes a `u24` off the front of `bytes`.
+fn split_u24(bytes: &mut &[u8]) -> Result<usize, Error> {
+    let (&[a, b, c], rest) = bytes.split_first_chunk::<3>().ok_or(Error::Truncated)?;
+    *bytes = rest;
+    Ok(usize::from(a) | usize::from(b) << 8 | usize::from(c) << 16)
+}
+
+/// Entries of all of a block's literal tables, back to back.
+const LITERAL_ENTRIES: usize = MAX_LITERAL_TABLES * huffman::TABLE_LEN;
+
+/// Literals decoded per refill.
+const LITERALS_PER_REFILL: usize = 5;
+
+/// Every table a decoder holds, allocated once a stream and refilled by
+/// each coded block.
+struct Tables {
+    literals: Box<[huffman::Entry; LITERAL_ENTRIES]>,
+    /// Each context's first entry in `literals`.
+    of_context: [u16; ALPHABET],
+    runs: Box<[tans::Table; RUN_TABLES]>,
+    offsets: Box<[tans::Table; OFFSET_TABLES]>,
+    lens: Box<[tans::Table; LEN_TABLES]>,
+    lows: Box<[tans::Table; 1]>,
+}
+
+/// `N` copies of `value` on the heap, or `Err` where `Box::new` would abort.
+fn try_boxed_array<T: Copy, const N: usize>(value: T) -> Result<Box<[T; N]>, Error> {
+    let boxed: Box<[T]> = try_filled_vec(N, value)?.into_boxed_slice();
+    Ok(boxed
+        .try_into()
+        .unwrap_or_else(|_| unreachable!("the vector holds N values")))
+}
+
+impl Tables {
+    fn try_new() -> Result<Self, Error> {
+        const ABSENT: tans::Table = [tans::Entry::ABSENT; tans::STATES];
+        Ok(Self {
+            literals: try_boxed_array(0)?,
+            of_context: [0; ALPHABET],
+            runs: try_boxed_array(ABSENT)?,
+            offsets: try_boxed_array(ABSENT)?,
+            lens: try_boxed_array(ABSENT)?,
+            lows: try_boxed_array(ABSENT)?,
+        })
+    }
+
+    /// Reads a literal stream's tables off its front.
+    fn read_literals(&mut self, bits: &mut BufferedReader<'_>) -> Result<(), Error> {
+        bits.refill();
+        let tables = bits.take(4) + 1;
+        let mut context = 0;
+        while context < ALPHABET {
+            bits.refill();
+            let table = bits.take(4);
+            let run = bits.take(4) + 1;
+            if table >= tables {
+                return Err(Error::Corrupt);
+            }
+            let first = u16::try_from(table * huffman::TABLE_LEN).map_err(|_| Error::Corrupt)?;
+            self.of_context
+                .get_mut(context..context + run)
+                .ok_or(Error::Corrupt)?
+                .fill(first);
+            context += run;
+        }
+        for table in &mut self.literals.as_chunks_mut().0[..tables] {
+            huffman::fill_table(&huffman::read_lengths(bits)?, table)?;
+        }
+        Ok(())
+    }
+
+    /// Makes every literal spend bits, for a block whose literal stream is
+    /// empty: one that reads a literal anyway then fails the check that the
+    /// stream is read exactly to its end.
+    fn forbid_literals(&mut self) {
+        const SPENDING: huffman::Entry = 1 << 8;
+        self.of_context.fill(0);
+        self.literals[..huffman::TABLE_LEN].fill(SPENDING);
+    }
+
+    /// Reads a sequence stream's tables off its front.
+    fn read_sequences(&mut self, bits: &mut BufferedReader<'_>) -> Result<(), Error> {
+        let lengths = |symbol| narrow(length_values(u32::from(symbol)));
+        let offsets = |symbol| narrow(offset_values(u32::from(symbol)));
+        for table in &mut *self.runs {
+            tans::fill_table(&tans::read_shares(bits, tans::SYMBOLS)?, lengths, table);
+        }
+        for table in &mut *self.offsets {
+            tans::fill_table(&tans::read_shares(bits, tans::SYMBOLS)?, offsets, table);
+        }
+        for table in &mut *self.lens {
+            tans::fill_table(&tans::read_shares(bits, tans::SYMBOLS)?, lengths, table);
+        }
+        let shares = tans::read_shares(bits, 1 << LOW_BITS)?;
+        tans::fill_table(&shares, |symbol| (u32::from(symbol), 0), &mut self.lows[0]);
+        Ok(())
+    }
+}
+
+/// A symbol's values with the bit count as a table entry holds it.
+fn narrow((base, extra_bits): (u32, u32)) -> (u32, u8) {
+    (base, u8::try_from(extra_bits).expect("at most 30"))
+}
+
+/// Decodes one coded block into `output[at..end]`, its literals' contexts
+/// `LAG` bytes back.
+fn decode_coded<const LAG: usize>(
+    block: &Coded<'_>,
+    tables: &mut Tables,
+    reps: &mut RepCache,
+    output: &mut [u8],
+    mut at: usize,
+    end: usize,
+) -> Result<(), Error> {
+    let mut literals = BufferedReader::new(block.literal_stream);
+    if block.literal_stream.is_empty() {
+        tables.forbid_literals();
+    } else {
+        tables.read_literals(&mut literals)?;
+    }
+    let mut bits = BufferedReader::new(block.sequence_stream);
+    let (mut run_state, mut offset_state, mut len_state, mut low_state) = (0, 0, 0, 0);
+    if block.sequences > 0 {
+        tables.read_sequences(&mut bits)?;
+        bits.refill();
+        run_state = bits.take(tans::STATE_BITS);
+        offset_state = bits.take(tans::STATE_BITS);
+        len_state = bits.take(tans::STATE_BITS);
+        low_state = bits.take(tans::STATE_BITS);
+    }
+    let tables = &*tables;
+    let (mut previous_len, mut previous_was_slot) = (0, false);
+    for _ in 0..block.sequences {
+        // A table no symbol uses gives a value past every bound checked
+        // here (`tans::Entry::ABSENT`); no sum of four values overflows.
+        bits.refill();
+        let entry = tables.runs[run_context(previous_len)][run_state % tans::STATES];
+        let run = entry.base + take_u32(&mut bits, u32::from(entry.extra_bits));
+        let offset_entry =
+            tables.offsets[offset_context(run, previous_was_slot)][offset_state % tans::STATES];
+        let low_entry = tables.lows[0][low_state % tans::STATES];
+        let offset_bits = u32::from(offset_entry.extra_bits);
+        let has_low = offset_bits >= LOW_FROM;
+        let offset = offset_entry.base
+            + if has_low {
+                (take_u32(&mut bits, offset_bits - LOW_BITS) << LOW_BITS) + low_entry.base
+            } else {
+                take_u32(&mut bits, offset_bits)
+            };
+        let is_slot = offset <= DISTANCE_BIAS;
+        let distance = if is_slot {
+            let slot = RepSlot::from_index(offset as usize);
+            let distance = reps.get(slot);
+            reps.promote(slot);
+            distance
+        } else {
+            let distance = Distance::new(offset - DISTANCE_BIAS).ok_or(Error::Corrupt)?;
+            reps.push_front(distance);
+            distance
+        };
+        let len_entry = tables.lens[len_context(is_slot, distance.get())][len_state % tans::STATES];
+        let len =
+            len_entry.base + take_u32(&mut bits, u32::from(len_entry.extra_bits)) + MIN_COPY_LEN;
+
+        bits.refill();
+        run_state = entry.advance(&mut bits);
+        offset_state = offset_entry.advance(&mut bits);
+        len_state = len_entry.advance(&mut bits);
+        if has_low {
+            low_state = low_entry.advance(&mut bits);
+        }
+
+        let (run, copied) = (run as usize, len as usize);
+        if run + copied > end - at {
+            return Err(Error::Corrupt);
+        }
+        decode_literals::<LAG>(&mut literals, tables, output, at, run);
+        at += run;
+        copy_sequence(output, at, distance, copied)?;
+        at += copied;
+        (previous_len, previous_was_slot) = (len, is_slot);
+    }
+    decode_literals::<LAG>(&mut literals, tables, output, at, end - at);
+    let settled = [run_state, offset_state, len_state, low_state] == [0; 4];
+    if settled && bits.is_spent() && literals.is_spent() {
+        Ok(())
+    } else {
+        Err(Error::Corrupt)
+    }
+}
+
+/// [`BufferedReader::take`] as the `u32` it always fits.
+#[inline]
+fn take_u32(bits: &mut BufferedReader<'_>, count: u32) -> u32 {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "`take` returns at most 32 bits"
+    )]
+    let field = bits.take(count) as u32;
+    field
+}
+
+/// Decodes `run` literals into `output` from `at` on, which the caller
+/// checked lie inside it.
+#[inline]
+fn decode_literals<const LAG: usize>(
+    bits: &mut BufferedReader<'_>,
+    tables: &Tables,
+    output: &mut [u8],
+    at: usize,
+    run: usize,
+) {
+    // The last bytes, newest first, zero before the output's start.
+    let mut recent: [u8; MAX_LAG] =
+        std::array::from_fn(|back| at.checked_sub(back + 1).map_or(0, |at| output[at]));
+    for chunk in output[at..at + run].chunks_mut(LITERALS_PER_REFILL) {
+        bits.refill();
+        for byte in chunk {
+            let first = usize::from(tables.of_context[usize::from(recent[LAG - 1])]);
+            let entry =
+                tables.literals[(first | bits.peek(huffman::MAX_CODE_BITS)) % LITERAL_ENTRIES];
+            bits.skip(u32::from(entry >> 8));
+            [*byte, _] = entry.to_le_bytes();
+            recent = [*byte, recent[0], recent[1], recent[2]];
+        }
+    }
+}
+
+/// Bytes [`copy_sequence`] moves at a time.
+const COPY_CHUNK: usize = 16;
+
+/// Copies `len` bytes to `output[at..]` from `distance` back, the source
+/// repeating where it runs into the copy. The caller checked that the copy
+/// ends inside `output`; bytes of `output` after it may be overwritten too,
+/// none of them decoded yet.
+///
+/// # Errors
+///
+/// [`Error::Corrupt`] when `distance` reaches before the start of `output`.
+#[inline]
+fn copy_sequence(
+    output: &mut [u8],
+    at: usize,
+    distance: Distance,
+    len: usize,
+) -> Result<(), Error> {
+    let distance = distance.get() as usize;
+    let from = at.checked_sub(distance).ok_or(Error::Corrupt)?;
+    // The source at 0, the copy at `distance`.
+    let span = &mut output[from..];
+    if span.len() < distance + len + COPY_CHUNK {
+        for k in 0..len {
+            span[distance + k] = span[k];
+        }
+        return Ok(());
+    }
+    if distance >= COPY_CHUNK {
+        let mut done = 0;
+        while done < len {
+            span.copy_within(done..done + COPY_CHUNK, distance + done);
+            done += COPY_CHUNK;
+        }
+        return Ok(());
+    }
+    for k in 0..COPY_CHUNK {
+        span[distance + k] = span[k];
+    }
+    // From here the copy repeats itself a whole number of periods back, the
+    // most that fit a chunk, which is over half of one: the two never
+    // overlap.
+    let back = COPY_CHUNK / distance * distance;
+    let mut done = COPY_CHUNK;
+    while done < len {
+        let to = distance + done;
+        span.copy_within(to - back..to - back + COPY_CHUNK / 2, to);
+        done += COPY_CHUNK / 2;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

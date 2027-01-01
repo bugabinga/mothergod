@@ -75,7 +75,7 @@ fn reads_past_the_end_are_zero_bits() {
 
 /// Every stream length from 0 to 9 bytes, read from every bit a first read
 /// of up to [`MAX_BITS`] reaches, takes both the 8-byte load and the
-/// zero-padded tail of [`BitReader::window`], and reads what a
+/// zero-padded tail of [`window`], and reads what a
 /// bit-at-a-time reader would.
 #[test]
 fn every_offset_reads_what_a_bit_at_a_time_reader_would() {
@@ -102,5 +102,51 @@ fn every_offset_reads_what_a_bit_at_a_time_reader_would() {
                 );
             }
         }
+    }
+}
+
+/// Field widths up to what one refill covers, over streams of every length
+/// to 20 bytes: the buffered reader agrees with [`BitReader`] inside the
+/// stream and past its end, and says where the end was.
+#[test]
+fn a_buffered_reader_reads_what_a_bit_reader_does() {
+    let data: Vec<u8> = Xorshift32::new(0xB0FF)
+        .take(20)
+        .map(|state| state.to_le_bytes()[0])
+        .collect();
+    for len in 0..=data.len() {
+        let data = &data[..len];
+        let mut widths = Xorshift32::new(0x1D7);
+        let mut plain = BitReader::new(data);
+        let mut buffered = BufferedReader::new(data);
+        let mut read = 0;
+        assert_eq!(buffered.is_spent(), len == 0);
+        while read < 8 * data.len() + 200 {
+            buffered.refill();
+            let mut budget = REFILL_BITS;
+            loop {
+                let bits = widths.next().unwrap() % (MAX_BITS + 1);
+                if bits > budget {
+                    break;
+                }
+                budget -= bits;
+                let want = plain.read(bits) as usize;
+                assert_eq!(buffered.peek(bits), want, "len {len}, at {read}");
+                assert_eq!(buffered.take(bits), want);
+                read += bits as usize;
+                assert_eq!(buffered.is_spent(), read.div_ceil(8) == len);
+            }
+        }
+    }
+}
+
+#[test]
+fn bit_len_counts_every_bit_written() {
+    let mut writer = BitWriter::new();
+    let mut want = 0;
+    for bits in [0, 3, 5, 1, 32, 7] {
+        writer.write(0, bits);
+        want += u64::from(bits);
+        assert_eq!(writer.bit_len(), want);
     }
 }

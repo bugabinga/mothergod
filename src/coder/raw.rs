@@ -51,6 +51,12 @@ impl BitWriter {
         }
     }
 
+    /// Bits written so far.
+    #[must_use]
+    pub fn bit_len(&self) -> u64 {
+        self.out.len() as u64 * 8 + u64::from(self.filled)
+    }
+
     /// The stream, its last byte padded with zero bits; empty when no bit
     /// was written.
     #[must_use]
@@ -95,7 +101,7 @@ impl<'a> BitReader<'a> {
     #[must_use]
     pub fn read(&mut self, bits: u32) -> u32 {
         debug_assert!(bits <= MAX_BITS, "{bits} bits is wider than a u32");
-        let aligned = self.window(self.pos >> 3) << (self.pos & 7);
+        let aligned = window(self.data, self.pos >> 3) << (self.pos & 7);
         // Saturating: past the end every read is zero anyway, and a hostile
         // frame's count of reads is bounded by its declared length, never
         // by this counter.
@@ -109,17 +115,103 @@ impl<'a> BitReader<'a> {
         let field = ((aligned >> 1) >> (63 - bits)) as u32;
         field
     }
+}
 
-    /// The eight bytes from `byte` on, big-endian, zero past the end.
-    fn window(&self, byte: usize) -> u64 {
-        let rest = self.data.get(byte..).unwrap_or_default();
-        if let Some(bytes) = rest.first_chunk::<8>() {
-            u64::from_be_bytes(*bytes)
-        } else {
-            let mut bytes = [0; 8];
-            bytes[..rest.len()].copy_from_slice(rest);
-            u64::from_be_bytes(bytes)
+/// The eight bytes of `data` from `byte` on, big-endian, zero past the end.
+#[inline]
+fn window(data: &[u8], byte: usize) -> u64 {
+    let rest = data.get(byte..).unwrap_or_default();
+    if let Some(bytes) = rest.first_chunk::<8>() {
+        u64::from_be_bytes(*bytes)
+    } else {
+        let mut bytes = [0; 8];
+        bytes[..rest.len()].copy_from_slice(rest);
+        u64::from_be_bytes(bytes)
+    }
+}
+
+/// Bits [`BufferedReader::refill`] guarantees: the most that may be skipped
+/// before the next refill.
+pub const REFILL_BITS: u32 = 56;
+
+/// Reads the stream [`BitReader`] reads, several fields a load: one
+/// [`Self::refill`] pays for every field up to [`REFILL_BITS`] bits in all,
+/// and [`Self::peek`] looks at bits before their count is known, which a
+/// table-driven decoder needs.
+///
+/// Never panics on any input while the caller keeps the refill budget, and
+/// never allocates: past the end of the stream every bit reads as zero, and
+/// [`Self::is_spent`] tells a stream read past its end from one read to it.
+#[derive(Debug)]
+pub struct BufferedReader<'a> {
+    data: &'a [u8],
+    /// The first byte not yet counted in `filled`.
+    next: usize,
+    /// The unread bits, the next one topmost. Invariant: a bit below the
+    /// top `filled` ones is zero or already the stream's own, so loading it
+    /// again changes nothing.
+    held: u64,
+    /// How many of `held`'s bits are counted as loaded, always under 64.
+    filled: u32,
+}
+
+impl<'a> BufferedReader<'a> {
+    /// Starts reading `data` at its first bit, with nothing loaded.
+    #[must_use]
+    pub fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            next: 0,
+            held: 0,
+            filled: 0,
         }
+    }
+
+    /// Loads whole bytes until at least [`REFILL_BITS`] bits are held.
+    #[inline]
+    pub fn refill(&mut self) {
+        self.held |= window(self.data, self.next) >> self.filled;
+        self.next += ((63 - self.filled) >> 3) as usize;
+        self.filled |= REFILL_BITS;
+    }
+
+    /// The next `bits` bits as a number, the first one its most significant,
+    /// left unread. Invariant: `bits <= MAX_BITS`.
+    #[inline]
+    #[must_use]
+    pub fn peek(&self, bits: u32) -> usize {
+        debug_assert!(bits <= MAX_BITS, "{bits} bits is wider than a u32");
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "the shift leaves bits <= 32 bits, as in `BitReader::read`"
+        )]
+        let field = ((self.held >> 1) >> (63 - bits)) as u32;
+        field as usize
+    }
+
+    /// Moves past `bits` bits. Invariant: the calls since the last
+    /// [`Self::refill`] skip at most [`REFILL_BITS`] in all.
+    #[inline]
+    pub fn skip(&mut self, bits: u32) {
+        debug_assert!(bits <= self.filled, "skipped past the refill budget");
+        self.held <<= bits;
+        self.filled = self.filled.wrapping_sub(bits);
+    }
+
+    /// [`Self::peek`], then [`Self::skip`].
+    #[inline]
+    #[must_use]
+    pub fn take(&mut self, bits: u32) -> usize {
+        let field = self.peek(bits);
+        self.skip(bits);
+        field
+    }
+
+    /// Whether the bits read end in the stream's last byte: false when whole
+    /// bytes are left over and when the reads ran past the end.
+    #[must_use]
+    pub fn is_spent(&self) -> bool {
+        self.next - (self.filled >> 3) as usize == self.data.len()
     }
 }
 

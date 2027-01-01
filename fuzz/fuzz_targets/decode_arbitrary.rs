@@ -19,7 +19,16 @@ use mothergod_fuzz_support::{FUZZ_MAX_DECODED_LEN, frame_gen};
 // call seals `data` as a frame body, so a header the fuzzer has found
 // leads on into the parse and the models (the shape of an adversary who
 // computes the check).
+//
+// The third reads `data` as a static-table stream behind its two-byte
+// declared length, because no frame carries one yet
+// (`research/JOURNAL.md` S1-P12); `seed_corpus` writes such inputs. When a
+// frame does, the calls above reach that decoder and this one goes.
 fuzz_target!(|data: &[u8]| {
     let _ = mothergod::decompress_bounded(data, FUZZ_MAX_DECODED_LEN);
     let _ = mothergod::decompress_bounded(&frame_gen::sealed(data), FUZZ_MAX_DECODED_LEN);
+    if let Some((len, stream)) = data.split_first_chunk() {
+        let len = u16::from_le_bytes(*len).into();
+        let _ = mothergod::static_tables::decode(stream, len, FUZZ_MAX_DECODED_LEN);
+    }
 });
