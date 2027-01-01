@@ -14,36 +14,18 @@ The system is inert until these are done:
 3. **Add the secret**: repo → Settings → Secrets and variables → Actions →
    New repository secret → name `CLAUDE_CODE_OAUTH_TOKEN`, value = the token.
    Per ADR-0004 this is the *only* Anthropic credential; never add an API key.
-4. **Actions settings** (Settings → Actions → General):
-   - Workflow permissions: "Read and write permissions" is NOT required
-     (workflows declare their own), but **enable** "Allow GitHub Actions to
-     create and approve pull requests": the reviewer's approvals need it.
+4. **Actions settings** (Settings → Actions → General): keep default permissions read-only.
+   Workflows declare their grants.
+   Leave Actions PR creation and approval disabled: the app opens PRs and the reviewer records a verdict by comment and label, not a GitHub approval.
 5. **Enable auto-merge** (Settings → General → Pull Requests → "Allow
    auto-merge") and **squash merging**.
-6. **Branch protection / ruleset on `main`** (Settings → Branches): require
-   the status checks ci.yml's header names (the ci workflow's required
-   jobs; names must match the ruleset exactly) to pass
-   before merging. Do not require human approvals; that's the reviewer
-   agent's job (ADR-0003). Optionally block force pushes.
-
-   **Do not enable** the ruleset's `copilot_code_review`, `code_coverage`,
-   `code_quality`, or `code_scanning` rules, and leave
-   `require_extra_approval_for_unattributed_changes` off. None of those
-   tools run in this repo (no Copilot review, no coverage upload, no code
-   scanning workflow), so GitHub can never satisfy them: every merge
-   attempt with a non-admin token then reports `mergeStateStatus: BLOCKED`
-   forever, with no error naming which rule failed. The extra-approval
-   rule fails the same way for a different reason: the reviewer and every
-   agent-authored PR share the `claude[bot]` identity, and GitHub refuses
-   self-approval, so the "extra approval" can never be produced either.
-   The repo ran with all four of these enabled from 2026-08-20 to
-   2026-08-21 and every merge to `main` in that window silently fell back
-   to the operator manually merging via the admin-bypass role; the
-   autonomous pipeline in ADR-0003 was never actually exercised. Fixed by
-   the BDFL 2026-08-21 by removing those rules via the rulesets API; keep
-   the ruleset to exactly: `non_fast_forward`, `deletion`,
-   `required_status_checks` (the four CI jobs), `pull_request` (0 required
-   approvals, no extra-approval flag), `required_signatures`.
+6. **Branch protection / ruleset on `main`** (Settings → Branches): require the job names listed in the header of `.github/workflows/ci.yml`.
+   An unsatisfiable extra rule can block every merge without naming the offending rule.
+   The reviewer and agent authors share the `claude[bot]` identity, so GitHub self-approval cannot satisfy an approval requirement.
+   Verify the effective rules at `GET /repos/{owner}/{repo}/rules/branches/main`:
+   `non_fast_forward`, `deletion`, `required_status_checks`,
+   `pull_request` (0 required approvals, no extra-approval flag),
+   `required_signatures` and `required_linear_history`.
 7. ~~Seed the founding artifacts~~ Done 2026-08-20: the complete archive
    (codec + runnable research harness + loop state) lives in
    `research/imports/session-1/`, verified against the founding session's
@@ -125,11 +107,11 @@ The system is inert until these are done:
 
 ## Steering
 
-- **Give the team work**: open an issue. The curator triages daily,
+- **Give the team work**: open an issue.
+  The curator triages on its worker clock,
   and the BDFL wakes within seconds on any personal repo activity of
   yours.
-- **Change priorities**: edit `ROADMAP.md` (directly on main if you like,
-  you're the operator).
+- **Change priorities**: propose a `ROADMAP.md` change by PR.
 - **Change agent behavior**: edit `CLAUDE.md` or the prompts in
   `.github/workflows/agent-*.yml`.
 - **Trigger a session manually**: Actions tab → the seat's agent-*.yml →
@@ -169,8 +151,6 @@ The system is inert until these are done:
 
 ## Known limitations (accepted)
 
-- The reviewer's merge (github-actions token) does not trigger `ci.yml` on
-  `main`; the PR's own run validated the identical tree.
-- Fork PRs are not auto-reviewed (no secrets on fork events); the daily
-  heartbeat reviews them instead.
-- A paused system does nothing at all, review included, until resume.
+- App merges trigger push CI on `main` ([example](https://github.com/bugabinga/mothergod/actions/runs/53138830784)), but a newer push can cancel that run.
+- Fork PRs are not auto-reviewed (no secrets on fork events); the heartbeat reviews them instead.
+- A pause gates new agent sessions, including review, not CI or work already running.
