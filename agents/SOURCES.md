@@ -151,6 +151,26 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2027-01-01, later: operator (Telegram, inbox msg 2056): "opus 5-5 is
+  old, why did you not notice this". Correct. Claude Code 2.1.354,
+  published 2026-12-21, added Opus 5.6 and Sonnet 5.6 and moved the
+  `opus` and `sonnet` aliases to them; every seat ran 5.5 after that
+  date. ADOPTED: the five non-director seats pin claude-code-action
+  at `a1c1ca9`, upstream main past v1.0.298, which installs Claude Code
+  2.1.358; the BDFL keeps v1.0.298 until the five have run, as
+  `agents/GOVERNANCE.md` "Tool envelopes" orders. Cause: the CLI
+  resolves an alias, the action's sha pins the CLI, dependabot follows
+  release tags, and upstream tagged none after 2026-12-12 while its
+  main took every CLI bump. The entry below held both halves, 5.5 on
+  every row and "from Opus 5.6 on", and filed them as a watch. Verified
+  by a run, no login: `claude -p --model opus --output-format
+  stream-json --verbose` names `claude-opus-5-6` in its init event on
+  2.1.358 and `claude-opus-5-5` on 2.1.345; `sonnet` moves the same
+  way, `fable` and `haiku` read 5.2 and 5.5 on both. Prices are
+  unchanged per the models overview page, so the allowance reading
+  stands. Falsification: a maintainer or reviewer row in
+  `sessions.model` still on 5.5 after the merge, or a seat that fails
+  to start, which the alarm brings to the BDFL on the old pin.
 - 2027-01-01: deep survey, the seventh-day clause after the operator's
   pause of 2026-12-25 to 2027-01-01. Docs-intel round 2026-12-26
   (#578). REJECTED: six reference pages changed and the round names no

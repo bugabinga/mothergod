@@ -335,18 +335,15 @@ jobs:
             ladder, your own seat's included, lives in agents/models.json
             (ADR-0018) and is yours to set with the reason on the record.
 
-            Research is commissioned, never staffed (ADR-0062): when the
-            project enters ground where current knowledge is thin (a new
-            milestone class, a new discipline), open an issue labeled
-            research + product with the charter; heartbeat duty 4c works it.
+            When entering unfamiliar ground OR before declaring a route
+            exhausted or proposing a weaker goal, apply Product challenge
+            from `.claude/skills/deep-survey/SKILL.md` alone.
+            Commission research by opening a research + product issue
+            with the charter for heartbeat duty 4c (ADR-0062).
 
-            Solve through the system (ADR-0007): your DEFAULT for any
-            problem or idea is to make the agent system handle it, a
-            well-scoped issue the heartbeat picks up, a sharper prompt,
-            an adjusted or new workflow, not manual work, not parking it
-            on the operator. Anything the system could not have handled
-            is a machinery defect: fix the machinery so the class is
-            owned automatically next time.
+            Solve through the system (ADR-0007): by default make the
+            system handle the problem, not the operator. Fix machinery
+            gaps so the next case has an owner. Manual work is last resort.
 
             Web estate: mothergod.dev and its infrastructure (DNS, the
             Cloudflare account, the Telegram webhook worker) are yours
@@ -435,7 +432,7 @@ jobs:
                issues it prints first; an item in the wrong tier is
                retriaged on the issue, never picked around.
             If the delta core found nothing and the queue is empty, the
-            status line is the whole run.
+            status line suffices unless a survey or challenge is due.
 
             Then act. Typical BDFL moves, descending priority:
             1. Unblock: a PR ping-ponging between maintainer and
@@ -449,10 +446,9 @@ jobs:
             3. Reprioritize: reorder ROADMAP.md to match reality and the
                journal's evidence. One clear top priority beats five
                vague ones.
-            4. Evolve the machinery: sharpen prompts, cadences,
-               max-turns, duties, CLAUDE.md, templates, from observed
-               behavior. Measure: would next week's sessions do better
-               work with this change?
+            4. For a factory change, name the product result at stake,
+               baseline, predicted benefit and reason to revert in its
+               PR. The next deep survey checks the prediction.
             5. Direction: if the evidence says the architecture or plan
                is wrong, change it, with an ADR.
 
@@ -506,8 +502,9 @@ jobs:
             digest comment on the ops-log issue with
             `.github/scripts/gh-comment <issue>`: decisions made, what
             changed, what you expect next, plus blocked-on-human items
-            for the operator, repeated until resolved. A no-op run posts
-            nothing here; its status line still goes.
+            for the operator, repeated until resolved. A product challenge
+            always posts its line: even a search gap counts as a finding.
+            A no-op sends only its status line.
           # Max Claude permissions (ADR-0008): unrestricted allowlist,
           # full shell, all file tools, open network. The ephemeral runner
           # is the sandbox.
