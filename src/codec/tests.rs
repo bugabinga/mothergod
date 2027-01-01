@@ -258,6 +258,43 @@ fn length_streams_through_both_split_models_roundtrip() {
 }
 
 #[test]
+fn a_one_byte_copy_shifts_one_byte_into_the_literal_context() {
+    // The format codes a copy of length 1 and the encoder never emits one
+    // (lz::MIN_REP_LEN is 2), so only a hand-built stream reaches it. Each
+    // round is a, b, a copy of a from distance 2, then a literal coded in
+    // the context that copy leaves, prev1 = a and prev2 = b. A decoder that
+    // leaves the copied byte out of the context reads that literal through
+    // other counters and desyncs. The first copy is a match, which caches
+    // the distance the reps after it name.
+    let distance = NonZeroU32::new(2).expect("2 is not zero");
+    let mut tokens = Vec::new();
+    let mut data = Vec::new();
+    for round in 0..64u8 {
+        let (a, b) = (b'a' + round % 4, b'p' + round % 3);
+        let after = a.to_ascii_uppercase();
+        tokens.extend([
+            Token::Literal(a),
+            Token::Literal(b),
+            if round == 0 {
+                Token::Match { len: 1, distance }
+            } else {
+                Token::Rep {
+                    len: 1,
+                    slot: RepSlot::First,
+                }
+            },
+            Token::Literal(after),
+        ]);
+        data.extend([a, b, a, after]);
+    }
+
+    let mut frame = Candidate::Identity.to_header_bytes().to_vec();
+    frame.extend(encode_tokens_with(&data, &tokens));
+
+    assert_decode_matches(&frame, &data, "one-byte match and reps");
+}
+
+#[test]
 fn length_match_and_rep_models_adapt_independently() {
     // Guards against a future refactor collapsing Models::length_match/
     // length_rep back onto one shared Model (which would still round-trip

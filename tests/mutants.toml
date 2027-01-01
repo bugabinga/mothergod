@@ -165,6 +165,15 @@ exclude_re = [
   # mutants: 1
   "replace <<= with >>= in BinaryDecoder<'a>::decode$",
 
+  # Non-terminating: the same loop's `range < TOP` to `range <= TOP`
+  # differs only at `range == TOP`, where the refill's `<<= 8` shifts
+  # 2^24 to 2^32, 0 in a u32, and 0 is a fixed point under TOP. Every
+  # other range takes the original's path, so a test passes or hangs,
+  # never fails (#1621: TIMEOUT at the auto-set 325 s, four codec tests
+  # still running). Pinned: the function's other `<` (col 29) is caught.
+  # mutants: 1
+  "^src/coder/binary\\.rs:\\d+:26: replace < with <= in BinaryDecoder<'a>::decode$",
+
   # Non-terminating, caught in substance: `symbol += 1` to `symbol *= 1`
   # in Decisions::decode_unary pins `symbol` at 0, so `symbol < max` holds
   # for every max >= 1 and the loop exits only on a zero at slot `base`.
