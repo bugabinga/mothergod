@@ -15417,8 +15417,8 @@ record.
   | and slower floors, finer runs, softer calibration, tables four times larger, lower fresh weights | 1,740,387 | -7.14% |
 
   The last row's five are worth 0.01% to 0.17% each on four 5 MiB slices,
-  two more weight sets 0.03% and other mixer rates nothing, so the model
-  was out of room before the read. On four local 16 MiB blocks it read
+  two more weight sets 0.03% and other mixer rates nothing, so further
+  tuning had little left to give. On four local 16 MiB blocks it read
   -5.90% before that last row. An oracle that handed every row its second
   symbol free saves 1.61% on the 5 MiB slices, before the header that
   would carry it, so it was not built.
@@ -15451,10 +15451,12 @@ record.
 
   It is the smallest block-sorting total this journal holds: 3.32% under
   bzip3 `-b 64` and 2.69% under S2-R58's best row per file, both at blocks
-  spanning whole files. The gain over `Cm` is uneven: `sao`, `x-ray` and
-  `mr` move under 1%, the rest 2.15% to 10.41%; why those three do not
-  move is not measured. `mozilla`, `ooffice`, `samba` and `sao` lose 4,742,310
-  bytes to `-4`; the other eight together win 317,878.
+  spanning whole files. The design files overstated it: the model takes
+  7.14% off `Cm` there, past the 7.00% the bar needs, and 4.28% here; why
+  the gain did not transfer is not measured. It is also uneven: `sao`,
+  `x-ray` and `mr` move under 1%, the rest 2.15% to 10.41%; why those
+  three do not move is not measured. `mozilla`, `ooffice`, `samba` and
+  `sao` lose 4,742,310 bytes to `-4`; the other eight together win 317,878.
   Train reads +0.111869 b/B against `-4`'s frames and +0.039011 against
   `Cm` over the sort, because the counts cost at least 0.041 b/B of a
   50,000-byte case; the sealed cases, read once after the constants were
