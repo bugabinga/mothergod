@@ -10,8 +10,8 @@
 # environment, which carries live credentials (GH_TOKEN, the Claude
 # OAuth token, whatever a later workflow adds). Allowlist, not
 # denylist, because the two fail differently: a denylist misses every
-# secret added after it was written, silently; an allowlist breaks a
-# probe that needed a var, loudly, and the fix is one line here.
+# secret added after it was written, silently. Missing opt-in test
+# flags can also fail silently: the allocation sweep skips with exit 0.
 #
 # What this is not: a boundary. Probed code still runs as this user
 # and can in principle read /proc/<session-pid>/environ. The scrub
@@ -33,6 +33,7 @@ fi
 keep=(
   PATH HOME USER SHELL TERM TMPDIR LANG LC_ALL CI
   CARGO_HOME RUSTUP_HOME CARGO_TERM_COLOR RUST_BACKTRACE
+  MOTHERGOD_TORTURE PROPTEST_CASES
 )
 
 kept=()
