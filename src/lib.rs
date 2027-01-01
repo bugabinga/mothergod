@@ -377,8 +377,8 @@ impl Frame<'_> {
 /// Frames of one stream that [`decompress_bounded`] and
 /// [`decompress_to_writer`] decode at once at most: four, the cores of the
 /// host `research/JOURNAL.md` S2-R56 priced them on.
-/// Each decode holds its own model, about 127 MB for a `Method::Cm` frame
-/// (S2-A212), so four full `-4` frames peak about 380 MB above a serial
+/// Each decode holds its own model, 127,100 KiB for a `Method::Cm` frame
+/// (S2-A212), so four full `-4` frames peak 370,416 KiB above a serial
 /// decode, measured on four full 16 MiB frames (S2-A217). A constant,
 /// never read from the stream, so no input raises the memory multiple.
 /// Public so a published decode rate names the threads behind it from this
@@ -1107,7 +1107,7 @@ pub fn decompress(input: &[u8]) -> Result<Vec<u8>, Error> {
 /// core, whenever two or more of them are coded frames declaring at least
 /// 64 KiB: the 16 MiB blocks [`compress`] cuts a longer input into decode
 /// side by side. Each holds its own model while it runs, so memory peaks at
-/// up to four frames' decodes beside the output, about 127 MB each for
+/// up to four frames' decodes beside the output, about 124 MiB each for
 /// [`Method::Cm`]. The output and the error are a serial decode's; a
 /// stream of one frame, all an input of up to 16 MiB makes, starts no
 /// thread.
@@ -1234,7 +1234,7 @@ impl<W: std::io::Write> Drop for TryBufWriter<'_, W> {
 /// cuts a longer input into, decode whole beside it, one thread each and at
 /// most one per core, and are written in order once it ends. That holds up
 /// to three such frames' outputs and decode state above the bounds named
-/// here: up to 48 MiB of output, plus about 127 MB of model each for
+/// here: up to 48 MiB of output, plus about 124 MiB of model each for
 /// [`Method::Cm`]. A frame declaring more than 16 MiB never decodes ahead,
 /// so no input raises that. The bytes written and the error returned are a
 /// serial decode's: a frame decoded ahead that failed is decoded again in
