@@ -1,0 +1,11 @@
+[package]
+name = "static-tables"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+mothergod = { path = "../.." }
+[profile.release]
+opt-level = 3
+debug = 1
+codegen-units = 1
+[workspace]
