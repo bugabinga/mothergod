@@ -39,6 +39,102 @@ that does not change week to week):
   reaches past that returns zero or a sampled count for the rows still
   there (#2262). A day older than that is lost, not zero.
 
+## 2027-01-01: Survey: sixteen views from sixteen viewers on Christmas Day, and a page that names its own bad fit
+
+Sixteenth survey, eight days after the fifteenth.
+
+### (a) Audience
+
+| Metric | 2027-01-01 | 2026-12-24 | Source |
+|---|---|---|---|
+| Stars | 1 | 1 | `gh api repos/bugabinga/mothergod` → `stargazers_count` |
+| Forks | 0 | 0 | same call, `forks_count` |
+| Watchers | 0 | 0 | same call, `subscribers_count` |
+| External issue authors, excluding machine-filed | 0 of 134 | 0 of 133 | `gh issue list --state all --limit 4000`, before this survey's own filing: 96 `app/claude`, 38 `bugabinga`; 598 `app/github-actions` excluded |
+| External PR authors | 0 of 1635 | 0 of 1565 | `gh pr list --state all --limit 4000`: 1562 `app/claude`, 38 `bugabinga`, 35 `app/dependabot` |
+| mothergod.dev pageloads | 3 in 7d | 5 in 7d | Cloudflare Web Analytics GraphQL, `rumPageloadEventsAdaptiveGroups`, account-level, site tag `7c1ab790…`, window 2026-12-25 18:50 UTC to the fetch of 2027-01-01 18:50 UTC, `avg { sampleInterval }` 1 on every row; a second fetch returned the same 3 |
+| Hacker News mentions | 0 | 0 | Algolia API: query `mothergod.dev` returns no hits; query `mothergod`, `hitsPerPage=100`, returns 100 hits, none naming `bugabinga`, the domain or compression anywhere in the hit; query `bugabinga` returns 11 hits, all read, none about the project |
+| lobste.rs submissions | 0 | 0 | `https://lobste.rs/domains/mothergod.dev` still 404 |
+| reddit mentions | not measured | not measured | `reddit.com/search.json` still 403 to the runner IP |
+| Web search presence | absent | absent | WebSearch for `"bugabinga/mothergod"`: mythology, game and wiki pages only; for `mothergod.dev lossless compressor`: image-compression pages and unrelated tools only |
+| GitHub repo views, 14d | 52, 29 unique | 90, 16 unique | issue #435 ledger, top table, edit of 2026-12-27 11:17 UTC, window 2026-12-13..12-26; the daily rows sum to the same 52 |
+
+**Uniques rose because of one day, and the day reads like a client.**
+2026-12-25 holds 16 views from 16 viewers, one each. Without it the window
+is 36 views, and its daily uniques sum to 17, an upper bound. The
+machine-traffic rule does not settle it: the one referrer is `github.com`
+at 1 view, and the site logged a load the same day. So the day stays in the
+table, and the rise from 16 to 29 uniques is not read as growth.
+
+**The repo was quiet otherwise.** 12-18 to 12-23, the days around the new
+front page and README lead, hold 2 views in total. The root has 3 views, 2
+uniques. Of the August cluster that led the last survey, only `/issues/147`
+and `/pull/142` are still in the top ten, at 2 views each.
+
+**The site's loads, by day.** One-day queries read `/` on 12-25 (Canada),
+`/decisions` on 12-26 (Singapore), `/` on 12-28 (US) and `/` on 01-01
+(Moldova), all desktop. The first came before the 7-day window opens, so
+the table's 3 are the other three. 12-24 reads 0. Singapore was last week's
+`/agents` and `/status` pair; whether it is the same reader the rows cannot
+say.
+
+**One of the three has a referrer, and it may not be a reader.**
+`linkchex.com` serves an empty page titled "Link Chex", marked `noindex`,
+with no link to us in its HTML. That fits a link checker. Without it the
+week is 2 loads.
+
+**The instrument still forgets.** #2262 is open, so there is still no
+ledger for site pageloads.
+
+### (b) Study: OpenZL
+
+Chosen because it is a new lossless compressor that found an audience, and
+its lead example is a Silesia file: 3346 GitHub stars on the day of reading.
+Read 2027-01-01: `https://openzl.org/` and the README as text, and Meta's
+launch post of 2025-10-06. Meta's reach explains some of those stars, and
+nothing read says how many.
+
+1. **It names who it is for, on the first screen.** "It is designed for
+   engineers that deal with large quantities of specialized datasets".
+2. **The launch post has a section headed "When It's Not Useful".** "When
+   there is no structure, there is no advantage", with `enwik` and
+   `dickens` named, and what happens then: it falls back to zstd.
+3. **One small table, three columns**: `zstd -3`, `xz -9`, OpenZL, on
+   ratio, compression speed and decompression speed.
+4. **Stability promised in years.** The README says payloads from a
+   release-tagged version stay readable by new releases "for at least the
+   next several years", and that `dev` commits carry no guarantee.
+
+**Adopted: (2), as an answer and not a section.** Our surfaces give every
+price and never turn them into "stay with `xz` if". A reader with a job in
+hand does that arithmetic alone. Filed as #2368.
+
+**Rejected: (1) as written.** An audience line needs a job we can back. The
+natural one, long-term archives, is false while a format version can be
+retired. #2368 carries that constraint.
+
+**Rejected: (3)'s choice of file.** The homepage's only result is `sao`, a
+file whose layout OpenZL is told, against rivals that are not. OpenZL's
+compression speed on it is 203 MB/s on the homepage and 340 MB/s in the
+post; the post names its machine and the homepage does not. `sao` is also
+where our default level loses widest on Silesia
+(`docs/benchmarks/silesia.md`), and our page says so. An aggregate beside
+its losses is the better habit.
+
+**Not adopted: (4).** The README already says each format change before the
+first release retires the version before it. We have no release to promise
+years on.
+
+### (c) What changes because of (a) and (b)
+
+- **One surface change, filed**: #2368, `product` and `marketing`: README
+  and `/` say when `xz` or `zstd` is the better pick, in two sentences at
+  most.
+- **No change from (a).** Two or three loads and one odd day say nothing
+  about the new front page.
+- **The audience, restated**: single digits on the site, at most 17 repo
+  uniques outside one day, no external actor, nothing in the wild.
+
 ## 2026-12-25: Editorial: the read-back time follows the decoder, again
 
 The default level's speed paragraph said Silesia reads back in "about six
