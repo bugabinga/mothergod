@@ -15452,8 +15452,8 @@ record.
   It is the smallest block-sorting total this journal holds: 3.32% under
   bzip3 `-b 64` and 2.69% under S2-R58's best row per file, both at blocks
   spanning whole files. The gain over `Cm` is uneven: `sao`, `x-ray` and
-  `mr` move under 1%, the rest 2% to 10%; why those three do not move is
-  not measured. `mozilla`, `ooffice`, `samba` and `sao` lose 4,742,310
+  `mr` move under 1%, the rest 2.15% to 10.41%; why those three do not
+  move is not measured. `mozilla`, `ooffice`, `samba` and `sao` lose 4,742,310
   bytes to `-4`; the other eight together win 317,878.
   Train reads +0.111869 b/B against `-4`'s frames and +0.039011 against
   `Cm` over the sort, because the counts cost at least 0.041 b/B of a
@@ -15466,14 +15466,17 @@ record.
   the two methods because it left 46.3% of Silesia on `-4`'s path, a cap
   of 2.16x. With this back end, `-4` on `sao` and `samba` alone, 13.6% of
   the bytes, lands at 43,602,469, under the bar by 8,021, and caps the
-  rate at 7.3x against the 6.29x and 3.12x S1-P10 says `-4` needs. What
+  rate at 7.3x against the 6.29x and 3.12x S1-P10 says `-4` needs. That
+  margin holds only at the full 1.5 GiB of tables: it is 0.022% of the
+  36,462,511 bytes this back end would code, and a quarter of the tables
+  cost 0.14% on the local 16 MiB blocks, which at the same rate is about
+  51,000 bytes and over the bar; on Silesia that cost is not measured. What
   is left is this back end's own rate: with four running at once it took
   4.2 to 4.8 microseconds a byte to decode, a diagnostic and not a speed
   claim, and a file of one frame has one core. | Re-run condition: a bar
   the author moves, or a ruling that opens the choice above. | **Not
   measured:** Canterbury, whose host answered 403, and which cannot turn a
   verdict Silesia alone decides; rate alone on a core; how much of the
-  final gain each input kind carries; blocks past 16 MiB; the model in
-  less memory than its 1.5 GiB of tables, a quarter of which cost 0.14% on
-  the local 16 MiB blocks; f32 arithmetic across platforms, which wiring
-  would owe ADR-0024. `research/progress.jsonl` it513.
+  final gain each input kind carries; blocks past 16 MiB; the finals in
+  less memory than 1.5 GiB of tables; f32 arithmetic across platforms,
+  which wiring would owe ADR-0024. `research/progress.jsonl` it513.
