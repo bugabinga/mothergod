@@ -242,8 +242,9 @@ its encode and decode rates both sit far under xz -9e's, so
 that lead reaches no user (`docs/benchmarks/`, the `-4` sections). The
 bar is #2131's. No cut to the present model reaches it (S2-R62,
 S2-A220), so the route is a block-sorting transform under a
-context-mixing back end (S1-P10), its first slice the size that route
-can reach, read before any format change. The default level's speed is
+context-mixing back end (S1-P10). `-4`'s own model as that back end
+misses the bar's size on Silesia (S2-R63), so the next slice is a back
+end built for sorted input, its size read before any format change. The default level's speed is
 M9's; this program's ratio lead rides the CM path. Second: S1-P4's remainder, large windows. The
 filter bank thread ended with the per-field byte-order rejection (it196).
 Target: `-4` at #2131's bar on both finals; then the default level below
