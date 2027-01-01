@@ -55,9 +55,10 @@ fn price(block: &[u8], filter: Candidate) -> Trial {
 }
 
 /// Every trial of every block of `data`, `block_len` bytes each and the
-/// last what remains, by block, in [`select::pick`]'s order. One trial runs per logical CPU; each holds its
-/// filtered block, a suffix array of four bytes per byte or the model's
-/// constant tables.
+/// last what remains, by block, in [`select::pick`]'s order. One trial runs
+/// per logical CPU; each holds its filtered block and, one after the other,
+/// the arrays [`bwt::forward`] states the peak of and the model's constant
+/// tables.
 ///
 /// # Panics
 ///
@@ -151,6 +152,18 @@ mod tests {
             .min()
             .unwrap();
         assert_eq!(FRAME_BYTES, frame.len() - stream + size_of::<u32>());
+    }
+
+    /// [`BLOCK_LEN`] is where `compress` cuts, whose own constant is private:
+    /// one byte more opens a second frame, and the first is not two of half
+    /// the length. Any shorter cut that passes the first assertion divides
+    /// the half too and fails the second.
+    #[test]
+    fn the_priced_block_is_the_one_compress_cuts() {
+        let frames = |len| mothergod::compress_level(&vec![0; len], Level::Fastest);
+        let block = frames(BLOCK_LEN);
+        assert_eq!(frames(BLOCK_LEN + 1), [block.clone(), frames(1)].concat());
+        assert_ne!(block, frames(BLOCK_LEN / 2).repeat(2));
     }
 
     /// Two blocks, the second short: each priced behind its own shortlist,

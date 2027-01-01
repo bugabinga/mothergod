@@ -15011,16 +15011,21 @@ record.
   on noise, 0.16 s and 0.08 s on zeros, 0.95 s and 2.53 s on the
   Fibonacci word; every block came back equal. The driver end to end on
   2,097,152 bytes of that object and this journal's 1,040,375 bytes:
-  nine trials in 24 s wall, 70 CPU seconds, 556 MiB peak. Arithmetic on
-  that run, not a measurement: 14.6 MB of trials at 1.65 s a MB puts
-  Silesia, at five filters a block, near half an hour, so the read is run
-  a few files at a time. |
+  nine trials in 24 s wall, 70 CPU seconds, 556 MiB peak. Measured after
+  review on an AMD EPYC 7763, 4 logical cores, one run each: the sort's
+  peak allocation, counted in the allocator, is 10.0 bytes per byte on
+  16 MiB of zeros, 17.6 on a `librustc_driver` slice, 19.0 on the
+  Fibonacci word, 22.4 on noise and 24.0 on a block alternating low and
+  high random bytes, whose every second position is LMS. One whole 16 MiB
+  slice of `librustc_driver` through the driver, five trials with BCJ
+  among them: 213 s wall, 544 CPU seconds, 1,136 MiB peak. Arithmetic on
+  that run, not a measurement: Silesia's 12.6 blocks at 213 s are about
+  45 minutes, so the read is run a few files at a time. |
   Verdict: **accepted**; bench only, no `src/`, frame or ratio change, so
   both deltas are null. The sort is a small part of a trial, the model
   the rest. | **Not measured:** any final, which is slice 1's read and the
-  next step; a BCJ trial, which `pick` shortlists by opcode density in a
-  block's first 64 KiB and did not shortlist on either file here; the
-  sort's memory apart from the trial's. `research/progress.jsonl` it510.
+  next step; the sort's peak on any block but those five, 24.0 being the
+  most seen and not a proven bound. `research/progress.jsonl` it510.
 - S1-P10 | LEAD | Charter #2131's recommended route for `-4`'s speed
   (S1-P9): a block-sorting method, a BWT of each frame (`BLOCK_LEN`,
   16 MiB) behind the filter bank, with a context-mixing back end

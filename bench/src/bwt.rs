@@ -3,8 +3,8 @@
 //!
 //! The order is of suffixes, not rotations: a virtual end marker below
 //! every byte follows the block, so a suffix that is a prefix of another
-//! sorts first. The marker is never written; the row it would occupy is
-//! the transform's `primary`.
+//! sorts first. The marker is never written; `primary` says which row it
+//! would stand in, the whole block's.
 //!
 //! The suffix array is built by induced sorting (SA-IS: Nong, Zhang and
 //! Chan, "Two Efficient Algorithms for Linear Time Suffix Array
@@ -17,13 +17,19 @@ pub struct Sorted {
     /// The byte before each suffix, the suffixes in ascending order and the
     /// empty one first; as many bytes as the block.
     pub bytes: Vec<u8>,
-    /// How many of `bytes` precede the row of the whole block, the one
-    /// suffix with no byte before it. Below the block's length, or 0 when
-    /// the block is empty.
+    /// How many non-empty suffixes sort before the whole block, the one
+    /// suffix with no byte before it. The empty suffix's row comes first, so
+    /// the whole block's is row `primary + 1`, counted from 0, and
+    /// `primary + 1` of `bytes` precede it. Below the block's length, or 0
+    /// when the block is empty.
     pub primary: u32,
 }
 
 /// Sorts `block`. [`inverse`] undoes it.
+///
+/// Peak allocation follows the content, not the length alone: 10 bytes per
+/// byte on 16 MiB of zeros, 22 on noise, 24 on a block whose every second
+/// byte opens an LMS suffix (`research/JOURNAL.md` S2-A222).
 ///
 /// # Panics
 ///
