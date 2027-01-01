@@ -14992,6 +14992,44 @@ record.
   cache misses, the VM exposing no PMU; Silesia's other eight files and
   the full twelve; a CPU other than this one. `research/progress.jsonl`
   it508.
+- S2-A222 | ACCEPTED | Charter #2131, S1-P10 slice 1's capability patch:
+  a driver that sorts. S1-P10 asks what size the present `Cm` model
+  reaches over the BWT of each finals file, and nothing in
+  `mothergod_bench` sorted a block. Hypothesis: a suffix sort linear in
+  the block and the real coder behind it price one 16 MiB block in
+  minutes, so the finals read fits one session. | Mechanism:
+  `bwt::forward` sorts suffixes under a virtual end marker by induced
+  sorting (SA-IS) and returns as many bytes as the block and a primary
+  index below its length; `bwt::inverse` is the LF walk. `sorted::trials`
+  cuts a file at the block `compress` cuts at, puts every filter
+  `select::pick` shortlists ahead of the sort, codes the sorted bytes
+  with `cm_path::encode` and adds the 28 bytes a frame would (a `Cm`
+  frame's 24 and a `u32` index). It inverts every sort and compares
+  before the size counts (S1-L5). `sorted_size <file>...` prints each
+  block's trials, the kept one first, each file's size and the total.
+  `-4`'s screen is not applied: it ranks filters by unsorted bytes. |
+  Measured, main `01552c8` plus this patch, rustc 1.101.0, release, AMD
+  EPYC 9V74 4 logical cores on 2 physical, one run each, no final read.
+  The sort alone on 16 MiB blocks: 1.46 s and 0.58 s to invert on a slice
+  of the toolchain's `librustc_driver` shared object, 2.53 s and 2.22 s
+  on noise, 0.16 s and 0.08 s on zeros, 0.95 s and 2.53 s on the
+  Fibonacci word; every block came back equal. The driver end to end on
+  2,097,152 bytes of that object and this journal's 1,040,375 bytes:
+  nine trials in 24 s wall, 70 CPU seconds, 556 MiB peak. Measured after
+  review on an AMD EPYC 7763, 4 logical cores, one run each: the sort's
+  peak allocation, counted in the allocator, is 10.0 bytes per byte on
+  16 MiB of zeros, 17.6 on a `librustc_driver` slice, 19.0 on the
+  Fibonacci word, 22.4 on noise and 24.0 on a block alternating low and
+  high random bytes, whose every second position is LMS. One whole 16 MiB
+  slice of `librustc_driver` through the driver, five trials with BCJ
+  among them: 213 s wall, 544 CPU seconds, 1,136 MiB peak. Arithmetic on
+  that run, not a measurement: Silesia's 12.6 blocks at 213 s are about
+  45 minutes, so the read is run a few files at a time. |
+  Verdict: **accepted**; bench only, no `src/`, frame or ratio change, so
+  both deltas are null. The sort is a small part of a trial, the model
+  the rest. | **Not measured:** any final, which is slice 1's read and the
+  next step; the sort's peak on any block but those five, 24.0 being the
+  most seen and not a proven bound. `research/progress.jsonl` it510.
 - S1-P10 | LEAD | Charter #2131's recommended route for `-4`'s speed
   (S1-P9): a block-sorting method, a BWT of each frame (`BLOCK_LEN`,
   16 MiB) behind the filter bank, with a context-mixing back end
@@ -15046,7 +15084,8 @@ record.
   format change: the present `Cm` model over the BWT of each finals file
   at `BLOCK_LEN`, the filter bank ahead, size alone, the read S2-R58
   leaves unmeasured; no driver sorts, so a capability patch in
-  `mothergod_bench` comes first. (2) A back end built for sorted input,
+  `mothergod_bench` comes first (accepted in S2-A222, full record in its
+  own entry). (2) A back end built for sorted input,
   low-order contexts over its runs, read the same way when (1) misses.
   (3) Rate of the better back end on both finals against 1 MB/s. (4)
   Wiring, under the format cost above. Stop rule: both back ends over
@@ -15074,9 +15113,11 @@ record.
   each (`baseline::Probe`), so each spans a cut at 8, 4 and 2 MiB and
   `compress -3` writes it as one frame. It cut each case the two ways
   the charter names: fixed (pieces of the length, the rest last, S2-R57's
-  cut) and equal (ceil(length / cut) pieces of equal length). It
-  compressed each piece with `mothergod::compress_level` at `-3` and
-  concatenated the frames, then decoded the stream with
+  cut) and equal (`k = ceil(length / cut)` pieces, piece `i` running from
+  `floor(i * length / k)` to `floor((i + 1) * length / k)`, so lengths
+  differ by at most one byte). It compressed each piece with
+  `mothergod::compress_level` at `-3` and concatenated the frames, then
+  decoded the stream with
   `mothergod::decompress` in a child process (`field`'s child mode),
   checked equal to the case. Decode wall is the quicker of two rounds,
   every process run alone. Literal share is `codec::byte_classes`'s
@@ -15134,8 +15175,12 @@ record.
   unevenly. Literal share sorts the cost: every case at 0.234 or more
   pays at most +0.19% for three equal frames and together they hold 77%
   of the train decode seconds, while the cases at 0.108 or less pay up
-  to +1.26% apart from `base64_wrapped`, whose +9.26% at 3,333,333-byte
-  pieces is unexplained (its fixed and five-way cuts shrink it). Summed over
+  to +1.26% apart from `base64_wrapped`. Its +9.26% is a lost filter:
+  `base64_unwrap::encode` takes only whole 4-character groups, and none
+  of the three pieces (3,333,333, 3,333,333 and 3,333,334 bytes) is a
+  multiple of 4, so all three are coded as text.
+  The same three pieces cut on group boundaries keep the filter and read
+  -0.64%, and every other cut in both tables falls on one. Summed over
   train, three equal frames gated at a share of 0.2 read -0.021% of
   bytes and 1.79x the decode rate; ungated, +0.208% and 2.22x; two equal
   frames gated, +0.022% and 1.58x. The share read off the three pieces
@@ -15148,14 +15193,14 @@ record.
   **The rule, fixed here on train before any finals read:** a stream
   `compress -3` writes as one frame today (at most 16 MiB) whose frame's
   literal share, `literals / (literals + copied)` as above, is 0.2 or
-  more is written as ceil(length / 4 MiB) frames of equal length. A
-  stored frame has no tokens, so no share, and is not cut. Every other
-  stream, every stream of more than one block, and every `-4` stream is
-  unchanged. 0.2 sits in train's gap between 0.108 and 0.234, where any
+  more is written as `k = ceil(length / 4 MiB)` equal frames, split at
+  `floor(i * length / k)` as above. A stored frame has no tokens, so no
+  share, and is not cut. Every other stream, every stream of more than
+  one block, and every `-4` stream is unchanged. 0.2 sits in train's gap between 0.108 and 0.234, where any
   threshold reads the same; the equal 4 MiB shape is train's fastest
   decode on every case it gates, against the cuts of both tables. The
-  one-block scope is S2-R57's mechanism (files already split gain next
-  to nothing), not a constant from its table. The finals read prices
+  one-block scope is train's: no train case here is longer than one
+  block, so no rule is fixed for a stream that is. The finals read prices
   encode as the whole-frame encode plus the pieces' for each gated
   stream, the cost of a wiring that decides after parsing the whole
   block. On the published Silesia encode share of 0.781, the keep rule's
@@ -15167,8 +15212,9 @@ record.
   finals file, by design; the pieces encoded two at once as
   `write::Encoder` runs blocks, which may price the gate below the
   sequential 1.71x; a sampled literal share, the charter's second
-  candidate, which would not need the whole-block parse first; why
-  `base64_wrapped` grows at three equal pieces; train cases longer than
+  candidate, which would not need the whole-block parse first; a gated
+  stream the Base64 filter takes, which the rule's split can cut off a
+  group boundary as it did `base64_wrapped`; train cases longer than
   16 MiB; any CPU but these two. `research/progress.jsonl` it509.
 - S1-P11 | LEAD | Charter #2341 step 4: a cut kept when it is smaller, a
   RATIO lead apart from decode. A frame cut shorter than 16 MiB can code
