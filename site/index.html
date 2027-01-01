@@ -572,11 +572,11 @@ cargo build --release --bin mothergod</pre>
         </div>
         <div class="prose">
           <p>
-            On Silesia, <code>-4</code> writes 1.528 bits/byte at 0.159 MB/s and
-            reads it back at 0.321 MB/s, timed on another machine than the rates
+            On Silesia, <code>-4</code> writes 1.528 bits/byte at 0.199 MB/s and
+            reads it back at 0.380 MB/s, timed on another machine than the rates
             in the table below; on that machine,
-            <code>xz -9e</code> writes at 1.874 MB/s and reads at 103.319 MB/s.
-            <code>-4</code>'s memory peaks at 947.1 MiB there, against 568.1 MiB
+            <code>xz -9e</code> writes at 1.992 MB/s and reads at 122.613 MB/s.
+            <code>-4</code>'s memory peaks at 957.2 MiB there, against 568.0 MiB
             for <code>xz -9e</code>.
           </p>
           <p>
@@ -602,9 +602,9 @@ cargo build --release --bin mothergod</pre>
         </div>
         <div class="prose">
           <p>
-            On Silesia, <code>-2</code> writes 2.196 bits/byte at 6.484 MB/s and
-            <code>-1</code> writes 2.372 bits/byte at 9.168 MB/s, against the
-            default <code>-3</code>'s 1.985 bits/byte at 2.029 MB/s.
+            On Silesia, <code>-2</code> writes 2.196 bits/byte at 3.989 MB/s and
+            <code>-1</code> writes 2.372 bits/byte at 5.697 MB/s, against the
+            default <code>-3</code>'s 1.985 bits/byte at 1.279 MB/s.
             <code>zstd -6</code> still writes smaller files than <code
             >-1</code>, and faster: the levels shorten the wait, they do not
             make mothergod fast.
@@ -626,7 +626,7 @@ cargo build --release --bin mothergod</pre>
               Aggregate bits per byte on the two named corpora, lower is better.
               Canterbury is 11 files and 2.8 MB, Silesia is 12 files and 212 MB;
               both are pinned by URL and SHA-256, fetched at measurement time
-              and never committed. Measured 2026-12-25 against
+              and never committed. Measured 2026-12-26 against
               <code>gzip 1.14</code>, <code>Zstandard 1.6.0</code> and
               <code>XZ Utils 5.8.3</code>, at the flags in the header row.
             </p>
@@ -688,7 +688,7 @@ cargo build --release --bin mothergod</pre>
             </div>
             <p>
               The reports time mothergod one file at a time, with nothing else
-              running, on one CI machine (AMD EPYC 9V45 96-Core Processor, 4
+              running, on one CI machine (AMD EPYC 7763 64-Core Processor, 4
               logical cores), so each rate is comparable between files. A
               one-core machine encodes slower than these rates. These are
               single-run figures from one machine, not a cross-machine claim.
@@ -708,13 +708,13 @@ cargo build --release --bin mothergod</pre>
               <tbody>
                 <tr>
                   <th scope="row">Canterbury</th>
-                  <td>1.488</td>
-                  <td>43.903</td>
+                  <td>0.891</td>
+                  <td>33.451</td>
                 </tr>
                 <tr>
                   <th scope="row">Silesia</th>
-                  <td>2.029</td>
-                  <td>60.143</td>
+                  <td>1.279</td>
+                  <td>41.228</td>
                 </tr>
               </tbody>
             </table>
@@ -722,10 +722,10 @@ cargo build --release --bin mothergod</pre>
               Silesia's 212 MB took about two minutes to compress and about four
               seconds to read back. Encoding carries the optimal parse, so it
               runs about thirty times slower than decoding. In the same run,
-              <code>xz -9e</code> encoded Silesia at 2.599 MB/s and decoded it
-              at 141.396 MB/s, faster to encode and more than twice as fast to
+              <code>xz -9e</code> encoded Silesia at 1.932 MB/s and decoded it
+              at 103.913 MB/s, faster to encode and more than twice as fast to
               decode. Memory is the second price: peak memory on Silesia was
-              878.3 MiB, against 567.8 MiB for
+              899.4 MiB, against 567.9 MiB for
               <code>xz -9e</code>.
             </p>
             <p>
@@ -742,7 +742,7 @@ cargo build --release --bin mothergod</pre>
               Silesia is open-ended research with no date attached. An aggregate
               is total bytes over total time, so it is not a typical file:
               per-file decode rates in the reports run from
-              <span class="rate">1.9 to 241.6 MB/s</span>.
+              <span class="rate">1.4 to 175.8 MB/s</span>.
             </p>
             <p class="small-print">
               The first release waits until the default level encodes and
