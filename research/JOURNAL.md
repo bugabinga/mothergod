@@ -11791,6 +11791,9 @@ record.
   are read on train in S2-A221: equal frames gated on a literal share of
   0.2 read 1.79x of train decode at -0.021% of bytes, and that rule is
   fixed for the finals read, full record in its own entry.
+  That rule's one Silesia read is rejected in S2-R64: a decode share of
+  0.459 against the 0.5 bar, rung 1 held, because decode cost follows
+  tokens and the gate reads literals, full record in its own entry.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file.
 - S2-A178 | ACCEPTED | Charter #2125 step 1, S2-R43's stage table re-read
@@ -15216,6 +15219,86 @@ record.
   stream the Base64 filter takes, which the rule's split can cut off a
   group boundary as it did `base64_wrapped`; train cases longer than
   16 MiB; any CPU but these two. `research/progress.jsonl` it509.
+- S2-R64 | REJECTED | Charter #2341 steps 3 and 5, M9: S2-A221's fixed
+  rule read once on whole Silesia. Hypothesis: one-frame `-3` streams
+  with a literal share of 0.2 or more, cut into `ceil(length / 4 MiB)`
+  equal frames, lift Silesia's decode share of xz -9e to 0.5 or more with
+  rung 1 held and the encode share at 0.5 or more; keep rule the
+  charter's, written before the numbers. | Mechanism: a measurement, no
+  code kept. A scratch driver, deleted, held the rule as S2-A221 writes
+  it and first reproduced four of that entry's train rows (one-frame
+  bytes, literal share, three-equal delta). Each process ran alone under
+  GNU `time`, stdin a file and stdout captured, `field`'s shape: two
+  encode rounds, five decode rounds, every decode equal to its file,
+  aggregated and shared by `frontier::Row::aggregate` and `speed_shares`.
+  The verdict was fixed before the read on the fold, each process's
+  quickest time, as the reports publish it. Encode is priced as S2-A221
+  fixed it, the whole frame's wall plus the pieces' one after another; an
+  ungated file's `rule` encode is its `compress -3` time. Main `9204604`,
+  version 30, rustc 1.101.0, release, Intel Xeon 6975P-C, 4 logical cores
+  on 2 physical, xz 5.8.3 at its default threads, zstd 1.6.0, the 12
+  files at the `bench/corpus.toml` pins (SHA-256 checked),
+  211,938,580 bytes:
+
+  | row | bytes | b/B | decode MB/s | decode share | encode MB/s | encode share |
+  |---|---|---|---|---|---|---|
+  | `compress -3` | 52,597,032 | 1.985369 | 54.371 | 0.424 | 1.786 | 0.785 |
+  | the rule | 52,612,238 | 1.985943 | 58.828 | **0.459** | 1.678 | 0.738 |
+  | `zstd -19` | 52,895,306 | 1.996628 | | | | |
+  | `xz -9e` | 48,456,100 | 1.829062 | 128.174 | 1.000 | 2.275 | 1.000 |
+
+  The five decode rounds alone read the rule at 0.467, 0.458, 0.473,
+  0.463 and 0.465, and `compress -3` at 0.433, 0.424, 0.435, 0.432 and
+  0.430; the two encode rounds read the rule at 0.740 and 0.765. The
+  three byte totals are S2-R57's. The bar needs 3.307 s of decode here;
+  the rule takes 3.603 of today's 3.898.
+
+  The gate passed one file, `sao`: 0.592 to 0.310 s for +0.31% of its
+  bytes (+15,206) and 4.18 to 11.81 s of encode. Why it passed no other
+  is the finding. The eight one-frame files, tokens counted by
+  `codec::byte_classes` and the one frame decoded in process, quickest of
+  three:
+
+  | file | literal share | tokens per byte | decode s | ns per byte | ns per token |
+  |---|---|---|---|---|---|
+  | `dickens` | 0.056 | 0.135 | 0.172 | 16.9 | 125.2 |
+  | `mr` | 0.109 | 0.182 | 0.244 | 24.4 | 134.1 |
+  | `ooffice` | 0.133 | 0.236 | 0.203 | 33.0 | 140.0 |
+  | `osdb` | 0.169 | 0.213 | 0.330 | 32.7 | 153.7 |
+  | `reymont` | 0.045 | 0.099 | 0.085 | 12.9 | 129.9 |
+  | `sao` | 0.420 | 0.526 | 0.579 | 79.8 | 151.9 |
+  | `x-ray` | 0.081 | 0.262 | 0.285 | 33.6 | 128.2 |
+  | `xml` | 0.029 | 0.054 | 0.038 | 7.1 | 130.4 |
+
+  Decode cost follows tokens, literals and copies alike: 125 to 154 ns a
+  token while ns per byte spans 11x. The hypothesis S2-A221 took from
+  S2-R37, cost follows the literal count, fails across files: `dickens`,
+  `reymont` and `x-ray` decode more copies than literals. Train left the
+  threshold unpinned where it mattered: no train case has a share between
+  0.108 and 0.234, and `mr`, `ooffice` and `osdb` do.
+
+  Step 5, why `x-ray` decodes slower in S2-R57's 4 MiB cut than in one
+  frame: the pieces pick another filter. The whole file is kept under
+  reverse then delta 1, 2,220,380 tokens at a literal share of 0.081;
+  each piece is kept under transpose 96, 4,566,795 tokens over the three
+  at a share of 0.51. One 4 MiB piece alone decodes in 0.375 s, longer
+  than the whole file's 0.285, so no number of cores recovers the cut:
+  the three together read 0.383. The cut saves 16 bytes of 4,702,913. The
+  filter trial keeps the smallest stream and never prices its decode. |
+  Verdict: **rejected** on the decode share, 0.459 against 0.5, no round
+  above 0.473. Rung 1 holds by 0.54% and the encode share passes. The
+  rule is not retuned on these files: a second read after one is the
+  charter's sealed-set incident. | Re-run condition: a gate on tokens, or
+  any other, whose constant comes from train cases that fill the gap
+  between 0.108 and 0.234, and a ruling by the charter's author that a
+  second finals read is owed to it. | **Not measured:** Canterbury, whose
+  host answered 403 and whose mirror timed out on every try; the rule
+  cuts nothing there, every file being under 4 MiB, so it writes
+  `compress -3`'s bytes, and it cannot turn a verdict Silesia alone
+  decides; any cut of a file the gate refused; the pieces encoded two at
+  once; how often a whole file, like `x-ray`'s pieces, keeps a filter
+  that saves a few bytes and costs many tokens; any CPU but this one.
+  `research/progress.jsonl` it512.
 - S1-P11 | LEAD | Charter #2341 step 4: a cut kept when it is smaller, a
   RATIO lead apart from decode. A frame cut shorter than 16 MiB can code
   smaller than the one frame, because the model and the parse restart
