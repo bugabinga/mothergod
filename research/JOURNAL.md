@@ -15058,7 +15058,8 @@ record.
   binary frames too, where bsc and bzip3 lose 18% to 33% to `-4`
   (`mozilla`, `ooffice`, `samba`, `sao`). That loss is the route's main
   risk; the filter bank's BCJ ahead of the sort, which no S2-R58 row
-  had, is its one unmeasured counter. | Format cost: a `Method` byte
+  had, counters it on `ooffice` alone and there not enough (S2-R63). |
+  Format cost: a `Method` byte
   whose payload is a primary index and the back end's stream, a
   `FORMAT_VERSION` bump, an ADR, a golden fixture, and `Cm`'s decode kept
   for every version the spec covers (ADR-0050). Decode inverts by LF
@@ -15095,10 +15096,9 @@ record.
   Rejected as the route: more cuts of the present model (S2-A220,
   S2-R62); smaller frames (S2-R56, 2.1x to 2.8x at +1.73% on Silesia,
   nothing on Canterbury); a per-frame choice alone (S2-R58, 2.16x);
-  re-deciding the bar now, because the route's ceiling is one
-  measurement away and needs no format change. **Not measured:** any
-  back end over a BWT built here; the BCJ's effect ahead of a sort; the
-  suffix sort's rate at 16 MiB in this codebase; the route's decode
+  re-deciding the bar now, because slice 1 missed it (S2-R63) and slice
+  2's read, which the stop rule waits on, needs no format change.
+  **Not measured:** a back end built for sorted input; the route's decode
   peak beside `-4`'s; the method on
   Canterbury's small files, where the block is the whole file and an
   adaptive back end has the least input to learn from.
@@ -15259,7 +15259,7 @@ record.
   | `webster` | 7,063,467 | 1.362989 | +8.26% | -1.19% | none |
   | `x-ray` | 3,636,588 | 3.433075 | -0.93% | -0.37% | Reverse |
   | `xml` | 407,693 | 0.610173 | +13.82% | +4.17% | none |
-  | total | 46,895,124 | **1.770140** | +15.90% | +14.01% | |
+  | total | 46,895,124 | **1.770140** | +15.90% | +14.00% | |
 
   Three findings. The model buys nothing over the class's: at bzip3's
   own 16 MiB block the total is 0.07% under `-b 16`'s 46,929,960 bytes
@@ -15271,7 +15271,9 @@ record.
   than no filter, and `select::pick` shortlisted it for no block of
   `mozilla` or `samba`. The four files S1-P10 names as that risk
   (`mozilla`, `ooffice`, `samba`, `sao`) carry 5,947,211 of the
-  6,432,384 bytes lost to `-4`. | Verdict: **rejected**: 7.53% over the
+  6,661,955 bytes the eight larger files lose to `-4`, 89%; the four
+  smaller files win back 229,571, a net loss of 6,432,384. | Verdict:
+  **rejected**: 7.53% over the
   bar's 43,610,490 bytes, 3.22% under xz -9e where the bar asks 10%.
   S1-P10's stop rule needs both back ends over the bar, so slice 2, a
   back end built for sorted input, is next, and it has to code Silesia
