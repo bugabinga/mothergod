@@ -80,7 +80,7 @@ product file reads in one pass and test lines count by file name.
 
 ## Current automated cadence
 
-Every PR retains the job names in the effective `required_status_checks` rule at `GET /repos/{owner}/{repo}/rules/branches/main`.
+Every PR retains the required job names listed in the header of `.github/workflows/ci.yml`.
 Rust-input PRs run `fmt`, `clippy`, `test` and `doc` on Linux x64 stable through
 `.github/actions/rust-ci`, each job delegating to its `cargo x` stage so CI
 and the local gate share one command list (ADR-0029): formatting, Clippy,
