@@ -128,10 +128,20 @@ filter would have skipped entirely. Fix by PR like any defect.
 ## 6. Model ladders
 
 ADR-0031, ADR-0018, ADR-0059. Rungs in `agents/models.json` are family
-aliases, so a generation launch needs no edit; the CLI adopts it. What
-needs you: a new family (the model-intel issue or the cli-reference page
-in #578 names it), a seat whose retrospect says its tier or effort is
-wrong, or an alias 404 in the model-limits ledger.
+aliases, so a generation launch needs no edit there. It reaches a seat
+only through the CLI its claude-code-action pin installs, and
+dependabot moves that pin on upstream's release tags alone. So compare
+`sessions sql "select role, model, count(*) from sessions where at >=
+date('now', '-7 days') group by 1, 2"` with the Claude API ID row of
+https://platform.claude.com/docs/en/about-claude/models/overview: a
+family whose newest id no seat ran is a stale pin, and moving it is
+this run's work, every other seat to the upstream commit that carries
+the CLI and the BDFL after they ran. A lag is never a watch: the seats
+ran 5.5 for eleven days after 5.6 launched, with both facts in one
+SOURCES entry, until the operator named it (2027-01-01). What else
+needs you: a new family (the model-intel issue or the cli-reference
+page in #578 names it), a seat whose retrospect says its tier or
+effort is wrong, or an alias 404 in the model-limits ledger.
 
 Set each seat deliberately, from published news and lived experience of
 where the role struggles: judgment-heavy roles reward strength,
