@@ -172,9 +172,12 @@ rewrites this section. That clause fired on 2026-12-19 (S2-R52) for the
 literal walk, and the bar went to the operator on #2183. On 2026-12-24
 concurrent frame decode (S2-A214) opened a route the clause had not
 counted: frames decode on separate cores, so the share moves without
-touching the walk. The operator's pick holds until the frame-size
-charter (#2273) reads, and the share counts only once the CLI delivers
-it (#2271). A share earned on several cores counts toward the bar, as
+touching the walk. One frame length for every stream read short of
+the bar with rung 1 held (S2-R57, charter #2273), and the CLI delivers
+the concurrent rate (#2271). The route open is a length chosen per
+stream (charter #2341): S2-R57's own per-file table puts its ceiling at
+the bar, and the operator's pick on #2183 holds until it reads. A share
+earned on several cores counts toward the bar, as
 encode's two always have, with the cores named wherever the rate is
 published. While M9 is open the BDFL's own queue ships only
 bugs and ready-to-ship items, so the subscription goes to the bar.
@@ -236,8 +239,11 @@ S2-A144) is, on Silesia, the one mothergod level no gzip, zstd or xz level
 beats on size (on Canterbury the default level stands unbeaten too), and
 its encode and decode rates both sit far under xz -9e's, so
 that lead reaches no user (`docs/benchmarks/`, the `-4` sections). The
-bar is #2131's. The default level's speed is M9's; this program's ratio
-lead rides the CM path. Second: S1-P4's remainder, large windows. The
+bar is #2131's. No cut to the present model reaches it (S2-R62,
+S2-A220), so the route is a block-sorting transform under a
+context-mixing back end (S1-P10), its first slice the size that route
+can reach, read before any format change. The default level's speed is
+M9's; this program's ratio lead rides the CM path. Second: S1-P4's remainder, large windows. The
 filter bank thread ended with the per-field byte-order rejection (it196).
 Target: `-4` at #2131's bar on both finals; then the default level below
 xz -9e too.
