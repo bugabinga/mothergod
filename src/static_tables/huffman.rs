@@ -45,6 +45,10 @@ const SHORT_ZEROS: usize = 3;
 const SHORT_ZEROS_BITS: u32 = 4;
 const LONG_ZEROS: usize = SHORT_ZEROS + (1 << SHORT_ZEROS_BITS);
 const LONG_ZEROS_BITS: u32 = 8;
+const _: () = assert!(
+    LONG_ZEROS + (1 << LONG_ZEROS_BITS) > ALPHABET,
+    "one symbol holds any run of zeros"
+);
 const REPEATS: usize = 3;
 const REPEATS_BITS: u32 = 2;
 
@@ -166,7 +170,7 @@ pub(super) fn fill_table(lengths: &Lengths, table: &mut [Entry; TABLE_LEN]) -> R
             clippy::cast_possible_truncation,
             reason = "len is at most MAX_CODE_BITS"
         )]
-        let entry = u16::from(byte) | ((len as u16) << 8);
+        let entry = Entry::from_le_bytes([byte, len as u8]);
         table[first..first + owned].fill(entry);
     })
 }
@@ -183,10 +187,9 @@ pub(super) fn write_lengths(out: &mut BitWriter, lengths: &Lengths) {
     while let Some(&len) = lengths.get(at) {
         let run = lengths[at..].iter().take_while(|&&l| l == len).count();
         if len == 0 && run >= LONG_ZEROS {
-            let excess = (run - LONG_ZEROS).min((1 << LONG_ZEROS_BITS) - 1);
             field(SYMBOL_LONG_ZEROS, SYMBOL_BITS);
-            field(excess, LONG_ZEROS_BITS);
-            at += LONG_ZEROS + excess;
+            field(run - LONG_ZEROS, LONG_ZEROS_BITS);
+            at += run;
         } else if len == 0 && run >= SHORT_ZEROS {
             field(SYMBOL_SHORT_ZEROS, SYMBOL_BITS);
             field(run - SHORT_ZEROS, SHORT_ZEROS_BITS);

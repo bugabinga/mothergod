@@ -44,8 +44,9 @@ fn shares_sum_to_the_states_and_leave_no_symbol_out() {
     assert_eq!(shares(&[0; SYMBOLS]), [0; SYMBOLS]);
 }
 
-/// Where rounding leaves a state over or short, no single move of a state
-/// from one symbol to another codes the counts in fewer bits.
+/// Wherever rounding leaves a state over or short, no single move of a state
+/// from one symbol to another saves a ten-thousandth of the bits: the
+/// integer comparison is an approximation, loosest at a share of one.
 #[test]
 fn no_single_move_improves_the_shares() {
     let cost = |counts: &Counts, shares: &Shares| -> f64 {
@@ -57,9 +58,10 @@ fn no_single_move_improves_the_shares() {
             .sum()
     };
     let mut noise = Xorshift32::new(0x7A25);
-    for _ in 0..20 {
-        let counts = counts_of(&std::array::from_fn::<u32, 12, _>(|_| {
-            1 + (noise.next().unwrap() % 4000)
+    for _ in 0..40 {
+        // Counts of every size, so shares from one state to half of them.
+        let counts = counts_of(&std::array::from_fn::<u32, 12, _>(|symbol| {
+            1 + ((noise.next().unwrap() % 4000) >> symbol)
         }));
         let best = shares(&counts);
         let bits = cost(&counts, &best);
@@ -71,11 +73,20 @@ fn no_single_move_improves_the_shares() {
                 }
                 moved[from] -= 1;
                 moved[to] += 1;
-                // The integer comparison is exact to second order in 1/n.
-                assert!(cost(&counts, &moved) > bits * (1.0 - 1e-5));
+                assert!(cost(&counts, &moved) > bits * (1.0 - 1e-4));
             }
         }
     }
+}
+
+/// Encoder and decoder share the scatter, so a round trip cannot see it
+/// move: state `k * 323 mod 512` holds the `k`th share.
+#[test]
+fn states_are_scattered_by_the_step_of_the_format() {
+    let mut shares = [0; SYMBOLS];
+    shares[..4].copy_from_slice(&[509, 1, 1, 1]);
+    let symbols = spread(&shares);
+    assert_eq!([symbols[55], symbols[378], symbols[189]], [1, 2, 3]);
 }
 
 #[test]

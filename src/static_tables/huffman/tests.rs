@@ -92,7 +92,8 @@ fn runs_of_lengths_are_short() {
     let mut lengths = [0; ALPHABET];
     lengths[0] = 1;
     lengths[251] = 1;
-    assert_eq!(written(&lengths).len(), 4);
+    // Length 1, 250 zeros as 19 and 231, length 1, 4 zeros as 3 and 1.
+    assert_eq!(written(&lengths), [0x1E, 0xE7, 0x1C, 0x10]);
     assert_eq!(written(&[8; ALPHABET]).len(), 33);
 }
 

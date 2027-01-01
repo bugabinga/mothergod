@@ -240,7 +240,7 @@ pub(super) fn read_shares(bits: &mut BufferedReader<'_>, symbols: usize) -> Resu
         bits.refill();
         let width = bits.take(WIDTH_BITS);
         let low = bits.take(u32::try_from(width).map_err(|_| Error::Corrupt)?);
-        let value = ((1 << width) | low) - 1;
+        let value = (1 << width) + low - 1;
         left = left.checked_sub(value).ok_or(Error::Corrupt)?;
         *share = u16::try_from(value).map_err(|_| Error::Corrupt)?;
     }

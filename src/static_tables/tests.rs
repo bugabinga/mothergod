@@ -185,6 +185,68 @@ fn symbols_cover_every_length_and_distance_once() {
     assert_eq!(offset - DISTANCE_BIAS, MAX_OUTPUT_LEN);
 }
 
+/// Encoder and decoder share these three, so a round trip cannot see one
+/// move, and a stream written before the move would decode to other bytes.
+#[test]
+fn a_field_picks_its_table_where_the_format_says() {
+    assert_eq!(
+        [0, 5, 6, 15, 16, 9_999].map(run_context),
+        [0, 0, 1, 1, 2, 2]
+    );
+    assert_eq!(offset_context(1, false), 0);
+    assert_eq!(offset_context(0, false), 1);
+    assert_eq!(offset_context(1, true), 2);
+    assert_eq!(offset_context(0, true), 3);
+    assert_eq!(len_context(true, 1 << 20), 0);
+    let far = [1, 255, 256, 16_383, 16_384].map(|distance| len_context(false, distance));
+    assert_eq!(far, [1, 1, 2, 2, 3]);
+}
+
+/// Counts of `contexts` contexts that each hold sixteen bytes evenly, the
+/// bytes of `kinds` such sets in turn.
+fn banded_counts(contexts: usize, kinds: usize) -> Vec<huffman::Counts> {
+    let mut counts = vec![[0; ALPHABET]; ALPHABET];
+    for (context, counts) in counts[..contexts].iter_mut().enumerate() {
+        let first = 5 * (context % kinds);
+        counts[first..first + 16].fill(40);
+    }
+    counts
+}
+
+/// Contexts that code alike share a table, and ones that do not keep their
+/// own while the block may hold more.
+#[test]
+fn contexts_group_by_what_follows_them() {
+    let (groups, of_context) = group(&banded_counts(200, 2));
+    assert_eq!(groups.len(), 2);
+    assert!(
+        of_context[..200]
+            .iter()
+            .enumerate()
+            .all(|(context, &group)| group == of_context[context % 2])
+    );
+    assert_ne!(of_context[0], of_context[1]);
+
+    // Too few bytes a context to pay for a table of its own.
+    let mut thin = banded_counts(2, 2);
+    thin[..2]
+        .iter_mut()
+        .flatten()
+        .for_each(|count| *count = (*count).min(1));
+    assert_eq!(group(&thin).0.len(), 1);
+
+    let many = banded_counts(OPEN_GROUPS + 8, OPEN_GROUPS + 8);
+    let (groups, of_context) = group(&many);
+    assert_eq!(groups.len(), MAX_LITERAL_TABLES);
+    let mut regrouped = vec![[0; ALPHABET]; groups.len()];
+    for (counts, group) in many.iter().zip(of_context) {
+        for (sum, count) in regrouped[usize::from(group)].iter_mut().zip(counts) {
+            *sum += count;
+        }
+    }
+    assert_eq!(regrouped, groups);
+}
+
 /// Each path of the copy, the byte loop near the output's end, whole chunks
 /// and short periods, writes what a byte at a time would.
 #[test]

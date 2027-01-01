@@ -791,7 +791,7 @@ impl<'a> Block<'a> {
 fn split_u24(bytes: &mut &[u8]) -> Result<usize, Error> {
     let (&[a, b, c], rest) = bytes.split_first_chunk::<3>().ok_or(Error::Truncated)?;
     *bytes = rest;
-    Ok(usize::from(a) | usize::from(b) << 8 | usize::from(c) << 16)
+    Ok(u32::from_le_bytes([a, b, c, 0]) as usize)
 }
 
 /// Entries of all of a block's literal tables, back to back.
@@ -1007,7 +1007,7 @@ fn decode_literals<const LAG: usize>(
         for byte in chunk {
             let first = usize::from(tables.of_context[usize::from(recent[LAG - 1])]);
             let entry =
-                tables.literals[(first | bits.peek(huffman::MAX_CODE_BITS)) % LITERAL_ENTRIES];
+                tables.literals[(first + bits.peek(huffman::MAX_CODE_BITS)) % LITERAL_ENTRIES];
             bits.skip(u32::from(entry >> 8));
             [*byte, _] = entry.to_le_bytes();
             recent = [*byte, recent[0], recent[1], recent[2]];
