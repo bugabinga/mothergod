@@ -171,8 +171,9 @@ pub fn cpu_model() -> Option<String> {
     std::env::var("PROCESSOR_IDENTIFIER").ok()
 }
 
-/// First line of `cmd --version`'s output (stdout, falling back to stderr
-/// if stdout is empty), trimmed. Names which build produced a reference
+/// First line of `cmd --version`'s output, trimmed.
+/// Use stderr when stdout is empty or contains a bzip2 stream.
+/// Names which build produced a reference
 /// number: `research/corpus/POLICY.md` pins the flags (`zstd -19`,
 /// `xz -9e`), not the installed binary version, so a report quoting these
 /// numbers carries this line as its honesty record (CLAUDE.md rule 4).
@@ -183,10 +184,11 @@ pub fn cpu_model() -> Option<String> {
 /// either stream.
 pub fn tool_version(cmd: &str) -> io::Result<String> {
     let output = Command::new(cmd).arg("--version").output()?;
-    let text = if output.stdout.is_empty() {
-        String::from_utf8_lossy(&output.stderr).into_owned()
+    // Some bzip2 builds print the version to stderr, then compress empty stdin.
+    let text = if output.stdout.is_empty() || output.stdout.starts_with(b"BZh") {
+        String::from_utf8_lossy(&output.stderr)
     } else {
-        String::from_utf8_lossy(&output.stdout).into_owned()
+        String::from_utf8_lossy(&output.stdout)
     };
     text.lines()
         .next()
