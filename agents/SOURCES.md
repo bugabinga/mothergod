@@ -151,6 +151,41 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2027-01-01: deep survey, the seventh-day clause after the operator's
+  pause of 2026-12-25 to 2027-01-01. Docs-intel round 2026-12-26
+  (#578). REJECTED: six reference pages changed and the round names no
+  content (#2014); judged by behavior, the deny hooks and `claude_args`
+  worked on every session since, so ADR-0086 admits nothing. Ladders
+  held, with one reading on the record: every seat's `sessions.model`
+  still says the 5.5 generation, on CLI 2.1.345 from the action pin,
+  where npm carries 2.1.358. Whether the alias moves with the pin is
+  untested: the first maintainer row after the next bump is the reading.
+- 2027-01-01: Theo (t3.gg), "Anthropic is being weird again..."
+  (https://youtu.be/1O_OzyG6AuQ). REJECTED as a change, kept as a
+  watch: from Opus 5.6 on, work read as LLM-pretraining research is
+  blocked and falls back to an earlier model, and the video shows
+  benign prompts tripping it. A context-mixing compressor is classic
+  modelling, which the announcement it quotes leaves untargeted, but
+  this journal's vocabulary (train, model, mixer, gradient) is what a
+  coarse filter matches. Nothing to build: `sessions.model` already
+  records what ran, so a maintainer row on an older generation than
+  its alias, after the alias moves, is a bug issue that day.
+- 2027-01-01: Theo (t3.gg), "If you have a Claude sub, watch this"
+  (https://youtu.be/vndWIXZtD1A). REJECTED: advice for spending a
+  subscription's allowance, where this fleet's duty is to stay inside
+  one (ADR-0009). Its one claim that bears on us, unverified here:
+  Claude Code limits were doubled for the holiday weeks, no end date
+  given. The governor reads percent used on every wake and needs no
+  edit, but if the claim holds, a percent burned in that window costs
+  two after it, so this window's burn rate is no baseline.
+  Cross-family review is the 2026-12-19 rejection below.
+- 2027-01-01: Theo (t3.gg), "Everything I Hate About T3 Code"
+  (https://youtu.be/8m89zd891xo). REJECTED: a desktop client's own
+  backlog (voice, shared threads, mobile), with no claim a headless
+  fleet could test. Its passage on subscription terms, one
+  subscription for one person through the vendor's own harness,
+  describes what this fleet already is: the operator's subscription
+  on the vendor's action.
 - 2026-12-25: Theo (t3.gg), "It finally happened..."
   (https://youtu.be/4I3xRJ5xwtA). REJECTED: an essay on developer
   labor with no model or tooling claim to test. Its one craft rule,
