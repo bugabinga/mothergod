@@ -340,7 +340,7 @@ from 1.879 to 1.338 MB/s on EPYC 9V74 and from 1.331 to 1.215 on EPYC
 7763, over `FORMAT_VERSION` bumps 6 through 9 plus other changes; the
 runner pool's CPU differs between snapshots, so raw MB/s across them is
 not a series. `baseline_gate check` fails when decode cost on the hermetic
-gate cases, normalized by a same-process calibration kernel, exceeds the
+gate cases, counted in instructions per decoded byte, exceeds the
 committed constant by its margin (#907, `bench/src/speed.rs`). No hermetic
 case maps to Silesia's 1 MB/s (its files span 0.25 to 6.6), so
 what is held is "no unexplained slowdown", and the aggregate on the finals

@@ -5,14 +5,13 @@
 //! The model lives in the codec crate, where [`mothergod::cm_path::encode`]
 //! codes it through the range coder; this module prices the same walk at
 //! ideal cost, [`coded_bits`] reads the coded stream's real size,
-//! [`decode_costs_vs_hybrid`] times its decode in calibration steps per byte
-//! (the speed gate's unit until #1184), and
+//! [`decode_time_vs_hybrid`] times its decode against the hybrid's, and
 //! [`extreme_frames_vs_real_bitstream`] reads the frames the wired path
 //! writes.
 //! `cost_bits` stays libm `log2` (`bench/clippy.toml`) because it prices a
 //! decision, and a stream codes that decision instead.
 
-use crate::baseline::{self, Case};
+use crate::baseline::Case;
 use crate::literal_pairing::{self, PairingReport};
 use crate::{speed, whole_stream};
 use mothergod::cm_path::CmPath;
@@ -88,19 +87,16 @@ pub fn coded_bits(data: &[u8]) -> f64 {
 
 /// [`mothergod::cm_path::decode`]'s time summed over `cases`, each coded
 /// once outside the timer behind the filter [`coded_bits`] keeps and timed by
-/// [`speed::best_decode_seconds`], plus the total original bytes:
-/// [`speed::decode_seconds`]'s shape, so both divide by one calibration.
-/// The timed decode yields the filtered bytes; the inverse filter a wired
-/// frame adds after it is not timed.
+/// [`speed::best_decode_seconds`]. The timed decode yields the filtered
+/// bytes; the inverse filter a wired frame adds after it is not timed.
 ///
 /// # Panics
 ///
 /// Panics if a case's stream fails to decode to its filtered bytes, or a
 /// case exceeds `u32::MAX` bytes.
 #[must_use]
-pub fn decode_seconds(cases: &[Case]) -> (f64, usize) {
+pub fn decode_seconds(cases: &[Case]) -> f64 {
     let mut seconds = 0.0;
-    let mut bytes = 0;
     for case in cases {
         let (filtered, stream) = shortest_trial(&case.data);
         let len = u32::try_from(filtered.len()).expect("a measurement case fits u32");
@@ -111,35 +107,22 @@ pub fn decode_seconds(cases: &[Case]) -> (f64, usize) {
             },
             &filtered,
         );
-        bytes += case.data.len();
     }
-    (seconds, bytes)
+    seconds
 }
 
-/// [`speed::decode_cost`] of the hybrid's `decompress` and of the path's
-/// decode on the same cases, calibration steps per byte, lower is faster.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DecodeCosts {
-    /// [`speed::decode_seconds`]'s cost at the default level, the decode
-    /// `baseline_gate -- speed` counts in instructions.
-    pub hybrid: f64,
-    /// [`decode_seconds`]'s cost.
-    pub cm_path: f64,
-}
-
-/// The recorded experiment: both [`DecodeCosts`] over `baseline::cases()`
-/// under one calibration (`research/JOURNAL.md` S2-A141).
+/// [`decode_seconds`] over [`speed::decode_seconds`] at the default level,
+/// on the same cases in one process: how many times the hybrid's decode
+/// the path's takes (`research/JOURNAL.md` S2-A141 over
+/// [`crate::baseline::cases`]).
+///
+/// # Panics
+///
+/// As [`decode_seconds`] and [`speed::decode_seconds`] do.
 #[must_use]
-pub fn decode_costs_vs_hybrid() -> DecodeCosts {
-    let cases = baseline::cases();
-    let calibration = speed::calibration_seconds();
-    let (seconds, bytes) = speed::decode_seconds(&cases, mothergod::Level::default());
-    let hybrid = speed::decode_cost(seconds, bytes, calibration);
-    let (seconds, bytes) = decode_seconds(&cases);
-    DecodeCosts {
-        hybrid,
-        cm_path: speed::decode_cost(seconds, bytes, calibration),
-    }
+pub fn decode_time_vs_hybrid(cases: &[Case]) -> f64 {
+    let (hybrid, _) = speed::decode_seconds(cases, mothergod::Level::default());
+    decode_seconds(cases) / hybrid
 }
 
 /// [`train_and_sealed_vs_real_bitstream`]'s cases and champion with the
@@ -276,18 +259,15 @@ mod tests {
     }
 
     /// `counter_rows`' kept trial is filtered, so a decode checked against
-    /// the case's own bytes would panic here; the timer reports the
-    /// filtered round trip and counts the original bytes.
+    /// the case's own bytes would panic here. The path walks every byte
+    /// where the hybrid copies most, so its ratio sits far above 1.
     #[test]
-    fn decode_seconds_times_the_kept_trial_and_counts_original_bytes() {
-        let data = counter_rows();
-        let len = data.len();
-        let (seconds, bytes) = decode_seconds(&[Case {
+    fn the_path_s_decode_time_is_stated_over_the_hybrid_s() {
+        let ratio = decode_time_vs_hybrid(&[Case {
             name: "counter_rows",
-            data,
+            data: counter_rows(),
         }]);
-        assert_eq!(bytes, len);
-        assert!(seconds > 0.0);
+        assert!(ratio.is_finite() && ratio > 1.0, "{ratio}");
     }
 
     /// The coded search lands where the priced search does, within the

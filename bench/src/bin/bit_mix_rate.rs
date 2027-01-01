@@ -118,7 +118,6 @@ mod tests {
             lanes: LaneCount::new(2).expect("two or more"),
             cpu: Some("Xeon 6975P-C".to_string()),
             literal_bytes,
-            calibration_seconds: 4.0,
             rounds: vec![RateRound {
                 champion: 1.0,
                 candidate,
