@@ -15489,7 +15489,8 @@ record.
   fast rungs in safe Rust; and the same class at the slow end, which
   brotli shows at 1.870903 b/B and 226 MB/s on Silesia
   (`docs/benchmarks/silesia.md`), holds rung 1 inside M9's rates. The
-  first half is open by 0.5% of size, the second holds on Silesia. |
+  first half misses, on size with filters off and on encode rate with them
+  on; the second holds on Silesia. |
   Mechanism: a measurement over a scratch codec, `forbid(unsafe_code)`,
   outside `src/`, on branch `claude/static-table-prototype`, `243fc16`.
   One frame is a run of blocks, each closed at 64 Ki or 128 Ki units of
@@ -15503,8 +15504,9 @@ record.
   bits. Parses: a one-probe hash, a lazy hash chain, and a forward DP over
   binary-tree matches whose prices are the block format's own statistics,
   two passes per 256 KiB. `Dense` takes its filter from `select::pick`'s
-  shortlist by four 256 KiB samples. | Every setting was fixed on six local
-  files that are no corpus file (35.8 MB: x86 code, a C source tar, a
+  shortlist by four 256 KiB samples; the `Fast` rows ran with filters off
+  and 64 Ki-unit blocks, D with 128 Ki. | Every setting was fixed on six
+  local files that are no corpus file (35.8 MB: x86 code, a C source tar, a
   database, CSV, XML help, vim's manual) and the rules written before the
   read: R1, D holds rung 1 and half of xz -9e's rate each way in the same
   session; R2, T1 is smaller than zstd -1 and at least as fast as gzip -1;
@@ -15518,9 +15520,9 @@ record.
   | row | b/B | encode MB/s | decode MB/s |
   |---|---|---|---|
   | D: `Dense`, DP parse, filters, 16 MiB frames | **1.928714** | 1.968 | 309.5 |
-  | T3: `Fast`, chain 32, 4 MiB frames | 2.253422 | 15.979 | 553.9 |
-  | T2: `Fast`, chain 8, 4 MiB frames | 2.336209 | 46.404 | 537.6 |
-  | T1: `Fast`, one probe, 1 MiB frames | 2.779771 | 219.172 | 577.3 |
+  | T3: `Fast`, chain 32, no filters, 4 MiB frames | 2.253422 | 15.979 | 553.9 |
+  | T2: `Fast`, chain 8, no filters, 4 MiB frames | 2.336209 | 46.404 | 537.6 |
+  | T1: `Fast`, one probe, no filters, 1 MiB frames | 2.779771 | 219.172 | 577.3 |
   | xz -9e | 1.829062 | 1.893 | 109.2 |
   | xz -2 | 2.150404 | 18.228 | 188.9 |
   | xz -0 | 2.377017 | 53.175 | 250.9 |
@@ -15529,6 +15531,16 @@ record.
   | zstd -1 | 2.765967 | 333.896 | 843.5 |
   | gzip -6 | 2.575384 | 27.624 | 274.5 |
   | gzip -1 | 2.920342 | 98.521 | 244.3 |
+
+  The commands, each decoded by `d 4`; the fields after the command are
+  parse, format, filters, frame KiB, block Ki-units and threads:
+
+  | row | command | bytes |
+  |---|---|---|
+  | D | `static-tables c p96 dense y 16384 128 4` | 51,096,114 |
+  | T3 | `static-tables c l32 fast n 4096 64 4` | 59,698,371 |
+  | T2 | `static-tables c l8 fast n 4096 64 4` | 61,891,612 |
+  | T1 | `static-tables c f14 fast n 1024 64 4` | 73,642,602 |
 
   The prototype writes no check value, which flatters its decode. The
   frame's CRC-32 covers the compressed bytes and runs at 401 MB/s on one
@@ -15560,7 +15572,16 @@ record.
   still beats xz -9e. `mozilla` alone: 222 MB/s on one thread, 395 on
   four; peak 563 MiB to encode, 66 MiB to decode.
 
-  **R2 misses on size**, 0.50% over zstd -1, and passes both rates.
+  **R2 misses on size with filters off**, 0.50% over zstd -1, and passes
+  both rates. The review of #2371 read T1 with filters on
+  (`c f14 fast y 1024 64 4`), and a rerun agrees: 71,508,249 bytes,
+  2.699206 b/B, 2.41% under zstd -1, at 7.612 MB/s of encode against
+  253.038 with them off and gzip -1's 82.842 (Xeon Platinum 8573C, one
+  round). So with filters on R2 misses on encode rate instead. The choice
+  is the cost: a 1 MiB frame is no longer than its four 256 KiB samples,
+  so each shortlisted filter runs the chain-32 parse over the whole frame.
+  That reading came after the rules and picks no setting: whether `Fast`
+  filters, and how it chooses, is decided on train or local files.
   **R3**: T1 dominates gzip -1 and T2 gzip -6; no zstd or xz level read
   here is dominated. T2 is smaller than xz -0 and decodes at 2.1x of it
   but encodes at 0.87x. zstd decodes at 1.3x to 1.5x of ours while it runs
@@ -15602,7 +15623,7 @@ record.
   unneeded when a safe tier reads zstd -1's decode rate; the 1.5x left is
   its case, and an encode-only match finder needs no ADR change.
   (4) LZ with no entropy stage, LZ4's. lz4 1.10.0 reads Silesia at
-  3.809950 b/B at `-1` and 2.920570 at `-12`: larger than gzip -1, so it
+  3.809950 b/B at `-1` and 2.920571 at `-12`: larger than gzip -1, so it
   dominates nothing on the ladder. Falsified already.
   (5) Block sorting. bzip3 encodes at 8.56x `-3` and decodes slower than
   it (S2-A203), so it opens no fast rung. Falsified already.
@@ -15633,7 +15654,9 @@ record.
   brought under `-3`'s, where audio and Base64 still lose; (3) the wiring
   at `-3`, `FORMAT_VERSION` bump and ADR, both finals read once against
   M9's bar; (4) `-1` and `-2` on the `Fast` shape, whose first target is
-  the 0.5% to zstd -1, and a CRC-32 past one byte a step, a third of T1's
-  decode (arithmetic). | Prototype: branch
+  a filter choice cheap enough for a 1 MiB frame, fixed on train or local
+  files: T1 is 0.50% over zstd -1 with filters off, and 2.41% under it at
+  a thirty-third of the encode rate with them on; then a CRC-32 past one
+  byte a step, a third of T1's decode (arithmetic). | Prototype: branch
   `claude/static-table-prototype`. | Stop rule: the route ends if slice 3
   misses rung 1 or the bar on either final.
