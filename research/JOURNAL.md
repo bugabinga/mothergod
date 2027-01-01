@@ -15633,11 +15633,17 @@ record.
   (`ZSTD_decodeSequence`, `ZSTD_execSequence`); libdeflate v1.25 checks
   bounds once a fast-loop turn; lz4 v1.10.0 the same inside 64 bytes of
   the end; brotli v1.1.0 picks each literal's tree from a context map,
-  one serial chain, which is `Dense`'s cost too and why it decodes at 0.56
-  of T3. | **Recommended: (1), default level first**, as lead S1-P12.
+  one serial chain, which is part of `Dense`'s cost too. D decodes at 0.56
+  of T3, but they also differ in parse, filters and frame length. With
+  those matched (`c l32 dense n 4096 64 4`, 57,657,721 bytes, against T3)
+  `Dense` decodes at 0.71 of `Fast` on four threads and 0.61 on one
+  (AMD EPYC 9V74, quickest of five; a reading that picks no setting). |
+  **Recommended: (1), default level first**, as lead S1-P12.
   Format: one `Method`, a `FORMAT_VERSION` bump, its ADR, a golden
-  fixture. SIMPLICITY: about 1,240 lines for the format and 420 for the DP
-  after rustfmt, beside `src/`'s 6,400; if it replaces `Method::Lz` at
+  fixture. SIMPLICITY, in total lines as the published counter takes them
+  (`_split_sloc` in `.github/scripts/status-data.py`, test files out): 1,279
+  for the format (`bits.rs`, `block.rs`, `huff.rs`, `tans.rs`) and 430 for
+  the DP (`opt.rs`), beside `src/`'s 10,031; if it replaces `Method::Lz` at
   `-1` to `-3`, that method's encoder can go, its decoder stays
   until ADR-0050's conditions retire it, and `-4` keeps the literal walk. | Verdict: **accepted**
   as the charter's answer. It is no codec acceptance: the train mean does
@@ -15645,8 +15651,8 @@ record.
   Canterbury, whose host answers 403 and mirror 429, so R1 is half read;
   `Lag` on Silesia; sealed; hostile input, which the decoder has never
   met; a bounded-memory decode, ours holding the whole output; 32-bit and
-  big-endian hosts; any CPU but this one; gzip, xz and zstd levels absent
-  from the table. `research/progress.jsonl` it514 and it515.
+  big-endian hosts; the whole table on any CPU but this one; gzip, xz and
+  zstd levels absent from the table. `research/progress.jsonl` it514 and it515.
 - S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
   (S2-A223), wired at the default level first. Slices, in order: (1) the
   format and its decoder in `src/`, fuzzed and bounded, unwired, with the
@@ -15656,7 +15662,7 @@ record.
   M9's bar; (4) `-1` and `-2` on the `Fast` shape, whose first target is
   a filter choice cheap enough for a 1 MiB frame, fixed on train or local
   files: T1 is 0.50% over zstd -1 with filters off, and 2.41% under it at
-  a thirty-third of the encode rate with them on; then a CRC-32 past one
-  byte a step, a third of T1's decode (arithmetic). | Prototype: branch
-  `claude/static-table-prototype`. | Stop rule: the route ends if slice 3
+  a thirty-third of the encode rate with them on (Xeon Platinum 8573C);
+  then a CRC-32 past one byte a step, a third of T1's decode (arithmetic).
+  | Prototype: branch `claude/static-table-prototype`. | Stop rule: the route ends if slice 3
   misses rung 1 or the bar on either final.
