@@ -311,16 +311,14 @@ impl RateRound {
 }
 
 /// The rate driver's reading: both walks' time over the same literal
-/// streams, in alternating rounds, beside one calibration run, on the CPU
-/// model it names.
+/// streams, in alternating rounds, on the CPU model it names.
 ///
 /// The keep rule reads [`Self::ratio`], the candidate's time over the
 /// champion's in the same round: both walk the same contexts on the same
-/// core moments apart, so the clock and the machine's load cancel, where
-/// the calibration kernel spans up to a third within one model (issue
-/// #1184). The CPU model does not cancel: the two walks stress the core
-/// differently, so the ratio moves with the microarchitecture, and two
-/// readings compare only on one model (`research/JOURNAL.md` S2-A161).
+/// core moments apart, so the clock and the machine's load cancel. The CPU
+/// model does not: the two walks stress the core differently, so the ratio
+/// moves with the microarchitecture, and two readings compare only on one
+/// model (`research/JOURNAL.md` S2-A161).
 /// Code layout and memory placement do not cancel either, fixed within a
 /// process and drawn afresh by each build and run: [`RATE_NOISE_FLOOR`]
 /// prices them.
@@ -333,8 +331,6 @@ pub struct RateReport {
     pub cpu: Option<String>,
     /// Literal bytes per walk, every stream's summed.
     pub literal_bytes: usize,
-    /// [`speed::calibration_seconds`], read once before the rounds.
-    pub calibration_seconds: f64,
     /// At least one round, in the order they ran.
     pub rounds: Vec<RateRound>,
 }
@@ -384,33 +380,6 @@ impl RateReport {
         comparable.then(|| self.ratio() < before.ratio() * (1.0 - margin))
     }
 
-    /// A walk's median seconds in [`speed::calibration_seconds`] steps per
-    /// literal byte, the unit the charter prices decode cost in
-    /// (`research/JOURNAL.md` S2-A141).
-    fn cost(&self, walk: fn(&RateRound) -> f64) -> f64 {
-        let mut seconds: Vec<f64> = self.rounds.iter().map(walk).collect();
-        seconds.sort_by(f64::total_cmp);
-        speed::decode_cost(
-            median_of_sorted(&seconds),
-            self.literal_bytes,
-            self.calibration_seconds,
-        )
-    }
-
-    /// The champion walk's median cost, calibration steps per literal
-    /// byte.
-    #[must_use]
-    pub fn champion_cost(&self) -> f64 {
-        self.cost(|round| round.champion)
-    }
-
-    /// The candidate walk's median cost, calibration steps per literal
-    /// byte.
-    #[must_use]
-    pub fn candidate_cost(&self) -> f64 {
-        self.cost(|round| round.candidate)
-    }
-
     /// This reading as text [`Self::from_record`] reads back to an equal
     /// report, so a champion's reading taken in one build is a file the
     /// try's build compares against: a header naming the range-decoded
@@ -428,10 +397,6 @@ impl RateReport {
             line(format_args!("cpu {cpu}"));
         }
         line(format_args!("literal_bytes {}", self.literal_bytes));
-        line(format_args!(
-            "calibration_seconds {}",
-            self.calibration_seconds
-        ));
         for round in &self.rounds {
             line(format_args!("round {} {}", round.champion, round.candidate));
         }
@@ -467,8 +432,6 @@ impl RateReport {
         let literal_bytes = bytes
             .parse()
             .map_err(|err| format!("line {at}: literal_bytes `{bytes}`: {err}"))?;
-        let seconds = record_field(&lines, &mut at, "calibration_seconds")?;
-        let calibration_seconds = seconds_of(at, seconds)?;
         let mut rounds = Vec::new();
         while at < lines.len() {
             let pair = record_field(&lines, &mut at, "round")?;
@@ -487,7 +450,6 @@ impl RateReport {
             lanes: lane_count,
             cpu,
             literal_bytes,
-            calibration_seconds,
             rounds,
         })
     }
@@ -554,31 +516,27 @@ impl fmt::Display for RateReport {
         }
         write!(
             f,
-            "ratio {:.4}, spread {:.1}%, margin {:.1}%; calibration steps per literal byte: champion {:.2}, candidate {:.2}",
+            "ratio {:.4}, spread {:.1}%, margin {:.1}%",
             self.ratio(),
             self.spread() * 100.0,
-            self.margin() * 100.0,
-            self.champion_cost(),
-            self.candidate_cost()
+            self.margin() * 100.0
         )
     }
 }
 
-/// [`RateReport`] of `lanes` over `streams`: one calibration, then
-/// `rounds` rounds, each timing the serial walk and then the lanes.
+/// [`RateReport`] of `lanes` over `streams`: `rounds` rounds, each timing
+/// the serial walk and then the lanes.
 #[must_use]
 pub fn rate_over(
     streams: &[Vec<(Context, u8)>],
     lanes: LaneCount,
     rounds: NonZeroUsize,
 ) -> RateReport {
-    let calibration_seconds = speed::calibration_seconds();
     let rounds = (0..rounds.get()).map(|_| lanes.round(streams)).collect();
     RateReport {
         lanes,
         cpu: cpu_model(),
         literal_bytes: streams.iter().map(Vec::len).sum(),
-        calibration_seconds,
         rounds,
     }
 }
@@ -802,7 +760,6 @@ mod tests {
         assert_eq!(report.lanes, lanes);
         assert_eq!(report.literal_bytes, streams[0].len() + streams[1].len());
         assert_eq!(report.rounds.len(), 2);
-        assert!(report.calibration_seconds > 0.0);
         for round in &report.rounds {
             assert!(round.champion > 0.0 && round.candidate > 0.0, "{round:?}");
         }
@@ -810,14 +767,12 @@ mod tests {
     }
 
     /// A report of two lanes on one named CPU model, of 1,000 literal
-    /// bytes, a calibration of one microsecond a step, and rounds of a
-    /// champion at one second against `candidates`.
+    /// bytes, and rounds of a champion at one second against `candidates`.
     fn report(candidates: &[f64]) -> RateReport {
         RateReport {
             lanes: LaneCount::new(2).expect("two or more"),
             cpu: Some("Xeon 6975P-C".to_string()),
             literal_bytes: 1_000,
-            calibration_seconds: 4.0,
             rounds: candidates
                 .iter()
                 .map(|&candidate| RateRound {
@@ -915,18 +870,9 @@ mod tests {
     }
 
     #[test]
-    fn a_cost_is_calibration_steps_per_literal_byte_at_the_median_round() {
-        // One second over 1,000 bytes is 1 ms a byte; a step is 1 us.
-        let reading = report(&[0.5, 0.25, 0.75]);
-        assert!((reading.champion_cost() - 1_000.0).abs() < 1e-9);
-        assert!((reading.candidate_cost() - 500.0).abs() < 1e-9);
-    }
-
-    #[test]
     fn a_record_reads_back_to_the_report_it_was_written_from() {
         // Seconds with no short decimal form, so a lossy print would show.
         let mut reading = report(&[0.1 + 0.2, 1.0 / 3.0, 2e-9]);
-        reading.calibration_seconds = std::f64::consts::PI;
         assert_eq!(
             RateReport::from_record(&reading.record()),
             Ok(reading.clone())
@@ -947,7 +893,7 @@ mod tests {
             report(&[0.5, 0.25]).record(),
             "bit_mix rate record, range-decoded walks, 2 lanes in lockstep against one walk\n\
              cpu Xeon 6975P-C\nliteral_bytes 1000\n\
-             calibration_seconds 4\nround 1 0.5\nround 1 0.25\n"
+             round 1 0.5\nround 1 0.25\n"
         );
     }
 
@@ -989,23 +935,28 @@ mod tests {
             ),
             (
                 good.replace("round 1 0.25", "round 1"),
-                "line 6: expected `round <champion> <candidate>`",
+                "line 5: expected `round <champion> <candidate>`",
             ),
             (
                 format!("{good}ratio 0.5\n"),
-                "line 7: expected `round <value>`, found `ratio 0.5`",
+                "line 6: expected `round <value>`, found `ratio 0.5`",
             ),
             (
-                good.replace("calibration_seconds 4", "calibration_seconds 0"),
+                good.replace("round 1 0.5", "round 0 0.5"),
                 "line 4: `0` is no finite time above zero",
+            ),
+            // A record from a build before issue #2313.
+            (
+                good.replace("round 1 0.5", "calibration_seconds 4\nround 1 0.5"),
+                "line 4: expected `round <value>`, found `calibration_seconds 4`",
             ),
             (
                 good.replace("round 1 0.5", "round NaN 0.5"),
-                "line 5: `NaN` is no finite time above zero",
+                "line 4: `NaN` is no finite time above zero",
             ),
             (
                 good.replace("round 1 0.25", "round 1 inf"),
-                "line 6: `inf` is no finite time above zero",
+                "line 5: `inf` is no finite time above zero",
             ),
         ] {
             assert_eq!(
@@ -1023,8 +974,7 @@ mod tests {
             "bit_mix rate, one BitMix walk against 2 in lockstep, on Xeon 6975P-C: 1000 literal bytes, ns per literal byte\n  \
              champion 1000000.0  candidate 500000.0  ratio 0.5000\n  \
              champion 1000000.0  candidate 250000.0  ratio 0.2500\n\
-             ratio 0.3750, spread 100.0%, margin 100.0%; calibration steps per literal byte: \
-             champion 1000.00, candidate 375.00"
+             ratio 0.3750, spread 100.0%, margin 100.0%"
         );
     }
 }

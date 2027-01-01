@@ -18,26 +18,14 @@
 //! hermetic case reproduces Silesia's mix, so what the gate holds is that no
 //! accepted slice makes decode cost more by more than the margin without
 //! updating the constant and saying why.
-//!
-//! [`calibration_seconds`] and [`decode_cost`] are the old time unit, kept
-//! for the research tools that still print it (`bit_mix`, `cm_path`); they
-//! gate nothing.
 
 use crate::baseline::Case;
 use mothergod::Level;
 use std::hint::black_box;
 use std::time::Instant;
 
-/// Steps of the [`calibration_seconds`] kernel per run.
-const CALIBRATION_STEPS: u32 = 4_000_000;
-
-/// Entries in the calibration table: 512 KiB of `u32`, past L1 and inside
-/// every runner CPU's L2, so the kernel pays a cache latency per step the
-/// way the decoder's model tables do. A power of two, so the index is a mask.
-const CALIBRATION_TABLE_LEN: u32 = 1 << 17;
-
-/// Runs per timing (calibration and each case's decode); the minimum is
-/// kept, because interference only ever adds time.
+/// Runs per timed decode; the minimum is kept, because interference only
+/// ever adds time.
 pub(crate) const REPEATS: u32 = 5;
 
 /// Decode cost of the committed codec, instructions per decoded byte:
@@ -67,33 +55,6 @@ pub const BASELINE_DECODE_COST: f64 = 459.05;
 /// alone does not redden main, and a decoder change that costs 3% more
 /// instructions does.
 pub const MAX_SLOWDOWN: f64 = 0.03;
-
-/// Wall time of a fixed dependent-load kernel: `CALIBRATION_STEPS` steps of
-/// a read-modify-write walk over a `CALIBRATION_TABLE_LEN`-entry table,
-/// each index depending on the previous step's value. Best of `REPEATS`.
-/// Gates nothing: it spreads up to 33.6% within one CPU model (S2-R36),
-/// which is why the gate counts instructions.
-#[must_use]
-pub fn calibration_seconds() -> f64 {
-    let mut table: Vec<u32> = (0..CALIBRATION_TABLE_LEN)
-        .map(|index| index.wrapping_mul(0x9E37_79B1))
-        .collect();
-    let mut best = f64::MAX;
-    for _ in 0..REPEATS {
-        let start = Instant::now();
-        let mut state = 1u32;
-        for _ in 0..CALIBRATION_STEPS {
-            let index = (state % CALIBRATION_TABLE_LEN) as usize;
-            state = table[index]
-                .wrapping_add(state.rotate_left(5))
-                .wrapping_mul(0x9E37_79B1);
-            table[index] = state;
-        }
-        black_box(state);
-        best = best.min(start.elapsed().as_secs_f64());
-    }
-    best
-}
 
 /// Wall time of one `decode` call, best of `REPEATS`. The last output is
 /// compared with `expected` outside the timer, so no time is reported for
@@ -164,17 +125,6 @@ pub fn decode_once(cases: &[Case]) {
     }
 }
 
-/// [`calibration_seconds`] steps per decoded byte: decode seconds per byte
-/// over `calibration_seconds` per step. Lower is faster.
-#[must_use]
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "byte counts here stay far below 2^53"
-)]
-pub fn decode_cost(decode_seconds: f64, bytes: usize, calibration_seconds: f64) -> f64 {
-    (decode_seconds / bytes as f64) / (calibration_seconds / f64::from(CALIBRATION_STEPS))
-}
-
 /// A cost past [`BASELINE_DECODE_COST`]'s margin.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Slowdown {
@@ -227,21 +177,6 @@ pub(crate) fn spread_of_sorted(sorted: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cost_is_calibration_steps_per_decoded_byte() {
-        // 2 s for 1000 bytes is 2 ms per byte; a 4 s calibration of
-        // 4_000_000 steps is 1 us per step; 2000 us per byte / 1 us = 2000.
-        let cost = decode_cost(2.0, 1000, 4.0);
-        assert!((cost - 2000.0).abs() < 1e-9, "{cost}");
-    }
-
-    #[test]
-    fn a_slower_machine_leaves_the_cost_unchanged() {
-        let fast = decode_cost(1.0, 1000, 1.0);
-        let slow = decode_cost(3.0, 1000, 3.0);
-        assert!((fast - slow).abs() < 1e-9, "{fast} vs {slow}");
-    }
 
     #[test]
     fn slowdown_reports_only_past_the_margin() {

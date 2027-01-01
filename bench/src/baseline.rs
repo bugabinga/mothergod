@@ -277,8 +277,8 @@ const REACH_SLACK: usize = 64 * 1024;
 /// an input inside `past` cannot feel it.
 ///
 /// Not part of [`cases`]: its length is not [`CASE_LEN`], so it does not
-/// enter the train mean (`research/README.md`) or the decode-speed
-/// calibration, which both count [`cases`] only.
+/// enter the train mean (`research/README.md`) or the speed gate's
+/// decode cost, which both count [`cases`] only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReachCase {
     /// Stable name, this case's key in `bench/baseline.json`.
