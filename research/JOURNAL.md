@@ -14988,6 +14988,39 @@ record.
   cache misses, the VM exposing no PMU; Silesia's other eight files and
   the full twelve; a CPU other than this one. `research/progress.jsonl`
   it508.
+- S2-A222 | ACCEPTED | Charter #2131, S1-P10 slice 1's capability patch:
+  a driver that sorts. S1-P10 asks what size the present `Cm` model
+  reaches over the BWT of each finals file, and nothing in
+  `mothergod_bench` sorted a block. Hypothesis: a suffix sort linear in
+  the block and the real coder behind it price one 16 MiB block in
+  minutes, so the finals read fits one session. | Mechanism:
+  `bwt::forward` sorts suffixes under a virtual end marker by induced
+  sorting (SA-IS) and returns as many bytes as the block and a primary
+  index below its length; `bwt::inverse` is the LF walk. `sorted::trials`
+  cuts a file at the block `compress` cuts at, puts every filter
+  `select::pick` shortlists ahead of the sort, codes the sorted bytes
+  with `cm_path::encode` and adds the 28 bytes a frame would (a `Cm`
+  frame's 24 and a `u32` index). It inverts every sort and compares
+  before the size counts (S1-L5). `sorted_size <file>...` prints each
+  block's trials, the kept one first, each file's size and the total.
+  `-4`'s screen is not applied: it ranks filters by unsorted bytes. |
+  Measured, main `01552c8` plus this patch, rustc 1.101.0, release, AMD
+  EPYC 9V74 4 logical cores on 2 physical, one run each, no final read.
+  The sort alone on 16 MiB blocks: 1.46 s and 0.58 s to invert on a slice
+  of the toolchain's `librustc_driver` shared object, 2.53 s and 2.22 s
+  on noise, 0.16 s and 0.08 s on zeros, 0.95 s and 2.53 s on the
+  Fibonacci word; every block came back equal. The driver end to end on
+  2,097,152 bytes of that object and this journal's 1,040,375 bytes:
+  nine trials in 24 s wall, 70 CPU seconds, 556 MiB peak. Arithmetic on
+  that run, not a measurement: 14.6 MB of trials at 1.65 s a MB puts
+  Silesia, at five filters a block, near half an hour, so the read is run
+  a few files at a time. |
+  Verdict: **accepted**; bench only, no `src/`, frame or ratio change, so
+  both deltas are null. The sort is a small part of a trial, the model
+  the rest. | **Not measured:** any final, which is slice 1's read and the
+  next step; a BCJ trial, which `pick` shortlists by opcode density in a
+  block's first 64 KiB and did not shortlist on either file here; the
+  sort's memory apart from the trial's. `research/progress.jsonl` it510.
 - S1-P10 | LEAD | Charter #2131's recommended route for `-4`'s speed
   (S1-P9): a block-sorting method, a BWT of each frame (`BLOCK_LEN`,
   16 MiB) behind the filter bank, with a context-mixing back end
@@ -15042,7 +15075,8 @@ record.
   format change: the present `Cm` model over the BWT of each finals file
   at `BLOCK_LEN`, the filter bank ahead, size alone, the read S2-R58
   leaves unmeasured; no driver sorts, so a capability patch in
-  `mothergod_bench` comes first. (2) A back end built for sorted input,
+  `mothergod_bench` comes first (accepted in S2-A222, full record in its
+  own entry). (2) A back end built for sorted input,
   low-order contexts over its runs, read the same way when (1) misses.
   (3) Rate of the better back end on both finals against 1 MB/s. (4)
   Wiring, under the format cost above. Stop rule: both back ends over
