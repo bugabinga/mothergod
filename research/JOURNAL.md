@@ -14581,8 +14581,8 @@ record.
   | B | `91abfa0` | 155.36 | n/a | 577,068 |
 
   The peak rises **370,416 KiB (379 MB)** on A and 371,372 KiB (380 MB)
-  on B: 123,472 and 123,791 KiB per frame past the first, 126 MB each,
-  against S2-A212's 127,100 KiB a model. Wall falls 2.57x on A and 2.51x
+  on B: 123,472 and 123,791 KiB per frame past the first, against
+  S2-A212's 127,100 KiB a model. Wall falls 2.57x on A and 2.51x
   on B. | Verdict: **accepted** as a reading; no frame, `FORMAT_VERSION`
   or ratio moves. S2-A214's three extra models at 127,100 KiB, 381,300
   KiB, hold within 2.9%, the rise 2.9% under them on A and 2.6% on B,
