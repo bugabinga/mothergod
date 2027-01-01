@@ -90,7 +90,10 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta/interactions"
 # rung must have been seen to read, and each rung is a quota of its own:
 # `gemini-flash-latest` was a third rung until its 429 named
 # `gemini-3.8-flash`'s daily cap twice (#2185), a second ask of a spent quota.
-MODELS = ("gemini-3.8-flash", "gemini-3.7-flash")
+# `gemini-3.6-flash` is the third since 2027-01-01: the two above answered 503
+# on every read of 2026-12-25 and of that day, and it read three videos in
+# the same hour, 71 to 144 s each.
+MODELS = ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash")
 ASK = (
     "Transcribe everything spoken in this video, verbatim and complete, in the "
     "original language. Plain text only, a new paragraph where the topic turns. "
