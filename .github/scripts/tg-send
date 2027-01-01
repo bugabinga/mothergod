@@ -4,7 +4,7 @@
 Extensionless and executable because agents type it as a command mid-session,
 like settle-push.
 
-It owns six things every agent otherwise redoes by hand, three of which fail
+It owns what every agent otherwise redoes by hand, some of which fails
 silently when done wrong:
 
 - `#142` becomes a link (operator request, 2026-08-23). GitHub's `/issues/<n>`
@@ -24,6 +24,10 @@ silently when done wrong:
   delivered message is the only honest way to decrement that.
 - The delivery is recorded in the KV chat log, because this process is the
   only party that knows the send succeeded (#183).
+- A message a session writes is signed with its seat and the model that
+  wrote it (operator request, 2027-01-01), read from the session's own
+  transcript: a writer asked to name its model forgets, or names the wrong
+  one.
 
 Reads the body from stdin. On success the only stdout is `message_id=<n>`,
 self-describing because a bare `429` was once read as Telegram's rate-limit
@@ -40,6 +44,7 @@ no chat-log receipt; logging it would evict real conversation from the
 Usage: tg-send [--reply-to <message_id>] [--notice] < body
 """
 
+import glob
 import html
 import json
 import os
@@ -187,7 +192,7 @@ def main() -> int:
 
     body = EM_DASH.sub(swap_dash, body)
     repo = os.environ.get("GITHUB_REPOSITORY", "bugabinga/mothergod")
-    text = render(body, repo)
+    text = render(body + signature(), repo)
     # Length is checked after rendering, because the markup is what actually
     # travels and it is several times the source in a link-dense message.
     if len(text) > LIMIT:
@@ -231,6 +236,54 @@ def main() -> int:
         record(sent["result"], reply_to, body)
     print(f"message_id={sent['result']['message_id']}")
     return 0
+
+
+def signature() -> str:
+    """The trailing line naming who wrote the message: seat and model, italic.
+
+    Empty outside a session. A pause alert or the alarm is a workflow step's
+    text, which no model wrote, and a run notice carries its own trailer from
+    the audit (run-notice.py). Inside one, the model is the one on the
+    newest assistant turn of the harness's transcript: the run's own record,
+    where the guard's rung is only what was asked for, a family alias that
+    names no generation. That file's layout is the harness's to change, so a
+    session whose transcript names no model sends unsigned and says so on
+    stderr: the message is the point, the signature is provenance.
+    """
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        return ""
+    model = None
+    try:
+        for path in glob.glob(os.path.join(
+                os.path.expanduser("~"), ".claude", "projects", "*", f"{session}.jsonl")):
+            with open(path, encoding="utf-8", errors="replace") as transcript:
+                for line in transcript:
+                    model = turn_model(line) or model
+    except OSError:
+        pass
+    if not model:
+        print("tg-send: this session's transcript names no model, so the "
+              "message goes unsigned; signature() is the reader to repair",
+              file=sys.stderr)
+        return ""
+    return "\n_" + ", ".join(filter(None, (os.environ.get("ROLE"), model))) + "_"
+
+
+def turn_model(line: str) -> str | None:
+    """The model of one transcript line, when it is a turn the session wrote.
+
+    Not a sub-agent's turn, and not the harness's own `<synthetic>` stand-in
+    for a turn the API never produced.
+    """
+    try:
+        entry = json.loads(line)
+        if entry["type"] != "assistant" or entry.get("isSidechain"):
+            return None
+        model = entry["message"]["model"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return model if isinstance(model, str) and not model.startswith("<") else None
 
 
 def swap_dash(match: re.Match) -> str:

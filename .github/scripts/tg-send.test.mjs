@@ -5,7 +5,10 @@
 // TELEGRAM_API_BASE, and these pin what each exit prints.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, test } from "node:test";
 
 const script = new URL("tg-send", import.meta.url).pathname;
@@ -40,17 +43,19 @@ after(() => server.close());
 
 // spawn, never spawnSync: the stub answers on this same event loop, and a
 // synchronous child would hold it until the client's 20-second timeout.
-function send(token, { body = "wake: schedule, no-op", args = [], api = base } = {}) {
+function send(token, { body = "wake: schedule, no-op", args = [], api = base, env = {} } = {}) {
   return new Promise((resolve) => {
     const child = spawn("python3", [script, ...args], {
       // No Cloudflare or worker credentials on purpose: the chat-log receipt
       // and the typing decrement both degrade to a stderr note, and neither
-      // is what these assert.
+      // is what these assert. No session id either, so a suite run from
+      // inside a session still sends unsigned unless a case asks.
       env: {
         PATH: process.env.PATH,
         TELEGRAM_API_BASE: api,
         TELEGRAM_BOT_TOKEN: token,
         OPERATOR_TELEGRAM_CHAT_ID: "42",
+        ...env,
       },
     });
     let stdout = "";
@@ -282,4 +287,44 @@ test("a table whose chat lines would pass the cap is pasted as one pre block", a
     seen.at(-1).text,
     `<b>sizes</b>\n<pre>${table}</pre>\nsee <a href="https://github.com/bugabinga/mothergod/issues/1">#1</a>`,
   );
+});
+
+// The signature. The operator reads these on a phone and asked to see which
+// model wrote each one (2027-01-01); the ladder falls back and thrifts, so
+// the seat alone does not say. The model is read from the harness's
+// transcript of the session, whose layout is the harness's to change: these
+// pin the one shape tg-send reads and what happens the day it is gone.
+function session(lines) {
+  const home = mkdtempSync(join(tmpdir(), "tg-send-"));
+  const project = join(home, ".claude", "projects", "-work");
+  mkdirSync(project, { recursive: true });
+  if (lines) {
+    writeFileSync(join(project, "s1.jsonl"), lines.map((line) => JSON.stringify(line)).join("\n"));
+  }
+  return { HOME: home, CLAUDE_CODE_SESSION_ID: "s1", ROLE: "bdfl" };
+}
+const turn = (model, extra = {}) => ({ type: "assistant", message: { model }, ...extra });
+
+test("a session's message is signed with its seat and its newest turn's model", async () => {
+  const env = session([
+    turn("claude-opus-5-5"),
+    turn("claude-fable-5-2"),
+    // Neither is a turn this session wrote: a sub-agent's, and the harness's
+    // stand-in for a turn the API never produced.
+    turn("claude-haiku-5-5", { isSidechain: true }),
+    turn("<synthetic>"),
+    { type: "user", message: { role: "user" } },
+  ]);
+  const { status, stderr } = await send("tok-ok", { body: "**Nothing changed.**", env });
+  assert.equal(status, 0);
+  assert.equal(seen.at(-1).text, "<b>Nothing changed.</b>\n<i>bdfl, claude-fable-5-2</i>");
+  assert.doesNotMatch(stderr, /unsigned/);
+});
+
+test("a session whose transcript names no model still sends, unsigned, and says so", async () => {
+  const { status, stdout, stderr } = await send("tok-ok", { body: "shipped", env: session() });
+  assert.equal(status, 0);
+  assert.equal(stdout, "message_id=434\n");
+  assert.equal(seen.at(-1).text, "shipped");
+  assert.match(stderr, /tg-send: this session's transcript names no model/);
 });
