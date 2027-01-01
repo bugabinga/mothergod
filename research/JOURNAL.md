@@ -15482,3 +15482,158 @@ record.
   final gain each input kind carries; blocks past 16 MiB; the finals in
   less memory than 1.5 GiB of tables; f32 arithmetic across platforms,
   which wiring would owe ADR-0024. `research/progress.jsonl` it513.
+- S2-A223 | ACCEPTED, unwired | Charter #2128: which design opens SPEED's
+  fast rungs, each candidate with the finals reading that would falsify it.
+  Hypothesis: LZ under static entropy tables, priced here only on
+  200,000-byte synthetic buffers and order 0 (S2-A88, S2-A90), reaches the
+  fast rungs in safe Rust; and the same class at the slow end, which
+  brotli shows at 1.870903 b/B and 226 MB/s on Silesia
+  (`docs/benchmarks/silesia.md`), holds rung 1 inside M9's rates. The
+  first half is open by 0.5% of size, the second holds on Silesia. |
+  Mechanism: a measurement over a scratch codec, `forbid(unsafe_code)`,
+  outside `src/`, on branch `claude/static-table-prototype`, `243fc16`.
+  One frame is a run of blocks, each closed at 64 Ki or 128 Ki units of
+  work (a literal one, a sequence three) or 4 MiB of output. A sequence is
+  a literal run, a length and a distance or one of three repeat slots;
+  each codes as a bucket through a 512-state tANS table with its low bits
+  raw. `Fast`: order-0 Huffman literals, 11 bits, four streams, three
+  sequence tables. `Dense`: up to 16 Huffman tables picked by the previous
+  output byte through a clustered map, sequence tables picked by the last
+  length, repeat or distance class, and a table for a distance's low 4
+  bits. Parses: a one-probe hash, a lazy hash chain, and a forward DP over
+  binary-tree matches whose prices are the block format's own statistics,
+  two passes per 256 KiB. `Dense` takes its filter from `select::pick`'s
+  shortlist by four 256 KiB samples. | Every setting was fixed on six local
+  files that are no corpus file (35.8 MB: x86 code, a C source tar, a
+  database, CSV, XML help, vim's manual) and the rules written before the
+  read: R1, D holds rung 1 and half of xz -9e's rate each way in the same
+  session; R2, T1 is smaller than zstd -1 and at least as fast as gzip -1;
+  R3, dominance is read off the table. Measured, AMD EPYC 7763, 4 logical
+  cores on 2 physical, rustc 1.101.0, Silesia's 12 files at the
+  `bench/corpus.toml` pins (SHA-256 checked), 211,938,580 bytes, read
+  once, each process alone, stdin to stdout, one encode and the quickest
+  of three decodes a file, every decode equal to its file; ours on four
+  threads, the tools at their defaults, zstd 1.6.0, xz 5.8.3, gzip 1.14:
+
+  | row | b/B | encode MB/s | decode MB/s |
+  |---|---|---|---|
+  | D: `Dense`, DP parse, filters, 16 MiB frames | **1.928714** | 1.968 | 309.5 |
+  | T3: `Fast`, chain 32, 4 MiB frames | 2.253422 | 15.979 | 553.9 |
+  | T2: `Fast`, chain 8, 4 MiB frames | 2.336209 | 46.404 | 537.6 |
+  | T1: `Fast`, one probe, 1 MiB frames | 2.779771 | 219.172 | 577.3 |
+  | xz -9e | 1.829062 | 1.893 | 109.2 |
+  | xz -2 | 2.150404 | 18.228 | 188.9 |
+  | xz -0 | 2.377017 | 53.175 | 250.9 |
+  | zstd -9 | 2.233935 | 49.672 | 763.5 |
+  | zstd -5 | 2.372480 | 100.666 | 750.6 |
+  | zstd -1 | 2.765967 | 333.896 | 843.5 |
+  | gzip -6 | 2.575384 | 27.624 | 274.5 |
+  | gzip -1 | 2.920342 | 98.521 | 244.3 |
+
+  The prototype writes no check value, which flatters its decode. The
+  frame's CRC-32 covers the compressed bytes and runs at 401 MB/s on one
+  core here, so one serial pass brings D to about 261 MB/s and T1 and T2
+  to about 385 (arithmetic); every verdict below holds at those rates.
+
+  **R1 holds on Silesia.** D is 3.40% under zstd -19's 1.996628 and 2.85%
+  under `-3`'s published 1.985369, at 1.04 of xz -9e's encode rate and
+  2.83 of its decode rate, 2.39 with the check value, against the bar's
+  0.5. Per file, D against `-3` as published 2026-12-26 on the same CPU
+  model:
+
+  | file | D bytes | against `-3` | against zstd -19 | decode MB/s | of xz -9e's |
+  |---|---|---|---|---|---|
+  | `dickens` | 2,816,501 | -2.31% | -1.17% | 200 | 1.65 |
+  | `mozilla` | 14,880,363 | -2.46% | -1.27% | 385 | 4.18 |
+  | `mr` | 2,933,741 | -2.19% | -5.57% | 196 | 2.37 |
+  | `nci` | 1,623,344 | -15.05% | -2.50% | 780 | 2.40 |
+  | `ooffice` | 2,223,118 | -0.69% | -14.34% | 140 | 2.14 |
+  | `osdb` | 2,898,503 | -1.13% | -6.51% | 315 | 3.34 |
+  | `reymont` | 1,300,773 | -3.52% | -3.54% | 221 | 1.67 |
+  | `samba` | 3,961,640 | -3.45% | +1.72% | 288 | 1.93 |
+  | `sao` | 4,564,639 | -6.35% | -8.72% | 151 | 3.06 |
+  | `webster` | 8,683,809 | -2.22% | +0.05% | 451 | 3.45 |
+  | `x-ray` | 4,754,469 | +1.10% | -7.32% | 125 | 2.87 |
+  | `xml` | 455,214 | -2.76% | +0.44% | 297 | 1.22 |
+
+  Eight of the twelve are one frame, so one core decodes them, and each
+  still beats xz -9e. `mozilla` alone: 222 MB/s on one thread, 395 on
+  four; peak 563 MiB to encode, 66 MiB to decode.
+
+  **R2 misses on size**, 0.50% over zstd -1, and passes both rates.
+  **R3**: T1 dominates gzip -1 and T2 gzip -6; no zstd or xz level read
+  here is dominated. T2 is smaller than xz -0 and decodes at 2.1x of it
+  but encodes at 0.87x. zstd decodes at 1.3x to 1.5x of ours while it runs
+  one thread and we run four.
+
+  **Why S2-A88 and S2-A90 do not bind.** They priced order 0 with no
+  parse of its own at 200,000 bytes, where S1-L4 says the table cannot
+  pay. On the six local files the steps read, in total bytes: the crate's
+  far parse under `Dense` 8,090,556; the DP priced by the tables 7,795,167
+  (that step also changed where blocks close); filters 7,762,232. `-3`
+  reads 7,882,272 there and zstd -19 7,939,679. So the parse that prices
+  its own coder carries most of it, and the order-1 tables 2.4% (`Fast`
+  under the same DP 7,984,760).
+
+  **The risk is small and synthetic data.** Over `baseline::cases()` at
+  50,000 bytes D reads **+0.105425** b/B against `-3`, `interleaved_audio16`
+  +1.081600 and `base64_wrapped` +0.212960 of it. One try, on train and the
+  local files only: each block picks its literal context from the bytes 1
+  to 4 back, and Base64 may compete where the sample is the whole input.
+  Train mean **+0.008044**, audio +0.129280, Base64 +0.096320, local files
+  7,724,136 bytes, 2.01% under `-3`. Silesia was not read again.
+
+  **The candidates**, each with its falsifying finals reading:
+  (1) Static tables under LZ, recommended. Reach: M9's bar; gzip's
+  levels; then the xz and zstd levels, short by the distances above.
+  Falsified for M9 if the wired level misses rung 1 or half of xz -9e's
+  rate on either final; for the fast rungs if no wired tier is smaller than
+  zstd -1 at its rates.
+  (2) A leaner adaptive binary coder, the xz -0 class. A dependent
+  decision is its unit: 34.5 ns a literal at the floor (S2-R52, an EPYC 9V45),
+  125 ns a token today (S2-R64). xz -0 decodes Silesia in 0.84 s and S2-A178 counts
+  21.1 million literals, 0.73 s at that floor before the first of 13.4
+  million copies, so no rung opens on one core (arithmetic). Falsified by
+  a wired coder reading 251 MB/s.
+  (3) Explicit SIMD. Closed on decode by ADR-0053. zstd's portable loop
+  (`HUF_decompress4X1_usingDTable_internal_fast_c_loop`, v1.5.7) takes its
+  speed from four interleaved streams, five symbols a refill and one bounds
+  check a batch, all open to safe Rust and used here. Falsified as
+  unneeded when a safe tier reads zstd -1's decode rate; the 1.5x left is
+  its case, and an encode-only match finder needs no ADR change.
+  (4) LZ with no entropy stage, LZ4's. lz4 1.10.0 reads Silesia at
+  3.809950 b/B at `-1` and 2.920570 at `-12`: larger than gzip -1, so it
+  dominates nothing on the ladder. Falsified already.
+  (5) Block sorting. bzip3 encodes at 8.56x `-3` and decodes slower than
+  it (S2-A203), so it opens no fast rung. Falsified already.
+
+  From the field's source: zstd codes a sequence through three tANS
+  states and copies 16 literal bytes before it branches
+  (`ZSTD_decodeSequence`, `ZSTD_execSequence`); libdeflate v1.25 checks
+  bounds once a fast-loop turn; lz4 v1.10.0 the same inside 64 bytes of
+  the end; brotli v1.1.0 picks each literal's tree from a context map,
+  one serial chain, which is `Dense`'s cost too and why it decodes at 0.56
+  of T3. | **Recommended: (1), default level first**, as lead S1-P12.
+  Format: one `Method`, a `FORMAT_VERSION` bump, its ADR, a golden
+  fixture. SIMPLICITY: about 1,240 lines for the format and 420 for the DP
+  after rustfmt, beside `src/`'s 6,400; if it replaces `Method::Lz` at
+  `-1` to `-3`, that method's encoder can go, its decoder stays
+  until ADR-0050's conditions retire it, and `-4` keeps the literal walk. | Verdict: **accepted**
+  as the charter's answer. It is no codec acceptance: the train mean does
+  not fall, and the sealed set was not read. | **Not measured:**
+  Canterbury, whose host answers 403 and mirror 429, so R1 is half read;
+  `Lag` on Silesia; sealed; hostile input, which the decoder has never
+  met; a bounded-memory decode, ours holding the whole output; 32-bit and
+  big-endian hosts; any CPU but this one; gzip, xz and zstd levels absent
+  from the table. `research/progress.jsonl` it514 and it515.
+- S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
+  (S2-A223), wired at the default level first. Slices, in order: (1) the
+  format and its decoder in `src/`, fuzzed and bounded, unwired, with the
+  context lag; (2) the DP parse priced by its tables, and the train mean
+  brought under `-3`'s, where audio and Base64 still lose; (3) the wiring
+  at `-3`, `FORMAT_VERSION` bump and ADR, both finals read once against
+  M9's bar; (4) `-1` and `-2` on the `Fast` shape, whose first target is
+  the 0.5% to zstd -1, and a CRC-32 past one byte a step, a third of T1's
+  decode (arithmetic). | Prototype: branch
+  `claude/static-table-prototype`. | Stop rule: the route ends if slice 3
+  misses rung 1 or the bar on either final.
