@@ -20,6 +20,11 @@ description: >-
   on four cores, and cached. Cache scope runs downhill (the workflows
   skill): main's runs warm the key and every branch reads it.
 
+  Invariant: the entry is saved here, before any later step of the
+  job. `actions/cache` saves in its post step, at job end, and a seat's
+  session runs a pull request's code under this HOME before that, so a
+  miss would save whatever the session left under main's key.
+
 runs:
   using: composite
   steps:
@@ -36,10 +41,17 @@ runs:
       shell: bash
       run: echo "id=${ImageOS:-unknown}-$(uname -m)" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.field-tools
         key: kanzi-${{ steps.image.outputs.id }}-${{ hashFiles('.github/scripts/install-kanzi') }}
 
     - shell: bash
       run: .github/scripts/install-kanzi
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.field-tools
+        key: ${{ steps.cache.outputs.cache-primary-key }}

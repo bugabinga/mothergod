@@ -2,9 +2,9 @@
 # Kanzi for the benchmark field (#2396), built from source because no
 # Ubuntu archive packages it. The commit is pinned here and nowhere else,
 # the one JOURNAL S2-A228 measured. The build lands in ~/.field-tools, the
-# path .github/actions/field-tools restores from actions/cache keyed on
-# this file's hash, so a job compiles it once per pin and image and
-# installs it in well under a second after that.
+# path .github/actions/field-tools restores before this script and saves
+# right after it, keyed on this file's hash, so a job compiles it once per
+# pin and image and installs it in well under a second after that.
 #
 # Two edits to the source, both required to apply:
 # - `-march=native` comes out: a cached binary runs on whatever CPU the
