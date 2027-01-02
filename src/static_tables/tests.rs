@@ -1,6 +1,7 @@
 use super::*;
+use crate::filters::{base64_unwrap, select};
 use crate::test_support::{
-    Xorshift32, bcj_call_dense_data, le_rows, record_text, repeated_sentence,
+    Xorshift32, bcj_call_dense_data, le_rows, nz, record_text, repeated_sentence,
 };
 
 pub(super) fn noise(len: usize, seed: u32) -> Vec<u8> {
@@ -519,4 +520,78 @@ mod proptests {
             }
         }
     }
+}
+
+/// Calls on one target, 20 bytes apart, each after noise: only
+/// [`Candidate::Bcj`] makes their operands repeat.
+fn calls_in_noise(calls: u32) -> Vec<u8> {
+    noise(calls as usize * 15, 0xCA11)
+        .chunks(15)
+        .zip(1..)
+        .flat_map(|(between, call)| {
+            // Under the opcodes' values, so the filter meets calls alone.
+            let between = between.iter().map(|byte| byte & 0x7F);
+            let operand = 0u32.wrapping_sub(call * 20);
+            between.chain([0xE8]).chain(operand.to_le_bytes())
+        })
+        .collect()
+}
+
+/// A class each of three filters wins clearly, past the screen's minimum
+/// length: the one filter kept codes within a hundredth of the best of them
+/// all, and the input comes back through the stream and the filter's undo.
+#[test]
+fn the_screen_keeps_the_filter_that_wins_clearly() {
+    for (data, winner) in [
+        (calls_in_noise(5_000), Candidate::Bcj),
+        (walks(4, 100_000), Candidate::Delta(nz(4))),
+        (
+            base64_unwrap::decode(&record_text(3_000)),
+            Candidate::Base64,
+        ),
+    ] {
+        assert!(data.len() >= SCREEN_MIN_LEN, "{} bytes", data.len());
+        let shortlist = select::pick(&data);
+        for workers in [1, 3] {
+            assert_eq!(screen(&data, &shortlist, nz(workers)), [winner]);
+        }
+        let coded = |candidate| encode(&codec::apply_filter(candidate, &data)).len();
+        let smallest = shortlist.iter().map(|&candidate| coded(candidate)).min();
+        let (kept, smallest) = (coded(winner), smallest.unwrap());
+        assert!(kept * 100 <= smallest * 101, "{kept} against {smallest}");
+
+        let filtered = codec::apply_filter(winner, &data);
+        let decoded = decode_whole(&round_trip(&filtered), filtered.len()).unwrap();
+        assert_eq!(codec::undo_filter(winner, decoded).as_deref(), Ok(&*data));
+    }
+}
+
+/// Short input is coded under every candidate, and one candidate needs no
+/// score; at the minimum length two become one, the first of equals.
+#[test]
+fn the_screen_keeps_every_candidate_below_its_minimum_length() {
+    // S2-A227 reads "nothing is screened" at 50,000 bytes off this length.
+    assert_eq!(SCREEN_MIN_LEN, 64 * 1024);
+    let both = [Candidate::Identity, Candidate::Reverse];
+    let zeros = vec![0; SCREEN_MIN_LEN];
+    let one = NonZeroUsize::MIN;
+    assert_eq!(screen(&zeros[1..], &both, one), both);
+    assert_eq!(screen(&zeros, &both[1..], one), both[1..]);
+    assert_eq!(screen(&zeros, &both, one), both[..1]);
+}
+
+/// Base64 drops a quarter of the stream and none of the sample, so its
+/// sample alone would overstate it.
+#[test]
+fn a_screen_score_is_scaled_to_the_whole_filtered_stream() {
+    let data = base64_unwrap::decode(&record_text(3_000));
+    let filtered = codec::apply_filter(Candidate::Base64, &data);
+    let sample = codec::screen_sample(&filtered, SCREEN_SLICE_LEN);
+    assert_eq!(sample.len(), SCREEN_SLICES * SCREEN_SLICE_LEN);
+    let coded = encode_sequences(&sample, parse::parse_once(&sample));
+    assert_eq!(decode_whole(&coded, sample.len()).as_deref(), Ok(&*sample));
+    assert_eq!(
+        screen_score(&data, Candidate::Base64),
+        (coded.len() * filtered.len()) as u64
+    );
 }
