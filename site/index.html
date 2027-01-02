@@ -584,6 +584,19 @@ cargo build --release --bin mothergod</pre>
             MiB for <code>xz -9e</code>.
           </p>
           <p>
+            If <code>-4</code> is too slow for you, look at
+            <a href="https://github.com/flanglet/kanzi-cpp">Kanzi</a>. Of the
+            other tools in our
+            <a
+              href="https://github.com/bugabinga/mothergod/blob/main/docs/benchmarks/README.md"
+            >benchmark reports</a>, its <code>-l 9</code> comes closest to
+            <code>-4</code> in size on both corpora. On four threads, in the
+            same run as <code>-4</code>, it wrote Silesia 0.8% larger, encoding
+            about 18x faster and decoding about 8x faster, at a peak of 1765.9
+            MiB of memory. It wrote Canterbury 11.7% larger, encoding about 8x
+            faster and decoding about 3x faster.
+          </p>
+          <p>
             If speed is what keeps you from using mothergod,
             <a href="https://github.com/bugabinga/mothergod/issues/new/choose"
             >open an issue</a> and say so. Speed heads the

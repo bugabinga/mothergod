@@ -1333,6 +1333,86 @@ fn extreme_level_smallest_claim_matches_its_generated_reports() {
     }
 }
 
+/// README and site send a reader who finds `-4` too slow to Kanzi: of the
+/// other tools in the reports, `kanzi -l 9` is "closest to `-4` in size on
+/// both corpora", with what it costs in size and gains in speed on each. The
+/// figures are derived from `-4`'s own frontier section, whose rows share a
+/// runner, and stamped. When another tool's row comes closer, or Kanzi stops
+/// being larger or faster, the paragraph is what has to change.
+#[test]
+fn kanzi_beside_extreme_level_matches_its_generated_reports() {
+    let mut truth = Vec::new();
+    for report_file in ["silesia.md", "canterbury.md"] {
+        let report = read(&format!("docs/benchmarks/{report_file}"));
+        let (_, section) = report
+            .split_once("\n## Frontier of mothergod -4:")
+            .unwrap_or_else(|| panic!("docs/benchmarks/{report_file} has no -4 frontier section"));
+        let four = markdown_numbers(line_containing(section, "| **mothergod -4** |"));
+        let row = line_containing(section, "| kanzi -l 9 -j 4 |");
+        // The label carries digits too, so the figures start past it.
+        let figures = |row: &str| {
+            let label_end = row[1..].find('|').expect("a row has a label cell") + 1;
+            markdown_numbers(&row[label_end..])
+        };
+        let kanzi = figures(row);
+        let closest = section
+            .lines()
+            .filter(|line| line.starts_with("| ") && !line.starts_with("| level"))
+            .filter(|line| !line.contains("mothergod"))
+            .map(|line| figures(line)[0])
+            .reduce(f64::min)
+            .expect("the section has other tools' rows");
+        assert!(
+            kanzi[0] <= closest && kanzi[0] > four[0],
+            "README.md and site/index.html say kanzi -l 9 is the closest tool above -4 in size, docs/benchmarks/{report_file} has it at {} b/B, the smallest other row at {closest} and -4 at {}",
+            kanzi[0],
+            four[0]
+        );
+        assert!(
+            kanzi[1] > 1.5 * four[1] && kanzi[2] > 1.5 * four[2],
+            "README.md and site/index.html say kanzi -l 9 is the faster pick, docs/benchmarks/{report_file} has it at {} and {} MB/s against -4's {} and {}",
+            kanzi[1],
+            kanzi[2],
+            four[1],
+            four[2]
+        );
+        truth.push(format!("{:.1}", (kanzi[0] / four[0] - 1.0) * 100.0));
+        truth.push(format!("{:.0}", kanzi[1] / four[1]));
+        truth.push(format!("{:.0}", kanzi[2] / four[2]));
+        if report_file == "silesia.md" {
+            truth.push(format!("{:.1}", kanzi[3]));
+        }
+    }
+    for (surface, paragraph_end) in [("README.md", "\n\n"), ("site/index.html", "</p>")] {
+        check_figures(
+            surface,
+            "docs/benchmarks/{silesia,canterbury}.md",
+            |text| {
+                let start = text
+                    .find("flanglet/kanzi-cpp")
+                    .expect("the Kanzi paragraph links its repository");
+                let end = text[start..]
+                    .find(paragraph_end)
+                    .map_or(text.len(), |at| start + at);
+                unit_number_spans(text, start..end, &["%", "x", "MiB"])
+            },
+            &truth,
+            |index| {
+                [
+                    "Silesia kanzi -l 9 extra size % over -4",
+                    "Silesia kanzi -l 9 encode speedup over -4",
+                    "Silesia kanzi -l 9 decode speedup over -4",
+                    "Silesia kanzi -l 9 peak MiB",
+                    "Canterbury kanzi -l 9 extra size % over -4",
+                    "Canterbury kanzi -l 9 encode speedup over -4",
+                    "Canterbury kanzi -l 9 decode speedup over -4",
+                ][index]
+                    .to_owned()
+            },
+        );
+    }
+}
+
 /// README's and the site's first screens say when to pick another tool:
 /// "every level of either reads both corpora back over a hundred times faster
 /// than `-4` does", either being `xz` or `zstd` (issue #2368). `-4` is the
