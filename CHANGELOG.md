@@ -25,7 +25,7 @@ file; download both into one directory and run `sha256sum -c` on it
   [`docs/benchmarks/`](https://github.com/bugabinga/mothergod/tree/main/docs/benchmarks).
 - Faster when asked: against the default `-3`, on Silesia, `-2` writes 15.1%
   more bytes and encodes about 3x faster, and `-1` writes 24.4% more and
-  encodes about 4x faster.
+  encodes about 4x faster. Both decompress slower than `-3`.
 - Damage is an error, never wrong bytes: a bit flip anywhere in a frame fails
   its CRC-32 before any of it is written, and truncated or hostile input gets
   an error, never a crash. The `format:` and `Trust:` entries below carry the
@@ -43,7 +43,7 @@ release.
   takes the same choice as `mothergod::Level`, through `compress_level`,
   `copy_encode_level` and
   `write::Encoder::with_level`. Every level writes frames the one decoder
-  reads, so nothing about decoding changes (#1709).
+  reads (#1709).
 - site: mothergod.dev/status's "Is it tested?" panel shows the mutation
   score from a monthly `cargo-mutants` sweep of the whole crate, the share
   of deliberately planted bugs the tests catch, so a reader sees how much
