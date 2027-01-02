@@ -36,7 +36,15 @@ Signatures, most specific first, at most one reported per PR:
     verdict-missing      the `review` check SUCCEEDED and left no verdict
                          label. The reviewer finished without deciding,
                          which no other signature can distinguish from a
-                         review still in flight.
+                         review still in flight. Or it left
+                         `changes-requested` from an earlier round, on a
+                         diff that is not this one: the fix was pushed as
+                         a pause began, the guard ended both review runs
+                         green with no session, and the label read as the
+                         author's move for seven days (PR #2110, issue
+                         #2118). The label cannot tell, because a second
+                         FAIL adds it idempotently; the verdict's stamp
+                         can, and verdict-stands reads it.
     approved-not-landing agent-approved, required gates green, PR still
                          open: the unsigned-tip asymmetry, where GitHub
                          evaluates `blocked` while the REST merge succeeds
@@ -147,7 +155,8 @@ carries no secrets and belongs to the heartbeat. A green dependabot bump
 touching no workflow file is the heartbeat's duty 3 and lands within its
 cadence. A PR with a still running
 gate is not stalled, and neither is a red one whose red is its own (a head
-that carries main, or a changes-requested verdict): its author owns the
+that carries main, or a changes-requested verdict), nor a green one whose
+changes-requested verdict covers its diff: its author owns the
 next move, and the maintainer makes it (#998), unless the files are under
 `.claude/`, which is needs-bdfl above. An open PR that is simply old and abandoned is a different
 class, and this detector does not pretend to find it.
@@ -208,8 +217,8 @@ BRANCH_PREFIX = "claude/"
 BRANCH_GRACE = timedelta(minutes=30)
 
 FIELDS = (
-    "number,title,labels,mergeStateStatus,headRefName,headRefOid,createdAt,"
-    "isDraft,isCrossRepository,statusCheckRollup,author"
+    "number,title,labels,mergeStateStatus,headRefName,headRefOid,baseRefOid,"
+    "createdAt,isDraft,isCrossRepository,statusCheckRollup,author"
 )
 
 # The signatures --rescue applies, and how. Refire is a close then a reopen:
@@ -244,6 +253,10 @@ DEPENDABOT = "app/dependabot"
 
 # merge-pr, by path, so --rescue runs the sibling this checkout carries.
 MERGE_PR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "merge-pr")
+
+# verdict-stands, by path: the one copy of "does a verdict cover this diff"
+# (#1246), asked here as agent-review.yml's stamp step asks it.
+VERDICT_STANDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verdict-stands")
 
 
 def latest(rollup, key):
@@ -331,7 +344,7 @@ def needs_bdfl(pr, files, move, **when):
     )
 
 
-def classify(pr, now, required, drift=None, files=None):
+def classify(pr, now, required, drift=None, files=None, covered=None):
     """Return the one finding for this PR, or None. Pure: no network, no clock.
 
     `required` is required_names(), the gate names the ruleset enforces.
@@ -340,6 +353,8 @@ def classify(pr, now, required, drift=None, files=None):
     red-from-drift inert rather than wrong. `files` is the caller's one read
     of the changed paths of a dependabot, red or returned PR, or None when
     unread, which keeps workflow-bump and needs-bdfl inert the same way.
+    `covered` is verdict_covers() for a returned PR, or None when unread,
+    which leaves the PR its author's, as it was before #2118.
 
     Order is specificity, not severity. A dirty PR whose reviewer also died
     needs the merge first; reporting both would be two lines describing one
@@ -466,18 +481,21 @@ def classify(pr, now, required, drift=None, files=None):
             started=started,
         )
 
+    def missing(detail):
+        return finding(
+            "verdict-missing",
+            detail,
+            f"close then reopen: `gh pr close {pr['number']}`, "
+            f"`gh pr reopen {pr['number']}`; or read "
+            f"{review.get('detailsUrl', 'the review run')} first, if one "
+            "duplicate review is worth the read",
+            review,
+            started=started,
+        )
+
     if not labels & VERDICT_LABELS:
         if review["conclusion"] == "SUCCESS":
-            return finding(
-                "verdict-missing",
-                "the review check succeeded and applied no verdict label",
-                f"close then reopen: `gh pr close {pr['number']}`, "
-                f"`gh pr reopen {pr['number']}`; or read "
-                f"{review.get('detailsUrl', 'the review run')} first, if one "
-                "duplicate review is worth the read",
-                review,
-                started=started,
-            )
+            return missing("the review check succeeded and applied no verdict label")
         return None
 
     if "agent-approved" in labels:
@@ -488,6 +506,15 @@ def classify(pr, now, required, drift=None, files=None):
             f"merge-pr {pr['number']} --sha <reviewed-head>",
             review,
             started=started,
+        )
+    # A returned PR is the author's only while the verdict covers what the
+    # head carries now. A green review under a label from an earlier diff
+    # judged nothing (#2118): the author already moved, and the verdict that
+    # wakes the next seat never came.
+    if covered is False and review["conclusion"] == "SUCCESS":
+        return missing(
+            "the review check succeeded and the changes-requested verdict "
+            "covers an earlier diff, title or body, not this one"
         )
     # Returned is the author's, and the maintainer wakes on the verdict to
     # be its hands (#998), except under `.claude/`, which its harness
@@ -614,6 +641,27 @@ def changed_files(number):
         return [f["path"] for f in json.loads(proc.stdout)["files"]]
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def verdict_covers(pr):
+    """Whether the newest verdict's stamp covers this head, or None when unread.
+
+    Asks verdict-stands what the next review event would ask it: `baseRefOid`
+    is that event's `pull_request.base.sha`. So False here is a refire whose
+    run reviews and stamps, and True one whose run would skip the model; the
+    two cannot disagree into a refire every wake. verdict-stands diffs local
+    objects, so base and head are fetched first; objects it still cannot
+    read leave its `diff_id` empty, which is unread, never False.
+    """
+    base, head = pr["baseRefOid"], pr["headRefOid"]
+    subprocess.run(["git", "fetch", "--quiet", "origin", base, head], capture_output=True)
+    proc = subprocess.run(
+        [VERDICT_STANDS, str(pr["number"]), base, head], capture_output=True, text=True
+    )
+    said = dict(line.split("=", 1) for line in proc.stdout.splitlines() if "=" in line)
+    if proc.returncode != 0 or not said.get("diff_id"):
+        return None
+    return said.get("stands") == "true"
 
 
 def apply(steps):
@@ -783,6 +831,7 @@ def main():
     for pr in pulls:
         drift = None
         files = None
+        covered = None
         if not suppress(pr):
             red = any(gate["conclusion"] in DEAD for gate in required_gates(pr, required))
             if green and red:
@@ -792,7 +841,11 @@ def main():
             returned = any(label["name"] == "changes-requested" for label in pr["labels"])
             if (pr.get("author") or {}).get("login") == DEPENDABOT or red or returned:
                 files = changed_files(pr["number"])
-        rows.append((pr, classify(pr, now, required, drift, files)))
+            # One stamp read per returned PR with no red gate: does the
+            # verdict cover this head, or an earlier one (#2118).
+            if returned and not red:
+                covered = verdict_covers(pr)
+        rows.append((pr, classify(pr, now, required, drift, files, covered)))
     branch_rows, branches = orphans({pr["headRefName"] for pr in pulls}, now)
     render(
         [(pr, found) for pr, found in rows if found],

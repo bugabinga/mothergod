@@ -316,7 +316,13 @@ SUCCEEDED and left no verdict label is the same stall reached
 differently (PR #561: a reviewer guard-skipped by a pause) and gets
 the same refire. The reviewer may have decided and failed only to
 label, and one duplicate review then costs minutes, where the read
-that would save it costs a BDFL wake.
+that would save it costs a BDFL wake. A `changes-requested` label
+does not clear it either when it is an earlier round's: the fix
+pushed into a pause got two green review runs and no session, and
+the label kept PR #2110 its author's for seven days (#2118). The
+sweep asks `verdict-stands` whether the verdict's stamp covers the
+head, the question the review run itself asks before it starts, and
+refires only when it does not.
 
 A fifth signature is machine-owned and needs no sweep: an
 `agent-review.yml` change landing on main leaves every open PR with a

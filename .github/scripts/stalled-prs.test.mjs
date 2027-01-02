@@ -8,7 +8,7 @@
 // classify() is pure by construction (no network, no clock) precisely so these
 // can exist. A detector nobody can make fire is decoration.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 
 const scriptsDir = new URL(".", import.meta.url).pathname;
@@ -432,6 +432,36 @@ test("needs-bdfl has no mechanical rescue: the fix is judgement", () => {
   assert.equal(plan, null);
 });
 
+// #2118: changes-requested from an earlier round says nothing about a head
+// pushed since. PR #2110's fix was pushed five minutes into pause #2111, both
+// review runs on it ended green at the guard with no session, and the label
+// kept the PR its author's for seven days. `covered` is verdict_covers(), the
+// stamp's answer; its own tests are below, against the real verdict-stands.
+test("PR #2110: a green review under a verdict that covers an earlier diff is refired", () => {
+  const { found, plan } = planFor(returned(), { covered: false });
+  assert.equal(found.kind, "verdict-missing");
+  assert.match(found.detail, /changes-requested verdict covers an earlier diff/);
+  assert.deepEqual(plan.argv, [["gh", "pr", "close", "1777"], ["gh", "pr", "reopen", "1777"]]);
+});
+
+test("an uncovered head under .claude/ is the reviewer's move first, not the BDFL's", () => {
+  assert.equal(classify(returned(), NOW, { ...CLAUDE_FILES, covered: false }).kind, "verdict-missing");
+});
+
+test("a returned PR whose verdict covers its head is still its author's", () => {
+  assert.equal(classify(returned(), NOW, { covered: true }), null);
+  assert.equal(classify(returned(), NOW, { ...CLAUDE_FILES, covered: true }).kind, "needs-bdfl");
+});
+
+test("a returned PR whose stamp did not read stays its author's: no refire on a guess", () => {
+  assert.equal(classify(returned(), NOW, { covered: null }), null);
+});
+
+test("an uncovered head whose review job was skipped is not refired: reopen would skip it again", () => {
+  const skipped = returned({ statusCheckRollup: [...GREEN_GATES, review("SKIPPED")] });
+  assert.equal(classify(skipped, NOW, { covered: false }), null);
+});
+
 for (
   const [why, overrides] of [
     ["blocked-on-human is parked on purpose", { labels: [{ name: "blocked-on-human" }] }],
@@ -547,7 +577,7 @@ mod = importlib.util.module_from_spec(spec)
 loader.exec_module(mod)
 now = datetime.fromisoformat(sys.argv[2].replace("Z", "+00:00"))
 case = json.loads(sys.argv[3])
-found = mod.classify(case["pr"], now, case["required"], case.get("drift"), case.get("files"))
+found = mod.classify(case["pr"], now, case["required"], case.get("drift"), case.get("files"), case.get("covered"))
 print(json.dumps({"found": found, "plan": mod.plan(case["pr"], found, now, case.get("files"), case.get("approved_at"))}))
 `;
 
@@ -787,6 +817,77 @@ test("rescue() on a timeline that did not read holds, prints why, and returns", 
   assert.equal(printed.length, 1);
   assert.match(printed[0], /^ {8}held: the agent-approved label event did not read/);
   assert.match(printed[0], new RegExp(`merge-pr 377 --sha ${HEAD}`));
+});
+
+// verdict_covers() is the seam #2118 added: the real verdict-stands, a real
+// repository of three commits (base, the returned head, the fix), and a gh
+// that answers verdict-stands's one read. The stamp is the id verdict-stands
+// itself prints for the returned head, which is how post-verdict receives it
+// in the workflow, so no second copy of the digest lives here.
+const coversDriver = `
+import importlib.machinery, importlib.util, json, sys
+sys.path.insert(0, sys.argv[1])
+loader = importlib.machinery.SourceFileLoader("stalled_prs", sys.argv[1] + "/stalled-prs")
+spec = importlib.util.spec_from_loader("stalled_prs", loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+print(json.dumps([
+    mod.verdict_covers({"number": 2110, "baseRefOid": sys.argv[2], "headRefOid": head})
+    for head in sys.argv[3:]
+]))
+`;
+
+test("verdict_covers: the stamped head stands, the fix pushed after it does not, an absent head is unread", () => {
+  const repo = mkdtempSync(join(tmpdir(), "stalled-prs-repo-"));
+  const stub = mkdtempSync(join(tmpdir(), "stalled-prs-gh-"));
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args],
+      { cwd: repo, encoding: "utf8" },
+    ).trim();
+  git("init", "--quiet");
+  const commit = (text) => {
+    writeFileSync(join(repo, "file"), text);
+    git("add", "file");
+    git("commit", "--quiet", "--message", text.trim());
+    return git("rev-parse", "HEAD");
+  };
+  const [base, returnedHead, fix] = ["base\n", "round one\n", "the fix\n"].map(commit);
+
+  const thread = (comments) =>
+    writeFileSync(
+      join(stub, "pr.json"),
+      JSON.stringify({ title: "t", body: "b", labels: [{ name: "changes-requested" }], comments }),
+    );
+  writeFileSync(join(stub, "gh"), `#!/bin/sh\ncat "${stub}/pr.json"\n`);
+  chmodSync(join(stub, "gh"), 0o755);
+  const env = { ...process.env, PATH: `${stub}:${process.env.PATH}` };
+
+  thread([]);
+  const printed = execFileSync(join(scriptsDir, "verdict-stands"), ["2110", base, returnedHead], {
+    cwd: repo,
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const id = printed.match(/^diff_id=([0-9a-f]{64})$/m)[1];
+  thread([
+    {
+      createdAt: "2026-12-07T18:59:20Z",
+      body:
+        `**FAIL.** One [must].\n\n<!-- verdict fail ${id} -->\n\n---\n_reviewer · [Claude Code](https://claude.ai/code)_`,
+    },
+  ]);
+
+  const absent = "0".repeat(40);
+  const run = spawnSync("python3", ["-c", coversDriver, scriptsDir, base, returnedHead, fix, absent], {
+    cwd: repo,
+    env,
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), [true, false, null]);
 });
 
 const requiredDriver = `
