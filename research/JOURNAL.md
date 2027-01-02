@@ -11796,6 +11796,9 @@ record.
   That rule's one Silesia read is rejected in S2-R64: a decode share of
   0.459 against the 0.5 bar, rung 1 held, because decode cost follows
   tokens and the gate reads literals, full record in its own entry.
+  A light context-mixing codec, candidate 6, is read from outside as a
+  ceiling in S2-A228: Kanzi `-l 8` clears the bar's size and rate on both
+  finals, full record in its own entry, and the route it opens is S1-P13.
   Ranked behind M9's #2124 and
   #2125 because release 0.1 waits on M9. **Not measured:** `-4` per file.
 - S2-A178 | ACCEPTED | Charter #2125 step 1, S2-R43's stage table re-read
@@ -15482,6 +15485,159 @@ record.
   final gain each input kind carries; blocks past 16 MiB; the finals in
   less memory than 1.5 GiB of tables; f32 arithmetic across platforms,
   which wiring would owe ADR-0024. `research/progress.jsonl` it513.
+- S2-A228 | ACCEPTED as a ceiling, no code | Charter #2131 candidate 6, a
+  light context-mixing codec read from outside: Kanzi's two such levels on
+  both finals. Hypothesis, and the rejection rule the 2027-01-02 direction
+  fixed before the read: `-l 8` or `-l 9` is at or under 90% of xz -9e's
+  size on each final (1.646156 b/B on Silesia, 1.263281 on Canterbury) at
+  1 MB/s or more both ways, or the class is a ceiling like S2-R58's and the
+  charter closes. **`-l 8` clears all six lines; `-l 9` misses Canterbury's
+  rate.** So the bar is reachable by a context-mixing model over every
+  byte, the class `-4` is in, and S1-P13 is the route. | Mechanism of the
+  read: Kanzi 2.6.0 at `89e968c3e6fb`, g++ 15.2.0, its Makefile with
+  `-march=native` taken out, as S2-R58's tools were built; `-j 4`, stdin to
+  stdout, default blocks (16 MiB at `-l 8`, 32 MiB at `-l 9`).
+  `field::measure_processes` driven by a scratch binary, deleted with its
+  one `pub` edit; one process at a time, every decode equal to its input.
+  Main `f494844`, AMD EPYC 7763, 4 logical cores, one timing per row. xz
+  5.8.3 reproduces S2-R58's Canterbury bytes; its Silesia bytes below are
+  S2-R58's, and its rates there were not read.
+
+  | final | row | bytes | b/B | vs the bar | vs xz -9e | encode MB/s | decode MB/s | peak MiB |
+  |---|---|---|---|---|---|---|---|---|
+  | Silesia | xz -9e | 48,456,100 | 1.829062 | | 0 | | | |
+  | Silesia | kanzi `-l 8` | 42,570,269 | **1.606891** | -2.39% | -12.15% | **4.675** | **4.590** | 939.5 |
+  | Silesia | kanzi `-l 9` | 40,785,632 | 1.539526 | -6.48% | -15.83% | 2.545 | 2.462 | 1,766.0 |
+  | Canterbury | xz -9e | 493,168 | 1.403645 | | 0 | 1.636 | 57.301 | 45.1 |
+  | Canterbury | kanzi `-l 8` | 417,536 | **1.188383** | -5.93% | -15.34% | **1.753** | **1.717** | 198.7 |
+  | Canterbury | kanzi `-l 9` | 412,480 | 1.173993 | -7.07% | -16.36% | 0.687 | 0.680 | 699.0 |
+
+  Three more Canterbury passes of `-l 8` read 1.769 to 1.777 and 1.736 to
+  1.748. Against `-4`'s published 1.527566 and 1.050719, `-l 8` is 5.19%
+  and 13.10% larger, `-l 9` 0.78% and 11.73%. Per Silesia file, against
+  `-4`'s bytes in S2-R56:
+
+  | file | `-l 8` | against `-4` | `-l 9` | against `-4` |
+  |---|---|---|---|---|
+  | dickens | 2,187,146 | -3.67% | 2,140,178 | -5.74% |
+  | mozilla | 13,017,355 | +8.98% | 12,315,588 | +3.10% |
+  | mr | 2,169,098 | +0.30% | 2,148,530 | -0.65% |
+  | nci | 1,485,508 | +10.87% | 1,396,026 | +4.20% |
+  | ooffice | 1,802,001 | -3.56% | 1,726,409 | -7.61% |
+  | osdb | 2,293,426 | +2.01% | 2,240,938 | -0.32% |
+  | reymont | 1,023,653 | +9.56% | 971,629 | +3.99% |
+  | samba | 3,340,686 | +0.85% | 3,189,018 | -3.73% |
+  | sao | 4,580,658 | +19.68% | 4,405,886 | +15.11% |
+  | webster | 6,527,499 | +0.04% | 6,180,027 | -5.28% |
+  | x-ray | 3,783,446 | +3.07% | 3,728,574 | +1.58% |
+  | xml | 359,793 | +0.44% | 342,829 | -4.29% |
+
+  The rate is the model's, not the threads': with one job `-l 8` encodes
+  `webster` at 290 ns a byte and `samba` at 230, `-l 9` at 387 and 337,
+  where the bar allows 1,000. On Canterbury the tables are the cost: the
+  3,721 bytes of `grammar.lsp` take `-l 8` 0.084 s and `-l 9` 0.277 s, and
+  11 times that is 0.92 of `-l 8`'s 1.60 s and 3.0 of `-l 9`'s 4.1 s
+  (arithmetic). The state table is sized by the block asked for, not the
+  bytes in it. |
+  What the model does per bit that `-4` does not, `-l 8`, read from
+  `src/entropy/TPAQPredictor.hpp`, `src/entropy/AdaptiveProbMap.hpp` and
+  `src/Global.hpp` at that commit, against `src/cm_path.rs` on main:
+
+  | per bit | kanzi `-l 8` | `-4` |
+  |---|---|---|
+  | contexts read | 6: orders 1, 2, 3, 4, one of order 6 (on binary, the oldest 12 bits of the last four bytes with the match length), one of high nibbles (on binary, the last byte with two older ones) | 20 hashed contexts and the `BitMix` walk |
+  | a context's slot | one byte, a bit history; a fixed table steps it, a second fixed table gives its logit | four bytes, a probability and a count, its step read by count |
+  | a collision | not detected | a 16-bit check in a 4-way set, claimed once a nibble |
+  | mixer | 8 `i32` inputs, the match model in two of them, no stretch | 43 `f64` inputs, stretched and linear |
+  | weight set picked by | the last one or two bytes and whether a match runs | match class, seen order, nibble |
+  | calibration | one interpolated table by node, skipped once an eighth of the bytes are 128 or more | five |
+  | arithmetic | integers throughout | IEEE `f64` basic operations |
+
+  It reads less, not the same things faster. S2-R62 dropped every one of
+  `-4`'s inputs and still decoded at 1.77 us a byte, so cutting `-4` down
+  does not arrive here: the literal walk, the mixer and the calibration it
+  kept are what this design does not have. `-l 9` adds a seventh context, a
+  calibration table by order 1, and tables four times the size. |
+  Its transforms are part of the size. `-l 8` runs `EXE+RLT+TEXT+UTF+DNA`
+  ahead of the model, and of those the bank has only `EXE`'s kind, BCJ for
+  x86. The finals again at the same 16 MiB blocks with the rest left out,
+  `-b 16m -t EXE -e TPAQ`, read after review found them 0.68% and 2.29%
+  larger; every decode equal to its input, AMD EPYC 9V45, 4 logical cores,
+  4 jobs, one process at a time, one timing each:
+
+  | final | bytes | against `-l 8` | b/B | vs the bar | vs xz -9e | against `-4` | encode MB/s | decode MB/s |
+  |---|---|---|---|---|---|---|---|---|
+  | Silesia | 42,860,177 | +0.68% | **1.617834** | -1.72% | -11.55% | +5.91% | 5.087 | 4.765 |
+  | Canterbury | 427,105 | +2.29% | **1.215618** | -3.77% | -13.40% | +15.69% | 2.128 | 2.108 |
+
+  All six lines still clear. `-l 8` itself reads 2.311 and 2.260 MB/s on
+  Canterbury on that CPU, so these rates do not compare with the EPYC
+  7763's above; the review's on an EPYC 7763 are 4.5 and 4.4 on Silesia,
+  1.64 and 1.60 on Canterbury. Without the other four transforms `dickens`
+  is 3.45% larger, `mozilla` 2.46% and `nci` 2.31%, and `xml` 2.38%,
+  `samba` 1.50% and `webster` 1.35% smaller. The local files' text sides
+  with `webster`, not `dickens`. They are 1 MiB each, real streams: the 12
+  of S2-A226's draw, all binary, and the first six of the same hash order
+  whose middle 1 MiB has no NUL byte and is UTF-8 but for under 76 bytes;
+  image 20261220.41.1, no corpus file among them:
+
+  | pool | TPAQ alone | with `EXE` | with `EXE+RLT` | `-l 8`, all transforms | `-4` | xz -9e |
+  |---|---|---|---|---|---|---|
+  | 12 binary | 2,797,552 | 2,707,220 | 2,674,388 | 2,674,400 | 2,473,709 | 2,930,328 |
+  | 6 text | 452,440 | 452,440 | 450,200 | 455,742 | 445,335 | 578,776 |
+
+  `EXE` takes 3.2% off the binary pool, 4.4% with `RLT`, which the bank
+  lacks; on the text pool `EXE` changes nothing and `RLT` takes 0.5%. The
+  other three make the text pool 1.2% larger than `EXE+RLT` leaves it, so
+  that pool does not stand for prose like `dickens`. The bar needs no
+  new transform; the size they buy is part of the price. | Verdict:
+  **accepted** as a ceiling: a design in this class holds the bar on both
+  finals with no transform the bank lacks, 1.72% of size to spare on
+  Silesia and 3.77% on Canterbury, at 4.4 and 1.6 times the rate on an
+  EPYC 7763. It says nothing yet about ours. | **Not measured:** xz -9e's
+  Silesia rates in this session; which of the four transforms moves which
+  file of the finals; the model behind the bank's other filters; which of the table's
+  rows buys the rate and which pays the size; other members of the class
+  (lpaq, zpaq, mcm).
+  `research/progress.jsonl` it521.
+- S1-P13 | LEAD | Charter #2131's recommended route for `-4`'s speed, after
+  S2-A228: a light context-mixing model in place of `Cm`'s at `-4`. Six or
+  seven hashed contexts and a match model, each context a one-byte bit
+  history, one integer mixer whose weights the last bytes select, one
+  calibration table. | Evidence: Kanzi `-l 8`, this shape, clears the bar
+  on both finals, where every cut of `-4`'s own model and both sorted
+  routes missed it. | Price: size. At Kanzi's figures without the
+  transforms the bank lacks `-4` grows 5.91% on Silesia and 15.69% on
+  Canterbury, 1.72% and 3.77% under the bar, and stays smaller than every
+  other row of both frontier tables. | Format cost: a new `Method` byte
+  with its own payload, a `FORMAT_VERSION` bump, an ADR, a golden fixture, and `Cm`'s
+  decode kept for every version the spec covers (ADR-0050). Integers
+  throughout meet ADR-0024 by construction, where `Cm` owes it an argument
+  per operation. Hard rule 2 holds as `Cm`'s does: one walk a declared
+  byte, under `MAX_OUTPUT_LEN`. Tables sized by the frame's declared
+  length, capped at `BLOCK_LEN`'s, keep a short frame from clearing memory
+  it cannot fill, the one cost that failed `-l 9`. Memory at a full frame
+  is about 225 MiB at Kanzi's sizes (128 of states, 64 of match table, 32
+  of small states and history, by its constructor), against 124 for
+  `Cm`'s (S2-A212). Four concurrent decodes hold about 900 MiB where `-4`'s
+  hold 563 (S2-A217), so decode memory rises about 1.6x; Kanzi's own
+  decode of `mozilla`, four blocks, peaks at 905. `-4`'s published 933.6 is
+  one process's peak, encode or decode, so it is not the figure to hold
+  this against. | SIMPLICITY cost: one model file smaller than `src/cm_path.rs`, no floating point, no
+  new filter. Once it is written at `-4` nothing writes `Cm`, and its
+  encoder goes; its decoder goes when an ADR retires the last version that
+  carries it. Beside `Cm` instead, as a fifth level, both stay. |
+  Provenance: a description, not a port. Kanzi is Apache-2.0 and its header
+  traces the predictor to Tangelo and paq8, so the two state tables are
+  derived here, not copied. | Slices, in order: (1) the walk, unwired, with
+  a rate driver for it in the bench crate, since no driver reads an unwired
+  walk: kept as the entry point if it runs under 1 us a byte on one core on
+  S2-A228's local files; (2) its constants and contexts on train; (3) both
+  finals once, size and both rates, against the bar; (4) the wiring. |
+  Stop rule: a slice 3 read over 1.646156 b/B on Silesia or 1.263281 on
+  Canterbury, or under 1 MB/s either way on either, ends the route and
+  closes the charter with `-4` kept as it is. | Rank: behind S1-P12's
+  slices, and no wiring before 0.1 (the 2027-01-02 direction on #2131).
 - S2-A223 | ACCEPTED, unwired | Charter #2128: which design opens SPEED's
   fast rungs, each candidate with the finals reading that would falsify it.
   Hypothesis: LZ under static entropy tables, priced here only on
