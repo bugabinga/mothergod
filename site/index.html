@@ -574,11 +574,11 @@ cargo build --release --bin mothergod</pre>
         </div>
         <div class="prose">
           <p>
-            On Silesia, <code>-4</code> writes 1.528 bits/byte at 0.182 MB/s and
-            reads it back at 0.364 MB/s, timed on another machine than the rates
+            On Silesia, <code>-4</code> writes 1.528 bits/byte at 0.150 MB/s and
+            reads it back at 0.293 MB/s, timed on another machine than the rates
             in the table below; on that machine,
-            <code>xz -9e</code> writes at 1.827 MB/s and reads at 116.252 MB/s.
-            <code>-4</code>'s memory peaks at 933.6 MiB there, against 568.1 MiB
+            <code>xz -9e</code> writes at 1.515 MB/s and reads at 91.257 MB/s.
+            <code>-4</code>'s memory peaks at 940.5 MiB there, against 568.1 MiB
             for <code>xz -9e</code>.
           </p>
           <p>
@@ -604,9 +604,9 @@ cargo build --release --bin mothergod</pre>
         </div>
         <div class="prose">
           <p>
-            On Silesia, <code>-2</code> writes 2.196 bits/byte at 4.709 MB/s and
-            <code>-1</code> writes 2.372 bits/byte at 6.729 MB/s, against the
-            default <code>-3</code>'s 1.985 bits/byte at 1.487 MB/s.
+            On Silesia, <code>-2</code> writes 2.196 bits/byte at 4.015 MB/s and
+            <code>-1</code> writes 2.372 bits/byte at 5.941 MB/s, against the
+            default <code>-3</code>'s 1.985 bits/byte at 1.338 MB/s.
             <code>zstd -6</code> still writes smaller files than <code
             >-1</code>, and faster: the levels shorten the wait, they do not
             make mothergod fast.
@@ -690,7 +690,7 @@ cargo build --release --bin mothergod</pre>
             </div>
             <p>
               The reports time mothergod one file at a time, with nothing else
-              running, on one CI machine (AMD EPYC 9V74 80-Core Processor, 4
+              running, on one CI machine (AMD EPYC 7763 64-Core Processor, 4
               logical cores), so each rate is comparable between files. A
               one-core machine encodes slower than these rates. These are
               single-run figures from one machine, not a cross-machine claim.
@@ -710,13 +710,13 @@ cargo build --release --bin mothergod</pre>
               <tbody>
                 <tr>
                   <th scope="row">Canterbury</th>
-                  <td>1.157</td>
-                  <td>37.400</td>
+                  <td>0.900</td>
+                  <td>33.709</td>
                 </tr>
                 <tr>
                   <th scope="row">Silesia</th>
-                  <td>1.487</td>
-                  <td>48.494</td>
+                  <td>1.338</td>
+                  <td>42.861</td>
                 </tr>
               </tbody>
             </table>
@@ -724,10 +724,10 @@ cargo build --release --bin mothergod</pre>
               Silesia's 212 MB took about two minutes to compress and about four
               seconds to read back. Encoding carries the optimal parse, so it
               runs about thirty times slower than decoding. In the same run,
-              <code>xz -9e</code> encoded Silesia at 1.668 MB/s and decoded it
-              at 110.925 MB/s, faster to encode and more than twice as fast to
+              <code>xz -9e</code> encoded Silesia at 1.893 MB/s and decoded it
+              at 104.584 MB/s, faster to encode and more than twice as fast to
               decode. Memory is the second price: peak memory on Silesia was
-              897.5 MiB, against 567.8 MiB for
+              890.8 MiB, against 567.9 MiB for
               <code>xz -9e</code>.
             </p>
             <p>
@@ -744,7 +744,7 @@ cargo build --release --bin mothergod</pre>
               Silesia is open-ended research with no date attached. An aggregate
               is total bytes over total time, so it is not a typical file:
               per-file decode rates in the reports run from
-              <span class="rate">1.7 to 204.2 MB/s</span>.
+              <span class="rate">1.5 to 179.6 MB/s</span>.
             </p>
             <p class="small-print">
               The first release waits until the default level encodes and
