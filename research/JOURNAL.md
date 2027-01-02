@@ -15653,6 +15653,47 @@ record.
   met; a bounded-memory decode, ours holding the whole output; 32-bit and
   big-endian hosts; the whole table on any CPU but this one; gzip, xz and
   zstd levels absent from the table. `research/progress.jsonl` it514 and it515.
+  **Addendum, 2027-01-02: Canterbury is read, and R1 holds there too**
+  (#2381). D's command unchanged at `243fc16`, the corpus's 11 files at
+  the `bench/corpus.toml` pin, 2,810,784 bytes, each process alone, stdin
+  to stdout, one encode and the quickest of three decodes a file, every
+  decode equal to its file; Intel Xeon 6975P-C, 4 logical cores on 2
+  physical, rustc 1.101.0, xz 5.8.3, zstd 1.6.0, `-3` from main at
+  `dc8d05f`:
+
+  | row | bytes | b/B | encode MB/s | decode MB/s |
+  |---|---|---|---|---|
+  | D | 471,455 | **1.341846** | 1.290 | 184.4 |
+  | `mothergod -3` | 475,401 | 1.353077 | 1.271 | 52.3 |
+  | xz -9e | 493,168 | 1.403645 | 1.900 | 94.0 |
+  | zstd -19 | 516,247 | 1.469332 | 2.486 | 181.3 |
+
+  D is 8.68% under zstd -19, at **0.68** of xz -9e's encode rate and
+  **1.96** of its decode rate, 1.82 with the check value (arithmetic, the
+  401 MB/s above). Two more timing passes read 0.68 and 0.68, 1.97 and
+  2.00. Without `kennedy.xls`, where D is 57.93% under zstd -19, it is
+  still 1.60% under.
+  Against `-3` D is 0.83% smaller, and the sign follows length: the six
+  files over 100 KB shrink, 0.23% to 7.79%, and the five under 40 KB grow:
+
+  | file | length | D bytes | against `-3` |
+  |---|---|---|---|
+  | `sum` | 38,240 | 10,953 | +2.84% |
+  | `cp.html` | 24,603 | 7,698 | +1.66% |
+  | `fields.c` | 11,150 | 3,169 | +5.18% |
+  | `xargs.1` | 4,227 | 1,953 | +11.35% |
+  | `grammar.lsp` | 3,721 | 1,417 | +14.37% |
+
+  Together those five are 961 bytes larger, 3.97%; that the tables'
+  headers are the cause is not measured. D's frame header is 6 bytes
+  shorter than the crate's would be (S2-A224), 66 bytes over the corpus.
+  **Encode is the line slice 3 can lose here.** D encodes Canterbury about
+  as fast as `-3` does, 1.01 of it, and S2-A224's parse runs at 0.58 of
+  this one's. If the parse were all of the encode time, that is 0.39 of
+  xz -9e's rate in this session, and 0.33 scaled from `-3`'s published
+  0.566 (arithmetic), against the bar's 0.5. The parse's share of the time
+  is not measured, and whatever else the encode spends raises both.
+  `research/progress.jsonl` it517.
 - S2-A224 | ACCEPTED, unwired | S1-P12 slice 2: the parse of the static-table
   format priced by its own tables, in `src/`. Hypothesis: the prototype's
   forward DP (S2-A223), ported, brings the format's train mean under `-3`'s.
