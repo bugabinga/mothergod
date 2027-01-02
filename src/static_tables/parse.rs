@@ -1,0 +1,537 @@
+//! The parse [`super::encode`] codes: a forward dynamic program over every
+//! match a binary tree finds, priced by the tables the block format itself
+//! would write (`research/JOURNAL.md` S2-A223, S2-A224).
+//!
+//! `data` is parsed in segments of [`SEGMENT_LEN`] bytes, each in passes: a
+//! pass finds the cheapest path under some prices, and the statistics of
+//! that path are the prices of the next.
+//!
+//! Prices made this way confirm themselves. A path of literals leaves the
+//! copy tables empty and so copies dear, and a path of short copies leaves
+//! literals dear; whichever a segment starts from it can stay in, and hand
+//! on to the next. So every segment starts from several prices, refines the
+//! best of their paths, and keeps the one its own tables code smallest.
+
+use super::{
+    LEN_TABLES, LOW_BITS, LiteralTables, MAX_RUN, MIN_COPY_LEN, OFFSET_TABLES, RUN_TABLES,
+    Sequence, SequenceCounts, code_sequences, huffman, length_bucket, literal_context,
+    literal_positions, split_distance, tans,
+};
+use crate::bittree::ALPHABET;
+use crate::lz::{BinaryTreeMatchFinder, Distance, Reach, RepCache, RepSlot, suffix_common_len};
+
+/// Bytes priced by one set of statistics.
+const SEGMENT_LEN: usize = 256 * 1024;
+
+/// Starts whose paths are refined by a second pass, the cheapest ones. Not
+/// the cheapest alone, because the prices that start best need not be the
+/// ones that settle best (`research/JOURNAL.md` S2-A224).
+const REFINED_STARTS: usize = 2;
+
+/// Candidates the match finder visits a position.
+const MAX_TREE_DEPTH: usize = 96;
+
+/// A match this long is taken without pricing the positions it covers, and
+/// the match finder compares no further.
+const NICE_LEN: usize = 384;
+
+/// Up to this length a match is priced at every length it could be cut to;
+/// past it only whole and cut short of [`SHORT_CUT`].
+const EVERY_CUT: usize = 128;
+const SHORT_CUT: usize = 20;
+
+/// A price in units of `1 / BIT` bits. Integers, because a segment's sum is
+/// millions of bits and an `f32` of that size no longer holds a fraction.
+type Price = u32;
+const BIT: Price = 256;
+
+/// The dearest symbol, in bits: one a table holds next to no count for.
+const DEAREST_BITS: f64 = 16.0;
+// A position kept costs at most the literals up to it, each under 32 bits:
+// its byte, and a run one longer, whose symbol may change and whose raw bits
+// grow by one at most.
+const _: () = assert!(
+    UNSEEN_LITERAL_BITS + 16 + 1 < 32 && SEGMENT_LEN as u64 * 32 * (BIT as u64) <= 1 << 31,
+    "no path through a segment overflows its price"
+);
+
+/// The price of a byte its literal table holds no code for, in bits: past
+/// the longest code, because using it costs the table a code too.
+const UNSEEN_LITERAL_BITS: Price = huffman::MAX_CODE_BITS + 3;
+
+/// What an offset, run or length symbol counts beyond its occurrences, so
+/// one the last pass never used still has a price.
+const SYMBOL_PAD: f64 = 0.3;
+
+/// The flat prices of a sequence's symbols that every segment starts from,
+/// beside the prices of the segment before: dear enough that data with
+/// nothing to copy stays literals, and cheap enough that short copies which
+/// only pay together are found.
+const FLAT_STARTS: [Price; 2] = [BIT * 45 / 8, BIT * 2];
+
+type SymbolPrices = [Price; tans::SYMBOLS];
+
+fn symbol_prices(counts: &tans::Counts) -> SymbolPrices {
+    let total: f64 = counts.iter().map(|&n| f64::from(n) + SYMBOL_PAD).sum();
+    counts.map(|n| {
+        let bits = crate::surprisal((f64::from(n) + SYMBOL_PAD) / total).min(DEAREST_BITS);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "0 to DEAREST_BITS bits"
+        )]
+        let price = (bits * f64::from(BIT)).round() as Price;
+        price
+    })
+}
+
+fn literal_prices(lengths: &huffman::Lengths) -> [Price; ALPHABET] {
+    lengths.map(|len| match len {
+        0 => UNSEEN_LITERAL_BITS * BIT,
+        len => u32::from(len) * BIT,
+    })
+}
+
+/// What every occurrence in `counts` costs together.
+fn total(counts: &[tans::Counts], prices: &[SymbolPrices]) -> u64 {
+    let counts = counts.iter().flatten();
+    counts
+        .zip(prices.iter().flatten())
+        .map(|(&count, &price)| u64::from(count) * u64::from(price))
+        .sum()
+}
+
+/// What each choice costs.
+#[derive(Clone)]
+struct Prices {
+    lag: usize,
+    of_context: [u8; ALPHABET],
+    literals: Vec<[Price; ALPHABET]>,
+    runs: [SymbolPrices; RUN_TABLES],
+    offsets: [SymbolPrices; OFFSET_TABLES],
+    lens: [SymbolPrices; LEN_TABLES],
+    lows: SymbolPrices,
+}
+
+/// Under each length table, what a copy of each length up to [`EVERY_CUT`]
+/// costs past its offset: its length, and the empty run after it.
+type CopyPrices = [[Price; EVERY_CUT + 1]; LEN_TABLES];
+
+impl Prices {
+    /// The prices `sequences` from `at` on, then `trailing` literals, set
+    /// for themselves, given the slots before; and what they cost at them,
+    /// the literal tables included.
+    fn of_path(
+        data: &[u8],
+        at: usize,
+        sequences: &[Sequence],
+        trailing: usize,
+        reps: RepCache,
+    ) -> (Self, u64) {
+        let (coded, _) = code_sequences(sequences, reps);
+        let counts = SequenceCounts::new(&coded);
+        let positions = literal_positions(at, sequences, trailing);
+        let (lag, of_context, literals, literal_bits) =
+            match LiteralTables::shortest(data, &positions) {
+                Some(tables) => (
+                    tables.lag,
+                    tables.of_context,
+                    tables.lengths.iter().map(literal_prices).collect(),
+                    tables.stream_bits,
+                ),
+                None => (
+                    1,
+                    [0; ALPHABET],
+                    vec![[UNSEEN_LITERAL_BITS * BIT; ALPHABET]],
+                    0,
+                ),
+            };
+        let prices = Self {
+            lag,
+            of_context,
+            literals,
+            runs: counts.runs.each_ref().map(symbol_prices),
+            offsets: counts.offsets.each_ref().map(symbol_prices),
+            lens: counts.lens.each_ref().map(symbol_prices),
+            lows: symbol_prices(&counts.lows),
+        };
+        let raw_bits: u64 = coded
+            .iter()
+            .flat_map(|sequence| [sequence.run, sequence.offset, sequence.len])
+            .map(|bucket| u64::from(bucket.extra_bits))
+            .sum();
+        let cost = (literal_bits + raw_bits) * u64::from(BIT)
+            + total(&counts.runs, &prices.runs)
+            + total(&counts.offsets, &prices.offsets)
+            + total(&counts.lens, &prices.lens)
+            + total(&[counts.lows], &[prices.lows]);
+        (prices, cost)
+    }
+
+    /// These literal prices, with every symbol of a sequence at `price`.
+    fn with_flat_sequences(&self, price: Price) -> Self {
+        Self {
+            runs: [[price; tans::SYMBOLS]; RUN_TABLES],
+            offsets: [[price; tans::SYMBOLS]; OFFSET_TABLES],
+            lens: [[price; tans::SYMBOLS]; LEN_TABLES],
+            lows: [LOW_BITS * BIT; tans::SYMBOLS],
+            ..self.clone()
+        }
+    }
+
+    /// The literal `data[at]`.
+    fn literal(&self, data: &[u8], at: usize) -> Price {
+        let table = self.of_context[literal_context(data, at, self.lag)];
+        self.literals[usize::from(table)][usize::from(data[at])]
+    }
+
+    /// A run of `literals`, one past [`MAX_RUN`] as the longest a sequence
+    /// holds.
+    fn run(&self, previous_len: u32, literals: usize) -> Price {
+        let run = u32::try_from(literals.min(MAX_RUN)).expect("at most MAX_RUN");
+        let bucket = length_bucket(run);
+        self.runs[super::run_context(previous_len)][usize::from(bucket.symbol)]
+            + bucket.extra_bits * BIT
+    }
+
+    /// A copy's length under length table `table`, and the empty run after
+    /// it.
+    fn len(&self, table: usize, len: u32) -> Price {
+        let bucket = length_bucket(len - MIN_COPY_LEN);
+        self.lens[table][usize::from(bucket.symbol)] + bucket.extra_bits * BIT + self.run(len, 0)
+    }
+
+    fn copies(&self) -> CopyPrices {
+        std::array::from_fn(|table| {
+            std::array::from_fn(|len| {
+                let len = u32::try_from(len).expect("at most EVERY_CUT");
+                self.len(table, len.max(MIN_COPY_LEN))
+            })
+        })
+    }
+
+    /// A distance no slot holds, under offset table `table`.
+    fn distance(&self, table: usize, distance: Distance) -> Price {
+        let (bucket, low) = split_distance(distance);
+        self.offsets[table][usize::from(bucket.symbol)]
+            + bucket.extra_bits * BIT
+            + low.map_or(0, |low| self.lows[usize::from(low)])
+    }
+}
+
+/// The cheapest way found to reach a position.
+#[derive(Clone, Copy)]
+struct Node {
+    /// Literals since the last copy.
+    run: usize,
+    /// The last copy's length, zero where there was none; its distance is
+    /// the first slot of `reps`.
+    last_len: u32,
+    last_was_slot: bool,
+    reps: RepCache,
+}
+
+/// Every match of a segment: those at its position `i` are
+/// `found[first[i]..first[i + 1]]`, each longer than the one before.
+#[derive(Default)]
+struct Matches {
+    found: Vec<(u32, Distance)>,
+    first: Vec<usize>,
+}
+
+impl Matches {
+    fn refill(&mut self, finder: &mut BinaryTreeMatchFinder<'_>, start: usize, end: usize) {
+        self.found.clear();
+        self.first.clear();
+        for i in start..end {
+            self.first.push(self.found.len());
+            finder.insert_and_visit(i, MAX_TREE_DEPTH, NICE_LEN, true, |len, distance| {
+                let len = u32::try_from(len).expect("at most NICE_LEN");
+                self.found.push((len, distance));
+            });
+        }
+        self.first.push(self.found.len());
+    }
+}
+
+/// The copies one distance offers at a position.
+struct Copies {
+    distance: Distance,
+    slot: Option<RepSlot>,
+    /// The shortest and the longest length to price.
+    from: usize,
+    to: usize,
+}
+
+/// A path through a segment.
+struct Path {
+    /// The first one's run includes the literals before the segment.
+    sequences: Vec<Sequence>,
+    /// Where the path ends.
+    last: Node,
+    /// The prices it sets for itself, and its cost at them.
+    prices: Prices,
+    cost: u64,
+}
+
+/// One segment of `data`.
+struct Segment<'a> {
+    data: &'a [u8],
+    start: usize,
+    end: usize,
+    /// Where the path before it ends.
+    first: Node,
+    matches: Matches,
+    /// One a position, and one past the last; and what each costs from the
+    /// segment's start, the run since its last copy included. Two vectors,
+    /// because most steps read the price of where they lead and stop there.
+    nodes: Vec<Node>,
+    costs: Vec<Price>,
+}
+
+impl<'a> Segment<'a> {
+    /// The empty segment before `data`.
+    fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            start: 0,
+            end: 0,
+            first: Node {
+                run: 0,
+                last_len: 0,
+                last_was_slot: false,
+                reps: RepCache::initial(),
+            },
+            matches: Matches::default(),
+            nodes: Vec::new(),
+            costs: Vec::new(),
+        }
+    }
+
+    /// Moves on to the next segment of `data`, whose matches `finder` finds;
+    /// false at the end.
+    fn advance(&mut self, finder: &mut BinaryTreeMatchFinder<'_>) -> bool {
+        self.start = self.end;
+        self.end = self.data.len().min(self.start + SEGMENT_LEN);
+        self.matches.refill(finder, self.start, self.end);
+        self.start < self.end
+    }
+
+    /// The cheapest path under `prices`.
+    fn pass(&mut self, prices: &Prices) -> Path {
+        let len = self.end - self.start;
+        let first = self.first;
+        self.nodes.clear();
+        self.nodes.resize(len + 1, first);
+        self.costs.clear();
+        self.costs.resize(len + 1, Price::MAX);
+        self.costs[0] = prices.run(first.last_len, first.run);
+        let copy_prices = prices.copies();
+        let mut i = 0;
+        while i < len {
+            // Reached: every step below relaxes the position it moves to.
+            let (node, cost) = (self.nodes[i], self.costs[i]);
+            let run = |literals| prices.run(node.last_len, literals);
+            let literal = prices.literal(self.data, self.start + i);
+            let after = cost + literal + run(node.run + 1) - run(node.run);
+            if after < self.costs[i + 1] {
+                self.costs[i + 1] = after;
+                self.nodes[i + 1] = Node {
+                    run: node.run + 1,
+                    ..node
+                };
+            }
+            let longest = self.copies(i, prices, &copy_prices);
+            i += if longest >= NICE_LEN { longest } else { 1 };
+        }
+
+        let sequences = self.sequences();
+        let last = self.nodes[len];
+        // The literals before the segment are not its own to price.
+        let mut own = sequences.clone();
+        let mut trailing = last.run;
+        match own.first_mut() {
+            Some(sequence) => sequence.literals -= first.run,
+            None => trailing -= first.run,
+        }
+        let (prices, cost) = Prices::of_path(self.data, self.start, &own, trailing, first.reps);
+        Path {
+            sequences,
+            last,
+            prices,
+            cost,
+        }
+    }
+
+    /// Prices every copy from position `i` and returns the longest one's
+    /// length.
+    fn copies(&mut self, i: usize, prices: &Prices, copy_prices: &CopyPrices) -> usize {
+        let node = self.nodes[i];
+        let at = self.start + i;
+        let data = self.data;
+        let room = self.end - at;
+        let common = |distance: Distance, known: usize| {
+            at.checked_sub(distance.get() as usize)
+                .map_or(0, |from| suffix_common_len(data, from, at, known, room))
+        };
+        let mut longest = 0;
+        for (index, slot) in RepSlot::ALL.into_iter().enumerate() {
+            let distance = node.reps.get(slot);
+            // The encoder names a distance by the first slot that holds it.
+            if RepSlot::ALL[..index]
+                .iter()
+                .any(|&nearer| node.reps.get(nearer) == distance)
+            {
+                continue;
+            }
+            let to = common(distance, 0);
+            let copies = Copies {
+                distance,
+                slot: Some(slot),
+                from: MIN_COPY_LEN as usize,
+                to,
+            };
+            self.relax(i, &copies, prices, copy_prices);
+            longest = longest.max(to);
+        }
+        let mut shorter = MIN_COPY_LEN as usize;
+        for index in self.matches.first[i]..self.matches.first[i + 1] {
+            let (len, distance) = self.matches.found[index];
+            let len = len as usize;
+            let to = if len == NICE_LEN {
+                common(distance, len.min(room))
+            } else {
+                len.min(room)
+            };
+            if to <= shorter {
+                continue;
+            }
+            if RepSlot::ALL
+                .iter()
+                .all(|&slot| node.reps.get(slot) != distance)
+            {
+                let copies = Copies {
+                    distance,
+                    slot: None,
+                    from: shorter + 1,
+                    to,
+                };
+                self.relax(i, &copies, prices, copy_prices);
+            }
+            longest = longest.max(to);
+            shorter = to;
+        }
+        longest
+    }
+
+    /// Prices `copies` from position `i`.
+    fn relax(&mut self, i: usize, copies: &Copies, prices: &Prices, copy_prices: &CopyPrices) {
+        let &Copies {
+            distance,
+            slot,
+            from,
+            to,
+        } = copies;
+        let node = self.nodes[i];
+        let offset_table = super::offset_context(u32::from(node.run > 0), node.last_was_slot);
+        let mut reps = node.reps;
+        let offset = if let Some(slot) = slot {
+            reps.promote(slot);
+            prices.offsets[offset_table][slot.index()]
+        } else {
+            reps.push_front(distance);
+            prices.distance(offset_table, distance)
+        };
+        let before = self.costs[i] + offset;
+        let after = Node {
+            run: 0,
+            last_len: 0,
+            last_was_slot: slot.is_some(),
+            reps,
+        };
+        let len_table = super::len_context(slot.is_some(), distance.get());
+        let cuts = if to > EVERY_CUT {
+            let last_len = u32::try_from(to).expect("at most SEGMENT_LEN");
+            let cost = before + prices.len(len_table, last_len);
+            if cost < self.costs[i + to] {
+                self.costs[i + to] = cost;
+                self.nodes[i + to] = Node { last_len, ..after };
+            }
+            from..SHORT_CUT
+        } else {
+            from..to + 1
+        };
+        if cuts.is_empty() {
+            return;
+        }
+        let reached = i + cuts.start..i + cuts.end;
+        let costs = self.costs[reached.clone()].iter_mut();
+        let steps = costs.zip(&mut self.nodes[reached]);
+        for ((len, price), (cost, node)) in (0u32..)
+            .zip(&copy_prices[len_table])
+            .skip(cuts.start)
+            .zip(steps)
+        {
+            if before + price < *cost {
+                *cost = before + price;
+                *node = Node {
+                    last_len: len,
+                    ..after
+                };
+            }
+        }
+    }
+
+    /// The sequences on the path to the segment's end.
+    fn sequences(&self) -> Vec<Sequence> {
+        let mut sequences = Vec::new();
+        let mut i = self.nodes.len() - 1;
+        // A run that reaches the segment's start has no copy before it here.
+        while self.nodes[i].run < i {
+            i -= self.nodes[i].run;
+            let copy = self.nodes[i];
+            i -= copy.last_len as usize;
+            sequences.push(Sequence {
+                literals: self.nodes[i].run,
+                len: copy.last_len,
+                distance: copy.reps.get(RepSlot::First),
+            });
+        }
+        sequences.reverse();
+        sequences
+    }
+}
+
+/// `data` as sequences; the literals after the last copy are left out.
+pub(super) fn parse(data: &[u8]) -> Vec<Sequence> {
+    let mut finder = BinaryTreeMatchFinder::new(data, Reach::Far.window());
+    let mut segment = Segment::new(data);
+    let mut parsed = Vec::new();
+    let mut before: Option<Prices> = None;
+    while segment.advance(&mut finder) {
+        let (start, len) = (segment.start, segment.end - segment.start);
+        let (literals, _) = Prices::of_path(data, start, &[], len, segment.first.reps);
+        let mut paths: Vec<Path> = before
+            .into_iter()
+            .chain(FLAT_STARTS.map(|price| literals.with_flat_sequences(price)))
+            .map(|prices| segment.pass(&prices))
+            .collect();
+        paths.sort_by_key(|path| path.cost);
+        paths.truncate(REFINED_STARTS);
+        for start in 0..paths.len() {
+            let refined = segment.pass(&paths[start].prices);
+            paths.push(refined);
+        }
+        let mut best = paths
+            .into_iter()
+            .min_by_key(|path| path.cost)
+            .expect("there are flat starts");
+        segment.first = best.last;
+        before = Some(best.prices);
+        parsed.append(&mut best.sequences);
+    }
+    parsed
+}
+
+#[cfg(test)]
+mod tests;

@@ -56,11 +56,12 @@
 //! their own table and not raw.
 
 mod huffman;
+mod parse;
 mod tans;
 
 use crate::bittree::ALPHABET;
 use crate::coder::raw::{BitWriter, BufferedReader, REFILL_BITS};
-use crate::lz::{self, Distance, Reach, RepCache, RepSlot, Token};
+use crate::lz::{Distance, RepCache, RepSlot};
 use crate::{Error, try_filled_vec};
 
 /// The most bytes one stream decodes to: the length [`crate::compress`]
@@ -263,39 +264,8 @@ struct Sequence {
     distance: Distance,
 }
 
-/// `tokens` as sequences; the literals after the last copy are left out.
-fn sequences(tokens: &[Token]) -> Vec<Sequence> {
-    let mut reps = RepCache::initial();
-    let mut literals = 0;
-    let mut sequences = Vec::new();
-    for token in tokens {
-        let (len, distance) = match *token {
-            Token::Literal(_) => {
-                literals += 1;
-                continue;
-            }
-            Token::Match { len, distance } => {
-                reps.push_front(distance);
-                (len, distance)
-            }
-            Token::Rep { len, slot } => {
-                let distance = reps.get(slot);
-                reps.promote(slot);
-                (len, distance)
-            }
-        };
-        sequences.push(Sequence {
-            literals,
-            len,
-            distance,
-        });
-        literals = 0;
-    }
-    sequences
-}
-
-/// Encodes `data` to the stream [`decode`] reads, under the far parse of
-/// `Method::Lz`. An empty `data` is an empty stream.
+/// Encodes `data` to the stream [`decode`] reads, under a parse priced by
+/// this format's own tables (`parse`). An empty `data` is an empty stream.
 ///
 /// # Panics
 ///
@@ -306,8 +276,7 @@ pub fn encode(data: &[u8]) -> Vec<u8> {
         data.len() <= MAX_OUTPUT_LEN as usize,
         "a stream holds at most MAX_OUTPUT_LEN bytes"
     );
-    let tokens = lz::parse_rounds(data, Reach::Far, lz::DP_ROUNDS);
-    encode_sequences(data, sequences(&tokens))
+    encode_sequences(data, parse::parse(data))
 }
 
 /// Cuts `sequences`, and the literals of `data` past them, into blocks.
@@ -371,14 +340,8 @@ impl StreamEncoder<'_> {
     /// Writes the next block: `sequences`, then `trailing` literals.
     fn block(&mut self, sequences: &[Sequence], trailing: usize) {
         let start = self.at;
-        let mut at = start;
-        let mut literals = Vec::new();
-        for sequence in sequences {
-            literals.extend(at..at + sequence.literals);
-            at += sequence.literals + sequence.len as usize;
-        }
-        literals.extend(at..at + trailing);
-        self.at = at + trailing;
+        let literals = literal_positions(start, sequences, trailing);
+        self.at = start + covered(sequences) + trailing;
 
         let (coded, reps) = code_sequences(sequences, self.reps);
         let (lag, literal_stream) = encode_literals(self.data, &literals);
@@ -414,6 +377,39 @@ impl StreamEncoder<'_> {
     }
 }
 
+/// Bytes `sequences` write.
+fn covered(sequences: &[Sequence]) -> usize {
+    sequences
+        .iter()
+        .map(|sequence| sequence.literals + sequence.len as usize)
+        .sum()
+}
+
+/// Where the literals of `sequences` and the `trailing` ones after them lie,
+/// the first sequence starting at `at`.
+fn literal_positions(mut at: usize, sequences: &[Sequence], trailing: usize) -> Vec<usize> {
+    let mut positions = Vec::new();
+    for sequence in sequences {
+        positions.extend(at..at + sequence.literals);
+        at += sequence.literals + sequence.len as usize;
+    }
+    positions.extend(at..at + trailing);
+    positions
+}
+
+/// A distance no slot holds, as its offset symbol and raw bits, and its low
+/// bits where they code by table.
+fn split_distance(distance: Distance) -> (Bucket, Option<u8>) {
+    let mut offset = offset_bucket(distance);
+    if offset.extra_bits < LOW_FROM {
+        return (offset, None);
+    }
+    let low = offset.extra & ((1 << LOW_BITS) - 1);
+    offset.extra >>= LOW_BITS;
+    offset.extra_bits -= LOW_BITS;
+    (offset, Some(u8::try_from(low).expect("LOW_BITS bits")))
+}
+
 /// `sequences` as symbols, and the slots after them, given the slots before.
 fn code_sequences(sequences: &[Sequence], mut reps: RepCache) -> (Vec<CodedSequence>, RepCache) {
     let (mut previous_len, mut previous_was_slot) = (0, false);
@@ -424,24 +420,17 @@ fn code_sequences(sequences: &[Sequence], mut reps: RepCache) -> (Vec<CodedSeque
             let slot = RepSlot::ALL
                 .into_iter()
                 .find(|&slot| reps.get(slot) == sequence.distance);
-            let mut low = None;
-            let offset = if let Some(slot) = slot {
+            let (offset, low) = if let Some(slot) = slot {
                 reps.promote(slot);
-                Bucket {
+                let bucket = Bucket {
                     symbol: u8::try_from(slot.index()).expect("under REP_SLOTS"),
                     extra: 0,
                     extra_bits: 0,
-                }
+                };
+                (bucket, None)
             } else {
                 reps.push_front(sequence.distance);
-                let mut offset = offset_bucket(sequence.distance);
-                if offset.extra_bits >= LOW_FROM {
-                    let bits = offset.extra & ((1 << LOW_BITS) - 1);
-                    low = Some(u8::try_from(bits).expect("LOW_BITS bits"));
-                    offset.extra >>= LOW_BITS;
-                    offset.extra_bits -= LOW_BITS;
-                }
-                offset
+                split_distance(sequence.distance)
             };
             let coded = CodedSequence {
                 run: length_bucket(run),
@@ -459,33 +448,51 @@ fn code_sequences(sequences: &[Sequence], mut reps: RepCache) -> (Vec<CodedSeque
     (coded, reps)
 }
 
+/// How often each symbol occurs in each table of a sequence stream.
+struct SequenceCounts {
+    runs: [tans::Counts; RUN_TABLES],
+    offsets: [tans::Counts; OFFSET_TABLES],
+    lens: [tans::Counts; LEN_TABLES],
+    lows: tans::Counts,
+}
+
+impl SequenceCounts {
+    fn new(coded: &[CodedSequence]) -> Self {
+        const NONE: tans::Counts = [0; tans::SYMBOLS];
+        let mut counts = Self {
+            runs: [NONE; RUN_TABLES],
+            offsets: [NONE; OFFSET_TABLES],
+            lens: [NONE; LEN_TABLES],
+            lows: NONE,
+        };
+        for sequence in coded {
+            counts.runs[sequence.run_table][usize::from(sequence.run.symbol)] += 1;
+            counts.offsets[sequence.offset_table][usize::from(sequence.offset.symbol)] += 1;
+            counts.lens[sequence.len_table][usize::from(sequence.len.symbol)] += 1;
+            if let Some(low) = sequence.low {
+                counts.lows[usize::from(low)] += 1;
+            }
+        }
+        counts
+    }
+}
+
 /// The sequence stream of `coded`.
 fn encode_coded(coded: &[CodedSequence]) -> Vec<u8> {
     let mut out = BitWriter::new();
     if coded.is_empty() {
         return out.finish();
     }
-    let mut runs = [[0; tans::SYMBOLS]; RUN_TABLES];
-    let mut offsets = [[0; tans::SYMBOLS]; OFFSET_TABLES];
-    let mut lens = [[0; tans::SYMBOLS]; LEN_TABLES];
-    let mut lows = [0; tans::SYMBOLS];
-    for sequence in coded {
-        runs[sequence.run_table][usize::from(sequence.run.symbol)] += 1;
-        offsets[sequence.offset_table][usize::from(sequence.offset.symbol)] += 1;
-        lens[sequence.len_table][usize::from(sequence.len.symbol)] += 1;
-        if let Some(low) = sequence.low {
-            lows[usize::from(low)] += 1;
-        }
-    }
+    let counts = SequenceCounts::new(coded);
     let mut encoder = |counts: &tans::Counts| {
         let shares = tans::shares(counts);
         tans::write_shares(&mut out, &shares);
         tans::Encoder::new(&shares)
     };
-    let runs = runs.each_ref().map(&mut encoder);
-    let offsets = offsets.each_ref().map(&mut encoder);
-    let lens = lens.each_ref().map(&mut encoder);
-    let lows = encoder(&lows);
+    let runs = counts.runs.each_ref().map(&mut encoder);
+    let offsets = counts.offsets.each_ref().map(&mut encoder);
+    let lens = counts.lens.each_ref().map(&mut encoder);
+    let lows = encoder(&counts.lows);
 
     // Last sequence first, each one's fields in reverse of their reading
     // order, so the list read backwards is the stream.
@@ -522,13 +529,10 @@ fn literal_context(data: &[u8], at: usize, lag: usize) -> usize {
 /// The literal stream of the bytes of `data` at `positions` under the lag
 /// that makes it shortest, and that lag.
 fn encode_literals(data: &[u8], positions: &[usize]) -> (usize, Vec<u8>) {
-    if positions.is_empty() {
+    let Some(tables) = LiteralTables::shortest(data, positions) else {
         return (1, Vec::new());
-    }
-    let (lag, tables) = (1..=MAX_LAG)
-        .map(|lag| (lag, LiteralTables::new(data, positions, lag)))
-        .min_by_key(|(_, tables)| tables.stream_bits)
-        .expect("there is a lag to try");
+    };
+    let lag = tables.lag;
     let mut out = tables.header;
     let codes: Vec<_> = tables.lengths.iter().map(huffman::codes).collect();
     for &at in positions {
@@ -542,6 +546,7 @@ fn encode_literals(data: &[u8], positions: &[usize]) -> (usize, Vec<u8>) {
 
 /// The literal tables of a block under one lag.
 struct LiteralTables {
+    lag: usize,
     of_context: [u8; ALPHABET],
     lengths: Vec<huffman::Lengths>,
     /// The stream up to its first literal.
@@ -551,6 +556,17 @@ struct LiteralTables {
 }
 
 impl LiteralTables {
+    /// The tables under the lag that makes the stream shortest; none where
+    /// there is no literal to count.
+    fn shortest(data: &[u8], positions: &[usize]) -> Option<Self> {
+        if positions.is_empty() {
+            return None;
+        }
+        (1..=MAX_LAG)
+            .map(|lag| Self::new(data, positions, lag))
+            .min_by_key(|tables| tables.stream_bits)
+    }
+
     fn new(data: &[u8], positions: &[usize], lag: usize) -> Self {
         let mut counts = vec![[0; ALPHABET]; ALPHABET];
         for &at in positions {
@@ -575,6 +591,7 @@ impl LiteralTables {
             body_bits += huffman::coded_bits(counts, lengths);
         }
         Self {
+            lag,
             of_context,
             lengths,
             stream_bits: header.bit_len() + body_bits,
@@ -591,19 +608,98 @@ const TABLE_BYTE_BITS: f64 = 4.0;
 /// Tables [`group`] may hold before it must merge the next context into one.
 const OPEN_GROUPS: usize = 32;
 
-/// Estimated bits to code `counts` under a table of their own, the table
-/// included.
-fn table_cost(counts: &huffman::Counts) -> f64 {
-    let total = f64::from(counts.iter().sum::<u32>());
-    counts
-        .iter()
-        .filter(|&&count| count > 0)
-        .map(|&count| {
-            let count = f64::from(count);
-            count * crate::surprisal(count / total) + TABLE_BYTE_BITS
-        })
-        .sum::<f64>()
-        + TABLE_BITS
+/// Estimates what literal tables cost. `count` occurrences among `total`
+/// take `count * log2(total / count)` bits, so a table takes
+/// `weight(total)` less the sum of its bytes' `weight(count)`, and moving a
+/// few counts moves only their terms.
+struct TableCosts {
+    /// `n * log2(n)` for the counts met most.
+    weights: Vec<f64>,
+}
+
+impl TableCosts {
+    /// Counts held in `weights`.
+    const HELD: u32 = 1 << 12;
+
+    fn new() -> Self {
+        Self {
+            weights: (0..Self::HELD).map(Self::compute).collect(),
+        }
+    }
+
+    fn compute(count: u32) -> f64 {
+        if count == 0 {
+            return 0.0;
+        }
+        let count = f64::from(count);
+        -count * crate::surprisal(count)
+    }
+
+    fn weight(&self, count: u32) -> f64 {
+        match self.weights.get(count as usize) {
+            Some(&weight) => weight,
+            None => Self::compute(count),
+        }
+    }
+
+    /// A table of `context` alone.
+    fn alone(&self, context: &ContextCounts) -> f64 {
+        let bytes: f64 = context
+            .bytes
+            .iter()
+            .map(|&(_, count)| TABLE_BYTE_BITS - self.weight(count))
+            .sum();
+        TABLE_BITS + self.weight(context.total) + bytes
+    }
+
+    /// What `group`'s table grows by when `context` joins it.
+    fn joining(&self, group: &Group, context: &ContextCounts) -> f64 {
+        let bytes: f64 = context
+            .bytes
+            .iter()
+            .map(|&(byte, count)| {
+                let held = group.counts[byte];
+                let new = if held == 0 { TABLE_BYTE_BITS } else { 0.0 };
+                new + self.weight(held) - self.weight(held + count)
+            })
+            .sum();
+        self.weight(group.total + context.total) - self.weight(group.total) + bytes
+    }
+
+    /// What one table for `a` and `b` costs over one each.
+    fn merging(&self, a: &Group, b: &Group) -> f64 {
+        let bytes: f64 = a
+            .counts
+            .iter()
+            .zip(&b.counts)
+            .filter(|&(&a, &b)| a > 0 && b > 0)
+            .map(|(&a, &b)| self.weight(a) + self.weight(b) - self.weight(a + b) - TABLE_BYTE_BITS)
+            .sum();
+        self.weight(a.total + b.total) - self.weight(a.total) - self.weight(b.total) + bytes
+            - TABLE_BITS
+    }
+}
+
+/// How often each byte follows one context, the bytes that do alone.
+struct ContextCounts {
+    context: usize,
+    bytes: Vec<(usize, u32)>,
+    total: u32,
+}
+
+/// Contexts that share a table, as their counts together.
+struct Group {
+    counts: huffman::Counts,
+    total: u32,
+}
+
+impl Group {
+    fn add(&mut self, bytes: impl IntoIterator<Item = (usize, u32)>) {
+        for (byte, count) in bytes {
+            self.counts[byte] += count;
+            self.total += count;
+        }
+    }
 }
 
 /// Groups the contexts of `counts` that share a table: each group's counts,
@@ -613,69 +709,94 @@ fn table_cost(counts: &huffman::Counts) -> f64 {
 /// many are left. A context that never occurs is in group 0. Some context
 /// must occur.
 fn group(counts: &[huffman::Counts]) -> (Vec<huffman::Counts>, [u8; ALPHABET]) {
-    let merged = |a: &huffman::Counts, b: &huffman::Counts| -> huffman::Counts {
-        std::array::from_fn(|byte| a[byte] + b[byte])
-    };
-    let mut order: Vec<(u32, usize)> = counts
+    let costs = TableCosts::new();
+    let mut contexts: Vec<ContextCounts> = counts
         .iter()
         .enumerate()
-        .map(|(context, counts)| (counts.iter().sum(), context))
-        .filter(|&(total, _)| total > 0)
+        .map(|(context, counts)| {
+            let bytes: Vec<_> = counts
+                .iter()
+                .copied()
+                .enumerate()
+                .filter(|&(_, count)| count > 0)
+                .collect();
+            let total = bytes.iter().map(|&(_, count)| count).sum();
+            ContextCounts {
+                context,
+                bytes,
+                total,
+            }
+        })
+        .filter(|context| context.total > 0)
         .collect();
-    order.sort_by_key(|&(total, _)| std::cmp::Reverse(total));
-    let mut groups: Vec<(huffman::Counts, f64)> = Vec::new();
+    contexts.sort_by_key(|context| std::cmp::Reverse(context.total));
+    let mut groups: Vec<Group> = Vec::new();
     let mut of_context = [0usize; ALPHABET];
-    for (_, context) in order {
-        let counts = &counts[context];
-        let added =
-            |(group, cost): &(huffman::Counts, f64)| table_cost(&merged(group, counts)) - cost;
-        let alone = table_cost(counts);
+    for context in &contexts {
         let best = groups
             .iter()
-            .map(added)
+            .map(|group| costs.joining(group, context))
             .enumerate()
             .min_by(|(_, a), (_, b)| a.total_cmp(b));
-        of_context[context] = match best {
-            Some((group, added)) if added < alone || groups.len() >= OPEN_GROUPS => {
-                let both = merged(&groups[group].0, counts);
-                groups[group] = (both, table_cost(&both));
+        let joined = match best {
+            Some((group, added)) if added < costs.alone(context) || groups.len() >= OPEN_GROUPS => {
                 group
             }
             _ => {
-                groups.push((*counts, alone));
+                groups.push(Group {
+                    counts: [0; ALPHABET],
+                    total: 0,
+                });
                 groups.len() - 1
             }
         };
+        groups[joined].add(context.bytes.iter().copied());
+        of_context[context.context] = joined;
     }
+    // `growth[b][a]`, `a < b`: what merging the two would add. Groups keep
+    // their numbers until the end, so a merge makes one group's costs stale.
+    let mut growth: Vec<Vec<f64>> = groups
+        .iter()
+        .enumerate()
+        .map(|(b, group)| {
+            let before = groups[..b].iter();
+            before.map(|other| costs.merging(other, group)).collect()
+        })
+        .collect();
+    let mut live: Vec<usize> = (0..groups.len()).collect();
     loop {
-        let mut best = (f64::INFINITY, 0, 0);
-        for (b, (counts_b, cost_b)) in groups.iter().enumerate() {
-            for (a, (counts_a, cost_a)) in groups[..b].iter().enumerate() {
-                let added = table_cost(&merged(counts_a, counts_b)) - cost_a - cost_b;
-                if added < best.0 {
-                    best = (added, a, b);
-                }
-            }
-        }
-        let (added, a, b) = best;
-        if b == 0 || (added >= 0.0 && groups.len() <= MAX_LITERAL_TABLES) {
+        let pairs = live
+            .iter()
+            .enumerate()
+            .flat_map(|(end, &b)| live[..end].iter().map(move |&a| (a, b)));
+        let Some((a, b)) = pairs.min_by(|&(a, b), &(c, d)| growth[b][a].total_cmp(&growth[d][c]))
+        else {
+            break;
+        };
+        if growth[b][a] >= 0.0 && live.len() <= MAX_LITERAL_TABLES {
             break;
         }
-        let both = merged(&groups[a].0, &groups[b].0);
-        groups[a] = (both, table_cost(&both));
-        // The last group takes the freed place.
-        groups.swap_remove(b);
+        live.retain(|&group| group != b);
+        let counts = groups[b].counts;
+        groups[a].add(counts.into_iter().enumerate());
         for group in &mut of_context {
             if *group == b {
                 *group = a;
-            } else if *group == groups.len() {
-                *group = b;
             }
         }
+        for &other in live.iter().filter(|&&other| other != a) {
+            let (low, high) = (a.min(other), a.max(other));
+            growth[high][low] = costs.merging(&groups[low], &groups[high]);
+        }
     }
+    // A group merges into a lower one, so group 0 is live.
+    let number = |group| live.iter().position(|&kept| kept == group);
     (
-        groups.into_iter().map(|(counts, _)| counts).collect(),
-        of_context.map(|group| u8::try_from(group).expect("under MAX_LITERAL_TABLES")),
+        live.iter().map(|&group| groups[group].counts).collect(),
+        of_context.map(|group| {
+            let number = number(group).expect("a context is in a live group");
+            u8::try_from(number).expect("under MAX_LITERAL_TABLES")
+        }),
     )
 }
 

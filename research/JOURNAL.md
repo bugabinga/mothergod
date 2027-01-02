@@ -15653,15 +15653,83 @@ record.
   met; a bounded-memory decode, ours holding the whole output; 32-bit and
   big-endian hosts; the whole table on any CPU but this one; gzip, xz and
   zstd levels absent from the table. `research/progress.jsonl` it514 and it515.
+- S2-A224 | ACCEPTED, unwired | S1-P12 slice 2: the parse of the static-table
+  format priced by its own tables, in `src/`. Hypothesis: the prototype's
+  forward DP (S2-A223), ported, brings the format's train mean under `-3`'s.
+  It does, and not by the port: the prototype reads +0.008044 there. What
+  moved it is where the prices start. | Mechanism: a DP over 256 KiB segments
+  and every match a binary tree finds, a path's own statistics the prices of
+  the next pass. Such prices confirm themselves. The prototype took its first
+  ones from a lazy parse, whose short copies leave literal tables thin and
+  literals dear, so the next pass copies again: `entropy_ladder_h2`, which
+  has nothing to copy, reads 14,872 bytes, where zstd -19 reads 12,637.
+  Priced from the segment's literals it reads 12,666. In the port that one
+  change moves the train mean from +0.001789 to -0.120276 (14 bytes of frame,
+  6 under what the verdict charges). The trap has a second side. Started from
+  literals alone, 360 KB of a local x86 library's unwind table, pairs of
+  32-bit addresses, stayed literals at 4.75 b/B where short copies read 2.7,
+  each segment handing its prices to the next; whether it fell in turned on
+  the finder's depth, 64 against 96. So each segment starts from three sets,
+  the last segment's and its own literals with every sequence symbol at 5.6
+  bits and at 2, refines the best two once, and keeps the path that costs
+  least under its own tables. Refining only the best start costs 1.6% on that
+  library: the best first pass is not the one that settles best. | Also
+  found: the crate's finder drops a candidate's subtrees when it matches for
+  the nice length, 6.9% on a local XML file; the new parse keeps them, and
+  `-1` to `-4` do not, so their output is unchanged, checked by digest at
+  `-1`, `-2` and `-3`. | Measured on real streams in a `Method::Lz`-sized
+  frame, 20 bytes with the selector, every shortlisted filter tried,
+  50,000-byte cases, against `-3`'s frames and against slice 1's parse in the
+  same format:
+
+  | case | against `-3` | against slice 1 |
+  |---|---|---|
+  | `entropy_ladder_h1` | +0.012320 | -0.020000 |
+  | `entropy_ladder_h2` | -0.335520 | -0.367040 |
+  | `entropy_ladder_h4` | -0.295680 | -0.328320 |
+  | `entropy_ladder_h6` | -0.072960 | -0.079840 |
+  | `entropy_ladder_h8` | +0.000960 | 0 |
+  | `markov_h8_2_trap` | -0.334560 | -0.366720 |
+  | `json_records` | +0.049920 | -0.032160 |
+  | `base64_wrapped` | +0.075200 | +0.006240 |
+  | `interleaved_audio16` | +0.129280 | -0.119040 |
+  | `sqlite_like_records` | -0.174720 | -0.004000 |
+  | `x86_dense_code` | -0.358560 | -0.395200 |
+  | train mean | **-0.118575** | **-0.155098** |
+  | `access_log` (sealed) | +0.012640 | -0.020640 |
+  | `gradient_image` (sealed) | +0.161760 | -0.072960 |
+
+  Every constant was fixed on train and six local files that are no corpus
+  file (21.97 MB: x86 code, C headers, a database, CSV, XML help, vim's
+  manual), filters off: 4,286,942 bytes, against the prototype's 4,307,054
+  and `-3`'s 4,410,365. Sealed was read once after that. | Cost: encode only.
+  One thread codes those files at 1.22 MB/s against the prototype's 2.10, AMD
+  EPYC 9V74. The port was 0.84 on the x86 file before grouping literal
+  contexts counted only the bytes a context holds, and its pass tabulated a
+  copy's price by length. S2-A223 read the prototype at 1.04 of xz -9e's
+  encode rate on Silesia; scaled, this parse lands near 0.60 against the
+  bar's 0.5 (arithmetic, filters' share of the time left out). A second
+  refinement of both saves about 0.3% more of the local files, read with the
+  cheap start at one bit, for two more passes a segment. SIMPLICITY: 695
+  lines outside tests, 537 of them the parse, on `src/`'s 11,695. | Verdict:
+  **accepted** as this format's parse, smaller than slice 1's on nine of
+  eleven train cases and both sealed ones, equal on noise. It is no codec
+  acceptance: against `-3` both sealed cases grow, and
+  `research/corpus/POLICY.md` accepts no validation regression, so slice 3
+  needs a ruling or a smaller format. Nothing here was tuned on them. | **Not
+  measured:** Silesia and Canterbury, which slice 3 reads once; decode rate,
+  whose code is untouched but whose streams are not; encode memory.
+  `research/progress.jsonl` it516.
 - S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
   (S2-A223), wired at the default level first. Slices, in order: (1) the
   format and its decoder in `src/`, fuzzed and bounded, unwired, with the
   context lag, done 2027-01-01: `src/static_tables.rs`, its layout in the
-  module's docs until `docs/format/SPEC.md` takes it at slice 3, its parse
-  the crate's far one until slice 2; (2) the DP parse priced by its tables, and the train mean
-  brought under `-3`'s, where audio and Base64 still lose; (3) the wiring
-  at `-3`, `FORMAT_VERSION` bump and ADR, both finals read once against
-  M9's bar; (4) `-1` and `-2` on the `Fast` shape, whose first target is
+  module's docs until `docs/format/SPEC.md` takes it at slice 3; (2) the DP
+  parse priced by its tables, and the train mean brought under `-3`'s:
+  accepted, and both sealed cases still trail `-3`, full record in S2-A224's
+  own entry; (3) the wiring at `-3`, `FORMAT_VERSION` bump and ADR, both
+  finals read once against M9's bar, and a ruling on the sealed regression,
+  which `research/corpus/POLICY.md` refuses as it stands; (4) `-1` and `-2` on the `Fast` shape, whose first target is
   a filter choice cheap enough for a 1 MiB frame, fixed on train or local
   files: T1 is 0.50% over zstd -1 with filters off, and 2.41% under it at
   a thirty-third of the encode rate with them on (Xeon Platinum 8573C);

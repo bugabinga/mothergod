@@ -530,6 +530,37 @@ fn binary_tree_nice_len_stops_the_walk_after_the_first_long_candidate() {
     );
 }
 
+/// Ending a walk at a nice match without keeping what hangs below it loses
+/// those positions to every later one, which a repetitive file pays for in
+/// size alone (S2-A224).
+#[test]
+fn binary_tree_keeps_the_candidates_below_a_nice_match() {
+    const NICE_LEN: usize = 12;
+    let words = [
+        b"----apple",
+        b"----berry",
+        b"----cocoa",
+        b"----dates",
+        b"----elder",
+        b"----grape",
+    ];
+    let data: Vec<u8> = crate::test_support::Xorshift32::new(0x4EE9)
+        .take(300)
+        .flat_map(|state| *words[state as usize % words.len()])
+        .collect();
+    let mut finder = BinaryTreeMatchFinder::new(&data, WINDOW);
+    for i in 0..data.len() {
+        let mut lens = Vec::new();
+        finder.insert_and_visit(i, data.len(), NICE_LEN, true, |len, distance| {
+            assert!(match_len(&data, i, distance) >= len);
+            lens.push(len);
+        });
+        assert!(lens.is_sorted_by(|a, b| a < b), "position {i}: {lens:?}");
+        let longest = brute_force_best(&data, i).map(|(len, _)| len.min(NICE_LEN));
+        assert_eq!(lens.last().copied(), longest, "position {i}");
+    }
+}
+
 #[test]
 fn binary_tree_nice_len_caps_reported_length_when_true_match_is_longer() {
     // nice_len now bounds suffix_common_len's own scan (S2-A46), not
