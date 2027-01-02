@@ -704,10 +704,13 @@ mod tests {
     #[ignore = "hits the real network; run explicitly with `cargo test -- --ignored` to smoke-test corpus.toml's pins"]
     fn fetch_and_cache_smoke_tests_the_real_pins() {
         let manifest = parse_manifest(include_str!("../corpus.toml"));
-        let failed: Vec<String> = manifest
-            .iter()
-            .filter(|entry| ["xml", "cantrbry"].contains(&entry.name.as_str()))
-            .flat_map(|entry| {
+        let failed: Vec<String> = ["xml", "cantrbry"]
+            .into_iter()
+            .flat_map(|name| {
+                let entry = manifest
+                    .iter()
+                    .find(|entry| entry.name == name)
+                    .unwrap_or_else(|| panic!("corpus.toml has no {name:?} entry"));
                 failed_sources(entry, super::http_get, || {
                     std::thread::sleep(Duration::from_secs(60));
                 })
