@@ -19,12 +19,12 @@ file; download both into one directory and run `sha256sum -c` on it
 - Smaller files than `zstd -19`, on the held-out final corpora
   ([`bench/corpus.toml`](https://github.com/bugabinga/mothergod/blob/main/bench/corpus.toml),
   pinned by URL and SHA-256): it beats both `zstd -19` and `xz -9e` in
-  aggregate on Canterbury (1.353 bits/byte vs 1.470 and 1.404), and beats
-  `zstd -19` and trails `xz -9e` in aggregate on Silesia (1.985 vs 1.997 and
+  aggregate on Canterbury (1.337 bits/byte vs 1.470 and 1.404), and beats
+  `zstd -19` and trails `xz -9e` in aggregate on Silesia (1.908 vs 1.997 and
   1.829). Per-file tables and the reproduction command:
   [`docs/benchmarks/`](https://github.com/bugabinga/mothergod/tree/main/docs/benchmarks).
-- Faster when asked: against the default `-3`, on Silesia, `-2` writes 10.6%
-  more bytes and encodes about 3x faster, and `-1` writes 19.5% more and
+- Faster when asked: against the default `-3`, on Silesia, `-2` writes 15.1%
+  more bytes and encodes about 3x faster, and `-1` writes 24.4% more and
   encodes about 4x faster.
 - Damage is an error, never wrong bytes: a bit flip anywhere in a frame fails
   its CRC-32 before any of it is written, and truncated or hostile input gets
@@ -64,9 +64,9 @@ release.
   16 MiB. `FORMAT_VERSION` 17 to 18, ADR-0078 (#1790).
 - cli, library: `-4` (`Level::Extreme`) writes smaller files than `-3` on
   data a context model predicts well: it also codes every byte through one
-  context-mixing model and keeps that frame where it is smaller. As the
-  model stands after the three `-4` entries under Changed, `-4` is 23.0%
-  smaller than `-3` on the Silesia corpus and 22.2% smaller on Canterbury,
+  context-mixing model and keeps that frame where it is smaller. At
+  `FORMAT_VERSION` 31, `-4` is 19.9% smaller than `-3` on the Silesia corpus
+  and 21.4% smaller on Canterbury,
   smaller than any level of `gzip`, `zstd` or `xz` on both. The price is a
   slower encode and a far slower decode of the frames it changes; each
   finals report times both beside every level of the three, on one
