@@ -16250,9 +16250,11 @@ record.
   frame a file, its middle 1 MiB, so no long file outweighs the rest. No
   corpus file is in either. The pass rule was written before the check half
   was read: its interval under zero, and T1 then faster than gzip -1 and
-  smaller than zstd -1. Against no filter, 95% bootstrap over files:
+  smaller than zstd -1. Against no filter, 95% bootstrap over files; the last
+  column codes whole each filter on `select::pick`'s shortlist, and the
+  rule's choice, and keeps the smallest:
 
-  | check half | n | fixed rule | every shortlisted filter coded whole |
+  | check half | n | fixed rule | `select::pick`'s shortlist coded whole |
   |---|---|---|---|
   | all, 691,033,344 bytes | 2,032 | **-0.980%** [-1.210, -0.786] | -1.650% |
   | rule chose `Bcj` | 204 | -3.541% [-4.180, -2.910] | -3.921% |
@@ -16283,9 +16285,13 @@ record.
   Settings read on the tuning half and left: samples of 16 and 32 slices, a
   probe of 8, powers of two alone, a 1% or 3% margin, each within 0.25% of the
   size kept, in no order that follows their cost, because a few near-copies
-  decide it. Four slices are too few: one file grew 71%. A transpose
-  shortlisted by column entropy costs 0.19 of the encode to probe and saved
-  nothing in total there; 15 frames want one. |
+  decide it. Four slices are too few (`sample: 4`): one file grew 75%, and
+  with a 1% margin as well another grew 71%. A transpose shortlisted by column
+  entropy does not pay there, where 15 frames want one. Over seven widths
+  (`COL8`) the shortlist goes from 0.059 of the encode to 0.149, the choice
+  from 0.121 to 0.452, and the total is 0.10% larger than the rule's; over
+  fourteen (`COLS`), 0.308 and 0.608 for 0.02% off. Those shares are an AMD
+  EPYC 9V74's, on the check half. |
   What it leaves: reversal is most of the gap, 0.54% of the check half in
   small amounts over 857 frames. Sampled beside the others it takes 0.21% more
   off the tuning half and brings the choice to 0.37 of the encode: left out of
