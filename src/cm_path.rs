@@ -1263,7 +1263,8 @@ fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<C
     // 2^33, so the product is exact.
     let scores = codec::screen_scores(candidates, workers, |candidate| {
         let filtered = codec::apply_filter(candidate, data);
-        encode(&codec::screen_sample(&filtered)).len() as u64 * filtered.len() as u64
+        encode(&codec::screen_sample(&filtered, codec::SCREEN_SLICE_LEN)).len() as u64
+            * filtered.len() as u64
     });
     within_margin(&scores)
         .into_iter()

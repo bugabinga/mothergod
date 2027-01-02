@@ -60,9 +60,12 @@ mod parse;
 mod tans;
 
 use crate::bittree::ALPHABET;
+use crate::codec::{self, SCREEN_SLICES};
 use crate::coder::raw::{BitWriter, BufferedReader, REFILL_BITS};
+use crate::filters::select::Candidate;
 use crate::lz::{Distance, RepCache, RepSlot};
 use crate::{Error, try_filled_vec};
+use std::num::NonZeroUsize;
 
 /// The most bytes one stream decodes to: the length [`crate::compress`]
 /// cuts its blocks at. It bounds the decoder's memory, which holds the whole
@@ -277,6 +280,43 @@ pub fn encode(data: &[u8]) -> Vec<u8> {
         "a stream holds at most MAX_OUTPUT_LEN bytes"
     );
     encode_sequences(data, parse::parse(data))
+}
+
+/// Length of one of the slices [`screen`] samples of a filtered stream.
+const SCREEN_SLICE_LEN: usize = 8 * 1024;
+
+/// Input shorter than this skips [`screen`]: two samples, under which
+/// scoring every candidate costs a good part of coding it.
+const SCREEN_MIN_LEN: usize = 2 * SCREEN_SLICES * SCREEN_SLICE_LEN;
+
+/// The filters of `candidates` worth a whole [`encode`]: all of them on input
+/// shorter than `SCREEN_MIN_LEN`, else the one whose sample codes smallest,
+/// scaled to its whole stream, the first of equals. Up to `workers` candidates are scored at
+/// once, which moves no choice.
+///
+/// One is kept and no near-tie, unlike `cm_path`'s screen: the filters a
+/// sample cannot tell apart are mostly [`Candidate::Identity`] and
+/// [`Candidate::Reverse`], and whole codings of both buy little
+/// (`research/JOURNAL.md` S2-A227).
+#[must_use]
+pub fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<Candidate> {
+    if data.len() < SCREEN_MIN_LEN || candidates.len() < 2 {
+        return candidates.to_vec();
+    }
+    vec![codec::smallest_score(candidates, workers, |candidate| {
+        screen_score(data, candidate)
+    })]
+}
+
+/// What `candidate`'s filtered stream would code to, from a sample of it
+/// under a parse of one pass, scaled to the whole stream as `codec`'s screen
+/// scales its own: [`Candidate::Base64`] shortens the stream, so its sample
+/// covers more of the input.
+fn screen_score(data: &[u8], candidate: Candidate) -> u64 {
+    let filtered = codec::apply_filter(candidate, data);
+    let sample = codec::screen_sample(&filtered, SCREEN_SLICE_LEN);
+    let coded = encode_sequences(&sample, parse::parse_once(&sample));
+    coded.len() as u64 * filtered.len() as u64
 }
 
 /// Cuts `sequences`, and the literals of `data` past them, into blocks.
