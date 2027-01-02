@@ -15581,21 +15581,22 @@ record.
   whose middle 1 MiB has no NUL byte and is UTF-8 but for under 76 bytes;
   image 20261220.41.1, no corpus file among them:
 
-  | pool | TPAQ alone | with `EXE+RLT` | `-l 8`, all transforms | `-4` | xz -9e |
-  |---|---|---|---|---|---|
-  | 12 binary | 2,797,552 | 2,674,388 | 2,674,400 | 2,473,709 | 2,930,328 |
-  | 6 text | 452,440 | 450,200 | 455,742 | 445,335 | 578,776 |
+  | pool | TPAQ alone | with `EXE` | with `EXE+RLT` | `-l 8`, all transforms | `-4` | xz -9e |
+  |---|---|---|---|---|---|---|
+  | 12 binary | 2,797,552 | 2,707,220 | 2,674,388 | 2,674,400 | 2,473,709 | 2,930,328 |
+  | 6 text | 452,440 | 452,440 | 450,200 | 455,742 | 445,335 | 578,776 |
 
-  The executable filter takes 4.4% off the binary pool, and the bank has
-  BCJ for x86; its text and UTF transforms make the text pool 1.2% larger,
-  so that pool does not stand for prose like `dickens`. The bar needs no
+  `EXE` takes 3.2% off the binary pool, 4.4% with `RLT`, which the bank
+  lacks; on the text pool `EXE` changes nothing and `RLT` takes 0.5%. The
+  other three make the text pool 1.2% larger than `EXE+RLT` leaves it, so
+  that pool does not stand for prose like `dickens`. The bar needs no
   new transform; the size they buy is part of the price. | Verdict:
   **accepted** as a ceiling: a design in this class holds the bar on both
   finals with no transform the bank lacks, 1.72% of size to spare on
   Silesia and 3.77% on Canterbury, at 4.4 and 1.6 times the rate on an
   EPYC 7763. It says nothing yet about ours. | **Not measured:** xz -9e's
   Silesia rates in this session; which of the four transforms moves which
-  file; the model behind the bank's other filters; which of the table's
+  file of the finals; the model behind the bank's other filters; which of the table's
   rows buys the rate and which pays the size; other members of the class
   (lpaq, zpaq, mcm).
   `research/progress.jsonl` it521.
