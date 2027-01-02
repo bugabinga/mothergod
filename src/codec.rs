@@ -72,7 +72,7 @@ use crate::literal::Context;
 use crate::literal::bit_mix::BitMix;
 use crate::lz::{self, Reach, RepCache, RepSlot, Token};
 use crate::model::{Decisions, TREE_NODES};
-use crate::{Error, Level, fan_out, rejoin, try_with_capacity};
+use crate::{Error, Level, fan_out, map_ordered, rejoin, try_with_capacity};
 
 /// Largest output length [`decode`] accepts, checked before any
 /// allocation or decode work: `rust-craft`'s allocation-discipline
@@ -830,27 +830,10 @@ pub(crate) fn screen_scores(
     workers: NonZeroUsize,
     score: impl Fn(Candidate) -> u64 + Sync,
 ) -> Vec<(u64, usize)> {
-    let next = AtomicUsize::new(0);
-    let work = || -> Vec<(u64, usize)> {
-        let mut scored = Vec::new();
-        // Relaxed: the counter hands out each index once and orders nothing
-        // else.
-        loop {
-            let index = next.fetch_add(1, Ordering::Relaxed);
-            let Some(&candidate) = candidates.get(index) else {
-                break;
-            };
-            scored.push((score(candidate), index));
-        }
-        scored
-    };
-    let mut scored: Vec<(u64, usize)> =
-        thread::scope(|scope| fan_out(scope, workers.get().min(candidates.len()), work))
-            .into_iter()
-            .flatten()
-            .collect();
-    scored.sort_unstable_by_key(|&(_, index)| index);
-    scored
+    map_ordered(candidates, workers, |&candidate| score(candidate))
+        .into_iter()
+        .zip(0..)
+        .collect()
 }
 
 /// The winner among `candidates`: the first candidate in the list to reach

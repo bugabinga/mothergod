@@ -43,7 +43,10 @@ fn main() {
         frame_gen::preimages().into_iter().map(|(name, bytes)| {
             let len = u16::try_from(bytes.len()).expect("preimages are a few KB");
             let mut input = len.to_le_bytes().to_vec();
-            input.extend(mothergod::static_tables::encode(&bytes));
+            input.extend(mothergod::static_tables::encode(
+                &bytes,
+                std::num::NonZeroUsize::MIN,
+            ));
             (format!("static_tables_{name}"), input)
         }),
     );

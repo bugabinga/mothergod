@@ -16107,6 +16107,61 @@ record.
   does better, on four files, so a sample that grows with the input is
   untried. | **Not measured:** the finals; frames from 4 MiB; the screen on
   two workers; any CPU but this one. `research/progress.jsonl` it520.
+- S2-A229 | ACCEPTED, unwired | S1-P12, before slice 3: the static-table
+  parse runs its jobs on the encode's workers. Hypothesis: the passes of one
+  round need nothing of each other and a segment's matches nothing of any
+  path, so two workers code the same bytes in 0.57 of the time (arithmetic
+  from the split below). They take **0.63**, 1.58x the rate. |
+  Mechanism: on one thread a 256 KiB segment costs 44 ms of match finding,
+  11 ms of literal prices and up to five passes of 29 ms; writing the blocks
+  is 2% of the encode (four of the files below). A segment's first round is now
+  its starts and, ahead of them because it is the longest job, the next
+  segment's matches and literal prices; its second round is the two
+  refinements. A round ends when its last job does, which leaves one worker
+  idle at each. Every pass takes fresh buffers, 36 bytes a position, where
+  one pair served the whole parse: 2% of the rate on one worker, by an
+  allocator that keeps its pages, and not resolved on two. A pool would
+  win that back for shared state, and was not built. |
+  Measured on AMD EPYC 7763, 4 logical cores on 2 physical, rustc 1.101.0,
+  filters off, one process at a time, the quicker of two rounds, S2-A226's 12
+  files, 12,582,912 bytes, all streams byte-identical, 3,179,765 bytes:
+
+  | workers | MB/s | against main |
+  |---|---|---|
+  | main, one thread | 1.400 | |
+  | 1 | 1.367 | 0.98x |
+  | 2 | **2.217** | **1.58x** |
+
+  Four workers read 1.70x before a last change to one capacity hint, on the
+  same two physical cores. Peak memory on one 1 MiB file goes from 33 MiB to
+  43 on one worker and 56 on two. |
+  What slice 3 reads from it, on local files and not a final: 33 whole files
+  shaped like Canterbury by length alone, 8,233,575 bytes, each run as a
+  process that shortlists, screens, codes and writes with two workers, no
+  check value computed, against `xz -9e` 5.8.3. Files: for each of
+  Canterbury's 11 lengths the first three within a tenth of it, none used
+  twice and none in `/usr/share/dotnet/`, in S2-A225's order over files of
+  3,001 to 1,199,999 bytes, image 20261220.41.1.
+
+  | encode | MB/s | share of xz -9e | three draws | bytes |
+  |---|---|---|---|---|
+  | xz -9e | 2.375 | 1 | | 1,934,168 |
+  | static, main | 1.104 | 0.465 | 0.46, 0.50, 0.44 | 2,037,108 |
+  | static, this parse | 1.469 | **0.618** | 0.62, 0.65, 0.58 | 2,037,108 |
+  | the same, then `-3` too, the smaller kept | 0.587 | **0.247** | 0.27, 0.25, 0.22 | 2,021,087 |
+
+  So the static format alone clears the bar's 0.5 on this pool and a second
+  candidate on every frame up to S2-A225's 1 MiB does not. By length, from
+  the same readings: a second candidate up to 65,536 bytes leaves 0.57, up
+  to 131,072 0.53, up to 262,144 0.50 (arithmetic). The first holds the
+  50,000-byte cases, sealed ones included, at no growth against `-3`. Files
+  under 64 KiB gain nothing here: each codes every filter whole, two at a
+  time, on one worker each. | Verdict: **accepted**, no byte moves by
+  construction. | **Not measured:** the finals, where xz -9e's published rate
+  on Canterbury is 1.912 MB/s against 2.375 on this pool, so the share does
+  not carry over as a number; the two candidates side by side on
+  one worker each; the pool on a second CPU.
+  `research/progress.jsonl` it522.
 - S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
   (S2-A223), wired at the default level first. Slices, in order: (1) the
   format and its decoder in `src/`, fuzzed and bounded, unwired, with the
@@ -16116,7 +16171,8 @@ record.
   accepted, and both sealed cases still trail `-3`, full record in S2-A224's
   own entry, its encode rate raised since, accepted, full record in S2-A226's
   own entry; its filter trials cut to one from 64 KiB, accepted, full record
-  in S2-A227's own entry; (3) the wiring at `-3`, `FORMAT_VERSION` bump and ADR, both
+  in S2-A227's own entry; its passes run on two workers, accepted, full
+  record in S2-A229's own entry; (3) the wiring at `-3`, `FORMAT_VERSION` bump and ADR, both
   finals read once against M9's bar, and a ruling on the sealed regression,
   which `research/corpus/POLICY.md` refuses as it stands; if it
   keeps `Method::Lz` on short frames, their longest is 1,048,576 bytes, accepted,

@@ -22,6 +22,32 @@ fn lz_frame_header() -> Vec<u8> {
 }
 
 #[test]
+fn map_ordered_keeps_the_items_order_at_any_workers() {
+    let items: Vec<u32> = (0..50).collect();
+    let doubled: Vec<u32> = items.iter().map(|item| item * 2).collect();
+    for workers in [1, 2, 7, 60] {
+        let workers = test_support::nz(workers);
+        assert_eq!(map_ordered(&items, workers, |item| item * 2), doubled);
+        assert_eq!(map_ordered(&items[..0], workers, |item| item * 2), []);
+    }
+}
+
+/// The first item waits for the second, so one thread alone times out.
+#[test]
+fn map_ordered_runs_as_many_items_at_once_as_workers() {
+    let (started, second) = std::sync::mpsc::channel();
+    let second = std::sync::Mutex::new(second);
+    let met = map_ordered(&[0, 1], test_support::nz(2), |&item| {
+        if item == 1 {
+            return started.send(()).is_ok();
+        }
+        let wait = std::time::Duration::from_secs(20);
+        second.lock().unwrap().recv_timeout(wait).is_ok()
+    });
+    assert_eq!(met, [true, true]);
+}
+
+#[test]
 fn error_display_names_each_variant() {
     // Nothing else in the crate calls `Error::to_string`, so this is the
     // only thing standing between a `Display` edit and a silent user-facing
