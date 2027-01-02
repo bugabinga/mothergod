@@ -62,8 +62,9 @@ waits until the default level encodes and decodes at half of `xz -9e`'s speed
 or better on both corpora, in the same run, while still beating `zstd -19` on
 each.
 The same two reports name the machine, give every file's rates, and end
-with every level of gzip, zstd and xz and one level each of bzip2,
-brotli and bzip3 beside mothergod, peak memory included. The commands that regenerate them:
+with every level of gzip, zstd and xz, one level each of bzip2, brotli and
+bzip3, and two of Kanzi beside mothergod, peak memory included. The commands
+that regenerate them:
 [`docs/benchmarks/`](docs/benchmarks/README.md#regenerating).
 
 **Pre-alpha: no release, no packaged binary, no version tag.** The first

@@ -26,8 +26,9 @@ Outcome metrics (the product):
 - **SPEED**: encode and decode MB/s and peak RSS on the finals, mothergod's
   row beside every level of pinned `gzip`, `zstd` and `xz`, and beside
   `bzip2 -9`, `brotli -q 11` and `bzip3 -b 16`, the one level each that
-  JOURNAL S2-A203 read on a frontier (#2274), on the same machine
-  (ADR-0074). Success is
+  JOURNAL S2-A203 read on a frontier (#2274), and `kanzi -l 8` and
+  `-l 9`, the context-mixing tool S2-A228 read nearest `-4` (#2396), on
+  the same machine (ADR-0074). Success is
   position on the field's frontier, read as
   two neighbours per corpus: the fastest competitor level that compresses
   at least as well, and the best-compressing level that is at least as

@@ -2,17 +2,23 @@ name: field-tools
 description: >-
   The benchmark field's tools the hosted Linux images lack, for any job
   that runs bench's tests. Those tests run every `field::competitors`
-  tool, and the images ship all of them but bzip3 (#2274). rust-ci
-  runs this for CI's lanes and every seat with a Rust toolchain runs
-  it for the session's own `cargo x check`: on 2026-12-25 seven
-  sessions met two red bench tests without it, five installed bzip3
-  by hand and two pushed past the red (#2312). The image's own
-  archive pins the version, which each report's header records.
+  tool, and the images ship all of them but bzip3 (#2274) and Kanzi
+  (#2396). rust-ci runs this for CI's lanes and every seat with a Rust
+  toolchain runs it for the session's own `cargo x check`: on
+  2026-12-25 seven sessions met two red bench tests without it, five
+  installed bzip3 by hand and two pushed past the red (#2312). The
+  image's own archive pins bzip3's version and
+  `.github/scripts/install-kanzi` pins Kanzi's commit; each report's
+  header records both.
 
   One list, here and not in the workflows, because a tool the field
-  gains is then one word in the PR that adds it: every seat can push
+  gains is then one edit in the PR that adds it: every seat can push
   an action, only the BDFL can push a workflow. The update runs only
   when the image's package lists cannot find a tool.
+
+  Kanzi has no Ubuntu package, so it is compiled, about half a minute
+  on four cores, and cached. Cache scope runs downhill (the workflows
+  skill): main's runs warm the key and every branch reads it.
 
 runs:
   using: composite
@@ -22,3 +28,18 @@ runs:
         set -euo pipefail
         install=(sudo apt-get install -y --no-install-recommends bzip3)
         "${install[@]}" || { sudo apt-get update && "${install[@]}"; }
+
+    # The image, not the OS: a binary built on a newer one wants a glibc
+    # an older one lacks. `ImageOS` is the hosted runner's own variable,
+    # which the `env` context does not carry.
+    - id: image
+      shell: bash
+      run: echo "id=${ImageOS:-unknown}-$(uname -m)" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.field-tools
+        key: kanzi-${{ steps.image.outputs.id }}-${{ hashFiles('.github/scripts/install-kanzi') }}
+
+    - shell: bash
+      run: .github/scripts/install-kanzi

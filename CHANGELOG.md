@@ -250,6 +250,10 @@ release.
 - Benchmarks: the frontier tables also put `bzip3 -b 16` beside the field,
   so a reader sees the tool that wrote Silesia 3.1% under `xz -9e`'s size
   at 8.6x `-3`'s encode rate in the reading that prompted it (#2274).
+- Benchmarks: the frontier tables also put `kanzi -l 8` and `-l 9` beside the
+  field, so a reader sees the tool nearest `-4`: its `-l 9` wrote Silesia
+  0.78% larger than `-4` does, at many times the encode rate, in the reading
+  that prompted it (#2396).
 
 ### Changed
 

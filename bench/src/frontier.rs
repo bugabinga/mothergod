@@ -12,7 +12,7 @@
 //! same row as columns, not as a second plane.
 
 use crate::baseline::bits_per_byte;
-use crate::field::{FieldPoint, Tool, single_level};
+use crate::field::{FieldPoint, Tool, picked_levels};
 use crate::finals::{FileMeasurement, mb_per_sec};
 use crate::graph::escape_markdown_cell;
 use crate::reference::DEFAULT_PASSES;
@@ -93,12 +93,13 @@ impl Row {
 
 /// What the frontier headings call [`crate::field::competitors`], as a
 /// reader names it: the three every-level tools as prose a test holds to
-/// the list, then [`single_level`]'s rows by their labels. The destructure
+/// the list, then [`picked_levels`]'s rows by their labels. The destructure
 /// stops the build when that list's length changes, so the sentence moves
 /// with it.
 fn field_name() -> String {
-    let [first, second, third] = single_level().map(|competitor| competitor.label());
-    format!("every level of gzip, zstd and xz, {first}, {second} and {third}")
+    let [first, second, third, fourth, fifth] =
+        picked_levels().map(|competitor| competitor.label());
+    format!("every level of gzip, zstd and xz, {first}, {second}, {third}, {fourth} and {fifth}")
 }
 
 /// The field row the default level's rates are read against (issue #1921):
@@ -733,7 +734,8 @@ best level at least as fast as mothergod -4: xz -9e
         let name = field_name();
         assert_eq!(
             name,
-            "every level of gzip, zstd and xz, bzip2 -9, brotli -q 11 and bzip3 -b 16"
+            "every level of gzip, zstd and xz, bzip2 -9, brotli -q 11, bzip3 -b 16, \
+             kanzi -l 8 -j 4 and kanzi -l 9 -j 4"
         );
         for competitor in crate::field::competitors() {
             let tool = competitor.tool.command();
