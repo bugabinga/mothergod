@@ -373,15 +373,18 @@ const FILL: Duration = Duration::from_secs(60);
 
 /// The encoder stops reading once its running blocks and the one filling
 /// are held, so a writer feeding five blocks stalls within three: input is
-/// not buffered ahead of the work. Measuring the peak itself needs an encode
-/// of at least one block, minutes in a debug build, so the weekly
-/// `memory-check` lane owns that number and the probe is killed with the
-/// first block still encoding. A child that
-/// slurps its input fails, and so does one that exits before a full block
-/// arrived: a crash is what the row exists to see. A child still alive when
-/// `FILL` ends has a writer that filled under one block, which measured the
-/// runner, not the child, so that is `Seen::Unmeasured`. A slow runner cannot
-/// fail a child that streams.
+/// not buffered ahead of the work. The input does not compress and nobody
+/// reads the child's output, so the first frame fills the pipe and a child
+/// that streams stalls there however fast it encodes; on input that
+/// compresses, an encode shorter than `SETTLE` frees its block for a fourth.
+/// Measuring the peak itself needs an encode of at least one block, minutes
+/// in a debug build, so the weekly `memory-check` lane owns that number and
+/// the probe is killed with the first block encoding or its frame unread. A
+/// child that slurps its input fails, and so does one that exits before a
+/// full block arrived: a crash is what the row exists to see. A child still
+/// alive when `FILL` ends has a writer that filled under one block, which
+/// measured the runner, not the child, so that is `Seen::Unmeasured`. A slow
+/// runner cannot fail a child that streams.
 fn streaming_memory() -> Seen {
     stream_probe(bin(), FILL)
 }
@@ -389,7 +392,7 @@ fn streaming_memory() -> Seen {
 fn stream_probe(mut command: Command, fill: Duration) -> Seen {
     let mut child = command
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .expect("command should spawn");
@@ -397,8 +400,16 @@ fn stream_probe(mut command: Command, fill: Duration) -> Seen {
     let written = Arc::new(AtomicUsize::new(0));
     let progress = Arc::clone(&written);
     let writer = thread::spawn(move || {
-        let chunk = vec![0u8; 64 * 1024];
+        let mut chunk = vec![0u8; 64 * 1024];
+        let mut state = 1u64;
         for _ in 0..BLOCKS_OFFERED * BLOCK / chunk.len() {
+            // xorshift64: no chunk repeats, so no block compresses.
+            for word in chunk.as_chunks_mut().0 {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                *word = state.to_le_bytes();
+            }
             if stdin.write_all(&chunk).is_err() {
                 return;
             }
@@ -416,7 +427,7 @@ fn stream_probe(mut command: Command, fill: Duration) -> Seen {
         thread::sleep(SETTLE);
     }
     let read = written.load(Ordering::SeqCst);
-    child.kill().expect("kill the child still encoding");
+    child.kill().expect("kill the stalled child");
     writer.join().expect("writer thread");
     child.wait().expect("reap the child");
     if exited && !filled {
@@ -477,6 +488,16 @@ mod stream_probe_cases {
             Duration::from_secs(30),
         );
         assert!(matches!(seen, Seen::Fails));
+    }
+
+    /// `cat` does its work in no time, so only the unread output stops it.
+    #[test]
+    fn a_child_that_streams_faster_than_the_settle_holds() {
+        let seen = stream_probe(
+            sh("head -c 16777216 >/dev/null; exec cat"),
+            Duration::from_secs(30),
+        );
+        assert!(matches!(seen, Seen::Holds));
     }
 
     #[test]
