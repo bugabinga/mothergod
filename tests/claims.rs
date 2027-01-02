@@ -1272,48 +1272,41 @@ fn extreme_level_smallest_claim_matches_its_generated_reports() {
 }
 
 /// README's and the site's first screens say when to pick another tool:
-/// "every level of either reads both corpora back faster", either being `xz`
-/// or `zstd`, against every mothergod level (issue #2368). Each frontier
-/// section is timed on its own runner, so rates are compared inside one
-/// section only: its slowest `xz` or `zstd` decode must beat its fastest
-/// mothergod decode. When a faster decoder fails this, the advice on both
-/// surfaces is what has to change.
+/// "every level of either reads both corpora back over a hundred times faster
+/// than `-4` does", either being `xz` or `zstd` (issue #2368). `-4` is the
+/// level those screens offer, and the only one the claim can hold for: since
+/// static tables (#2401) `-3` reads Silesia back faster than every xz level.
+/// Rates are compared inside `-4`'s own frontier section, because each
+/// section is timed on its own runner. When a faster decoder fails this, the
+/// advice on both surfaces is what has to change.
 #[test]
 fn use_xz_or_zstd_advice_matches_its_generated_reports() {
     for surface in ["README.md", "site/index.html"] {
         let text = normalize_whitespace(&read(surface));
         assert!(
-            text.contains("every level of either reads both corpora back faster"),
+            text.replace("<code>-4</code>", "`-4`").contains(
+                "every level of either reads both corpora back over a hundred times faster than `-4` does"
+            ),
             "{surface} no longer says when xz or zstd is the better pick"
         );
     }
     for report_file in ["canterbury.md", "silesia.md"] {
         let report = read(&format!("docs/benchmarks/{report_file}"));
-        let sections: Vec<&str> = report.split("\n## Frontier").skip(1).collect();
-        assert_eq!(
-            sections.len(),
-            2,
-            "docs/benchmarks/{report_file} has a default and a -4 frontier section"
-        );
-        for section in sections {
-            let decode_rates = |prefixes: &[&str]| -> Vec<f64> {
-                let rates: Vec<f64> = section
-                    .lines()
-                    .filter(|line| prefixes.iter().any(|prefix| line.starts_with(prefix)))
-                    .map(|row| markdown_numbers(row)[2])
-                    .collect();
-                assert!(!rates.is_empty(), "no {prefixes:?} row in {report_file}");
-                rates
-            };
-            let ours = decode_rates(&["| **mothergod"])
-                .into_iter()
-                .fold(0.0, f64::max);
-            let theirs = decode_rates(&["| xz -", "| zstd -"])
-                .into_iter()
-                .fold(f64::INFINITY, f64::min);
+        let (_, section) = report
+            .split_once("\n## Frontier of mothergod -4")
+            .unwrap_or_else(|| panic!("docs/benchmarks/{report_file} has no -4 frontier section"));
+        let decode_rate = |row: &str| markdown_numbers(row)[2];
+        let ours = decode_rate(line_containing(section, "| **mothergod -4** |"));
+        for tool in ["| xz -", "| zstd -"] {
+            let theirs = section
+                .lines()
+                .filter(|line| line.starts_with(tool))
+                .map(decode_rate)
+                .reduce(f64::min)
+                .unwrap_or_else(|| panic!("no {tool:?} row in {report_file}"));
             assert!(
-                theirs > ours,
-                "README.md and site/index.html say every level of xz and zstd reads back faster, docs/benchmarks/{report_file} has one at {theirs} MB/s against mothergod's {ours} MB/s"
+                theirs > 100.0 * ours,
+                "README.md and site/index.html say every level of xz and zstd reads back over a hundred times faster than -4, docs/benchmarks/{report_file} has one at {theirs} MB/s against -4's {ours} MB/s"
             );
         }
     }
@@ -1469,12 +1462,12 @@ fn readme_headline_percents_match_their_generated_reports() {
 }
 
 /// README and site anchor "slow" against `xz -9e` on Silesia: they quote its
-/// rates from the same run and call it "faster to encode and more than twice
+/// rates from the same run and call it "faster to encode and less than half
 /// as fast to decode". The rates are
 /// compared like `published_throughput_matches_its_generated_reports`
 /// compares mothergod's; each multiplier holds while the report's ratio
-/// stays at or above it, so a faster encoder fails here before the sentence
-/// turns false. The encode multiplier was ten until the 2026-10-21 run on a
+/// stays at or above it, `xz`'s rate over ours for encode and ours over
+/// `xz`'s for decode, so the gate fails before the sentence turns false. The encode multiplier was ten until the 2026-10-21 run on a
 /// different CI CPU measured 9.6: the ratio moves with the machine, so the
 /// sentence states what the newest report supports; nine until the
 /// 2026-12-17 run measured 7.8; seven until the 2026-12-18 run measured
@@ -1484,7 +1477,9 @@ fn readme_headline_percents_match_their_generated_reports() {
 /// was twenty until the 2026-12-05 run, on another CI CPU and a faster
 /// decoder, measured 19.2, and nineteen until the 2026-12-16 run measured
 /// 3.9 after #2134 moved Lz literals off the context-mixing stream, and
-/// three until the 2026-12-17 run measured 2.7.
+/// three until the 2026-12-17 run measured 2.7; "more than twice" until the
+/// 2027-01-02 run after static tables (#2401) measured 0.39 and turned the
+/// comparison round.
 #[test]
 fn published_speed_anchor_matches_its_generated_report() {
     let xz = frontier_throughput("silesia.md", "xz -9e");
@@ -1507,11 +1502,51 @@ fn published_speed_anchor_matches_its_generated_report() {
         name,
     );
 
-    for (index, (direction, floor)) in [("encode", 1.0), ("decode", 2.0)].iter().enumerate() {
-        let ratio = xz[index] / ours[index];
+    let claims = [
+        ("xz -9e is faster to encode", xz[0] / ours[0], 1.0),
+        (
+            "xz -9e is less than half as fast to decode",
+            ours[1] / xz[1],
+            2.0,
+        ),
+    ];
+    for (claim, ratio, floor) in claims {
         assert!(
-            ratio >= *floor,
-            "README.md and site/index.html say xz -9e is at least {floor}x as fast to {direction} Silesia, docs/benchmarks/silesia.md says {ratio:.2}x"
+            ratio > floor,
+            "README.md and site/index.html say {claim} on Silesia, which holds over {floor}x; docs/benchmarks/silesia.md says {ratio:.2}x"
+        );
+    }
+}
+
+/// README and site say "This run clears that bar": release 0.1's speed bar
+/// (ADR-0084), the default level at half of `xz -9e`'s encode and decode
+/// rates or better and under `zstd -19`'s size, on both finals. The rates
+/// move with the CI runner's CPU, so a later pass can read under the bar,
+/// and then the sentence is what has to change.
+#[test]
+fn cleared_speed_bar_claim_matches_its_generated_reports() {
+    for surface in ["README.md", "site/index.html"] {
+        assert!(
+            normalize_whitespace(&read(surface)).contains("This run clears that bar"),
+            "{surface} no longer says whether the newest run clears the release's speed bar"
+        );
+    }
+    for report_file in ["canterbury.md", "silesia.md"] {
+        let report = read(&format!("docs/benchmarks/{report_file}"));
+        for direction in ["encode", "decode"] {
+            let marker = format!("{direction} rate as a share of xz -9e's: ");
+            let share: f64 = line_containing(&report, &marker)[marker.len()..]
+                .parse()
+                .expect("the share line ends in a number");
+            assert!(
+                share >= 0.5,
+                "README.md and site/index.html say this run clears the speed bar, docs/benchmarks/{report_file} reads the {direction} share at {share}, under 0.5"
+            );
+        }
+        let [ours, _gzip, zstd, _xz] = aggregate_from_report(report_file);
+        assert!(
+            ours < zstd,
+            "README.md and site/index.html say this run clears the speed bar, docs/benchmarks/{report_file} reads {ours} bits/byte against zstd -19's {zstd}"
         );
     }
 }
@@ -1745,16 +1780,16 @@ fn site_silesia_speed_prose_matches_its_generated_report() {
     let bands = [
         ("about two minutes to compress", minutes(encode), 1.0, 4.0),
         (
-            "about four seconds to read back",
+            "about a second to read back",
             minutes(decode),
+            0.5 / 60.0,
             2.0 / 60.0,
-            8.0 / 60.0,
         ),
         (
-            "about thirty times slower than decoding",
+            "about 170 times slower than decoding",
             decode / encode,
-            15.0,
-            60.0,
+            85.0,
+            340.0,
         ),
     ];
     let site = normalize_whitespace(&read("site/index.html"));
@@ -1765,7 +1800,7 @@ fn site_silesia_speed_prose_matches_its_generated_report() {
         );
         assert!(
             (low..high).contains(&value),
-            "site/index.html says {phrase:?}, which holds for {low} to {high}; docs/benchmarks/{report} says {value:.1}"
+            "site/index.html says {phrase:?}, which holds for {low} to {high}; docs/benchmarks/{report} says {value:.3}"
         );
     }
 }
@@ -2391,7 +2426,7 @@ fn robots_txt_points_at_the_committed_sitemap() {
 
 #[test]
 fn decode_card_core_count_is_the_concurrent_decode_cap() {
-    // The site's "Decoding is slow too" card said "one core" until
+    // The site's decode card said "one core" until
     // `mothergod -d` began decoding frames concurrently (#2278).
     // The count it states is `MAX_CONCURRENT_DECODES`, spelled as a word.
     const WORDS: [&str; 9] = [

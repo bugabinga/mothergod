@@ -2,7 +2,7 @@
   xmlns="http://www.w3.org/2000/svg"
   viewBox="0 0 560 438"
   role="img"
-  aria-label="mothergod bits/byte on the fixed baseline cases. as of 2027-01-02T10:27:12Z: own generator corpus (bench/baseline.json, research/JOURNAL.md S2-A35), not Silesia/Canterbury"
+  aria-label="mothergod bits/byte on the fixed baseline cases. as of 2027-01-02T15:43:57Z: own generator corpus (bench/baseline.json, research/JOURNAL.md S2-A35), not Silesia/Canterbury"
 >
   <title>mothergod bits/byte on the fixed baseline cases</title>
   <rect x="0" y="0" width="560" height="438" fill="#fcfcfb" />
@@ -20,7 +20,7 @@
     font-family="system-ui, sans-serif"
     font-size="11"
     fill="#52514e"
-  >as of 2027-01-02T10:27:12Z: own generator corpus (bench/baseline.json, research/JOURNAL.md S2-A35), not Silesia/Canterbury</text>
+  >as of 2027-01-02T15:43:57Z: own generator corpus (bench/baseline.json, research/JOURNAL.md S2-A35), not Silesia/Canterbury</text>
   <line
     x1="170.0"
     y1="64.0"
@@ -157,7 +157,7 @@
     font-family="ui-monospace, monospace"
     font-size="11"
     fill="#52514e"
-  >0.886</text>
+  >0.885</text>
   <path
     d="M170.0,142.0 L205.9,142.0 A4.0,4.0 0 0 1 209.9,146.0 L209.9,158.0 A4.0,4.0 0 0 1 205.9,162.0 L170.0,162.0 Z"
     fill="#2a78d6"
@@ -197,7 +197,7 @@
     fill="#52514e"
   >1.253</text>
   <path
-    d="M170.0,194.0 L245.9,194.0 A4.0,4.0 0 0 1 249.9,198.0 L249.9,210.0 A4.0,4.0 0 0 1 245.9,214.0 L170.0,214.0 Z"
+    d="M170.0,194.0 L234.6,194.0 A4.0,4.0 0 0 1 238.6,198.0 L238.6,210.0 A4.0,4.0 0 0 1 234.6,214.0 L170.0,214.0 Z"
     fill="#2a78d6"
   />
   <text
@@ -209,14 +209,14 @@
     fill="#898781"
   >entropy_ladder_h2</text>
   <text
-    x="257.9"
+    x="246.6"
     y="208.0"
     font-family="ui-monospace, monospace"
     font-size="11"
     fill="#52514e"
-  >2.365</text>
+  >2.032</text>
   <path
-    d="M170.0,220.0 L245.9,220.0 A4.0,4.0 0 0 1 249.9,224.0 L249.9,236.0 A4.0,4.0 0 0 1 245.9,240.0 L170.0,240.0 Z"
+    d="M170.0,220.0 L234.7,220.0 A4.0,4.0 0 0 1 238.7,224.0 L238.7,236.0 A4.0,4.0 0 0 1 234.7,240.0 L170.0,240.0 Z"
     fill="#2a78d6"
   />
   <text
@@ -228,14 +228,14 @@
     fill="#898781"
   >markov_h8_2_trap</text>
   <text
-    x="257.9"
+    x="246.7"
     y="234.0"
     font-family="ui-monospace, monospace"
     font-size="11"
     fill="#52514e"
-  >2.365</text>
+  >2.033</text>
   <path
-    d="M170.0,246.0 L255.5,246.0 A4.0,4.0 0 0 1 259.5,250.0 L259.5,262.0 A4.0,4.0 0 0 1 255.5,266.0 L170.0,266.0 Z"
+    d="M170.0,246.0 L243.6,246.0 A4.0,4.0 0 0 1 247.6,250.0 L247.6,262.0 A4.0,4.0 0 0 1 243.6,266.0 L170.0,266.0 Z"
     fill="#2a78d6"
   />
   <text
@@ -247,14 +247,14 @@
     fill="#898781"
   >x86_dense_code</text>
   <text
-    x="267.5"
+    x="255.6"
     y="260.0"
     font-family="ui-monospace, monospace"
     font-size="11"
     fill="#52514e"
-  >2.650</text>
+  >2.297</text>
   <path
-    d="M170.0,272.0 L275.3,272.0 A4.0,4.0 0 0 1 279.3,276.0 L279.3,288.0 A4.0,4.0 0 0 1 275.3,292.0 L170.0,292.0 Z"
+    d="M170.0,272.0 L269.4,272.0 A4.0,4.0 0 0 1 273.4,276.0 L273.4,288.0 A4.0,4.0 0 0 1 269.4,292.0 L170.0,292.0 Z"
     fill="#2a78d6"
   />
   <text
@@ -266,14 +266,14 @@
     fill="#898781"
   >sqlite_like_records</text>
   <text
-    x="287.3"
+    x="281.4"
     y="286.0"
     font-family="ui-monospace, monospace"
     font-size="11"
     fill="#52514e"
-  >3.236</text>
+  >3.062</text>
   <path
-    d="M170.0,298.0 L312.9,298.0 A4.0,4.0 0 0 1 316.9,302.0 L316.9,314.0 A4.0,4.0 0 0 1 312.9,318.0 L170.0,318.0 Z"
+    d="M170.0,298.0 L303.3,298.0 A4.0,4.0 0 0 1 307.3,302.0 L307.3,314.0 A4.0,4.0 0 0 1 303.3,318.0 L170.0,318.0 Z"
     fill="#2a78d6"
   />
   <text
@@ -285,12 +285,12 @@
     fill="#898781"
   >entropy_ladder_h4</text>
   <text
-    x="324.9"
+    x="315.3"
     y="312.0"
     font-family="ui-monospace, monospace"
     font-size="11"
     fill="#52514e"
-  >4.348</text>
+  >4.065</text>
   <path
     d="M170.0,324.0 L356.7,324.0 A4.0,4.0 0 0 1 360.7,328.0 L360.7,340.0 A4.0,4.0 0 0 1 356.7,344.0 L170.0,344.0 Z"
     fill="#2a78d6"
@@ -311,7 +311,7 @@
     fill="#52514e"
   >5.647</text>
   <path
-    d="M170.0,350.0 L373.9,350.0 A4.0,4.0 0 0 1 377.9,354.0 L377.9,366.0 A4.0,4.0 0 0 1 373.9,370.0 L170.0,370.0 Z"
+    d="M170.0,350.0 L371.5,350.0 A4.0,4.0 0 0 1 375.5,354.0 L375.5,366.0 A4.0,4.0 0 0 1 371.5,370.0 L170.0,370.0 Z"
     fill="#2a78d6"
   />
   <text
@@ -323,12 +323,12 @@
     fill="#898781"
   >entropy_ladder_h6</text>
   <text
-    x="385.9"
+    x="383.5"
     y="364.0"
     font-family="ui-monospace, monospace"
     font-size="11"
     fill="#52514e"
-  >6.156</text>
+  >6.084</text>
   <path
     d="M170.0,376.0 L436.3,376.0 A4.0,4.0 0 0 1 440.3,380.0 L440.3,392.0 A4.0,4.0 0 0 1 436.3,396.0 L170.0,396.0 Z"
     fill="#2a78d6"
