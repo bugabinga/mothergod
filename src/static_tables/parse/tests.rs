@@ -57,6 +57,26 @@ fn copies_that_only_pay_together_are_found_after_literals_too() {
     );
 }
 
+/// The dear start has a ceiling too: 12 bytes of two bits each, copied from
+/// up to 1,000 back, cost half as copies what they do as literals. A start
+/// that prices them out leaves only the cheap one, which settles for worse.
+#[test]
+fn copies_worth_half_their_literals_are_found() {
+    const RECORDS: usize = 1_000;
+    let fresh = two_bit_noise(RECORDS * 16);
+    let mut data = Vec::with_capacity(RECORDS * 28);
+    for (bytes, state) in fresh.chunks(16).zip(Xorshift32::new(0xD1C7)) {
+        data.extend_from_slice(bytes);
+        let back = (1 + state as usize % 1_000).min(data.len());
+        for _ in 0..12 {
+            data.push(data[data.len() - back]);
+        }
+    }
+    // A record is 32 bits of fresh bytes and 10 of offset, or 56 as literals.
+    let coded = encode(&data).len();
+    assert!(coded * 8 < RECORDS * 49, "{coded} bytes");
+}
+
 /// The shortest copy a slot makes is priced, not skipped as no copy: records
 /// of two noise bytes and a two-byte key that changes every 32 records.
 #[test]

@@ -763,16 +763,29 @@ pub(crate) fn screen_sample(stream: &[u8], slice_len: usize) -> Vec<u8> {
         .collect()
 }
 
-/// `candidate`'s [`screen`] score on `data`: the body of its [`screen_sample`]
-/// at [`Reach::Standard`], scaled to the whole filtered stream. A filter that
+/// `candidate`'s score on `data` under any screen: what `code` makes of its
+/// [`screen_sample`], scaled to the whole filtered stream. A filter that
 /// changes the length (`Candidate::Base64`) leaves a sample that covers a
 /// different share of the input, and unscaled it would lose to a candidate
-/// whose stream is longer. Both factors are below 2^33, so the product is
-/// exact.
-fn screen_score(data: &[u8], candidate: Candidate) -> u64 {
+/// whose stream is longer. A sample codes to under 2^21 bytes and a filtered
+/// stream is under 2^33, so the product is exact.
+pub(crate) fn sample_score(
+    data: &[u8],
+    candidate: Candidate,
+    slice_len: usize,
+    code: impl FnOnce(&[u8]) -> Vec<u8>,
+) -> u64 {
     let filtered = apply_filter(candidate, data);
-    let body = encode_tokens(&screen_sample(&filtered, SCREEN_SLICE_LEN), Reach::Standard);
-    body.len() as u64 * filtered.len() as u64
+    let coded = code(&screen_sample(&filtered, slice_len));
+    coded.len() as u64 * filtered.len() as u64
+}
+
+/// `candidate`'s [`screen`] score on `data`: its sample's body at
+/// [`Reach::Standard`].
+fn screen_score(data: &[u8], candidate: Candidate) -> u64 {
+    sample_score(data, candidate, SCREEN_SLICE_LEN, |sample| {
+        encode_tokens(sample, Reach::Standard)
+    })
 }
 
 /// The candidates worth a full [`search`]: all of `candidates` on input

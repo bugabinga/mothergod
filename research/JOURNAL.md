@@ -15943,7 +15943,10 @@ record.
   time. |
   Verdict: **accepted** as a trade, size for rate, as S2-A182 was, and not on
   the corpus policy's ratio rule: train does not fall and one sealed case
-  grows at the screened length. Encode only; no frame carries the format. |
+  grows at the screened length. Encode only; no frame carries the format.
+  S2-A225 sized its cutoff with every filter coded, and its driver screens
+  from here on: by the table above that adds 0.051% at 1 MiB to a static total
+  0.44% under `-3`'s, so the cutoff stands (arithmetic, two pools). |
   Next: from 2 MiB the sample is about 1% of the file and `Identity` alone
   does better, on four files, so a sample that grows with the input is
   untried. | **Not measured:** the finals; frames from 4 MiB; the screen on

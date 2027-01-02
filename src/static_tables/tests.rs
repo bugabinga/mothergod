@@ -570,6 +570,8 @@ fn the_screen_keeps_the_filter_that_wins_clearly() {
 /// score; at the minimum length two become one, the first of equals.
 #[test]
 fn the_screen_keeps_every_candidate_below_its_minimum_length() {
+    // S2-A227 reads "nothing is screened" at 50,000 bytes off this length.
+    assert_eq!(SCREEN_MIN_LEN, 64 * 1024);
     let both = [Candidate::Identity, Candidate::Reverse];
     let zeros = vec![0; SCREEN_MIN_LEN];
     let one = NonZeroUsize::MIN;

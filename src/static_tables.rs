@@ -308,15 +308,12 @@ pub fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> V
     })]
 }
 
-/// What `candidate`'s filtered stream would code to, from a sample of it
-/// under a parse of one pass, scaled to the whole stream as `codec`'s screen
-/// scales its own: [`Candidate::Base64`] shortens the stream, so its sample
-/// covers more of the input.
+/// `candidate`'s [`screen`] score on `data`: its sample's stream under a
+/// parse of one pass.
 fn screen_score(data: &[u8], candidate: Candidate) -> u64 {
-    let filtered = codec::apply_filter(candidate, data);
-    let sample = codec::screen_sample(&filtered, SCREEN_SLICE_LEN);
-    let coded = encode_sequences(&sample, parse::parse_once(&sample));
-    coded.len() as u64 * filtered.len() as u64
+    codec::sample_score(data, candidate, SCREEN_SLICE_LEN, |sample| {
+        encode_sequences(sample, parse::parse_once(sample))
+    })
 }
 
 /// Cuts `sequences`, and the literals of `data` past them, into blocks.
