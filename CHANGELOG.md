@@ -256,8 +256,9 @@ release.
 - perf: input that does not compress decompresses 2.5x faster, 268 MB of
   random bytes in 4 MiB frames 0.90 s down to 0.36 s through `mothergod -d` on
   one AMD EPYC 7763, because each frame's CRC-32 is checked sixteen bytes at a
-  time. Input that compresses gains too little to measure. Every output byte
-  and the format are unchanged (#2398).
+  time. Input that compresses gains less: 32 frames of Rust source written at
+  `-1` decode in 6% less time on four cores, one frame alone in under 3%
+  less. Every output byte and the format are unchanged (#2398).
 - perf: `-4` compresses input of 4 MiB or more faster, all of Silesia
   2,988 s down to 1,277 s of wall time (2.34x) on one 4-core Intel Xeon
   6975P-C, because it fully codes only the filters whose sample codes
