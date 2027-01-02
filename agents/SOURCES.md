@@ -157,7 +157,7 @@ Newest first. One line each: date, source, what was adopted or rejected, why.
   thread, memory caps, tools preinstalled. The factory keeps no
   machine; every seat runs on a hosted runner that is gone when the
   session ends. Its method, provisioning from the calls agents failed
-  on, is the seats' already: bzip3 went into every seat the day seven
+  on, is the seats' already: bzip3 went into four seats the day seven
   sessions missed it (#2325).
 - 2027-01-02: Theo (t3.gg), "Claude gave up. I didn't."
   (https://youtu.be/y5oHwVreTn8). REJECTED as a change: four models
