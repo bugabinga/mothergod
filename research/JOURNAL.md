@@ -15761,6 +15761,86 @@ record.
   measured:** Silesia and Canterbury, which slice 3 reads once; decode rate,
   whose code is untouched but whose streams are not; encode memory.
   `research/progress.jsonl` it516.
+- S2-A225 | ACCEPTED, unwired | The length up to which a frame tries
+  `Method::Lz` beside the static tables, for S1-P12 slice 3 if it keeps both:
+  **1,048,576 bytes**, fixed on local files, not on a final (#2385).
+  Hypothesis: the static format's loss on short frames (S2-A224's sealed
+  cases, S2-A223's Canterbury addendum) shrinks with length, so the pooled
+  size against `-3` changes sign at a length local files can fix. It does, on
+  local files. The second candidate never stops saving, it saves less, and on
+  train three of eleven cases lose at every length read. |
+  Selection, GitHub's `ubuntu26` image 20261220.41.1: `find /etc /usr/include
+  /usr/share /usr/bin /usr/lib/python3* -type f -readable -size +4095c -print0
+  | xargs -0 sha256sum | sort -u -k1,1`, so each content once, in hash order.
+  Whole files: by octave of length, the first n of the list, and the first n
+  outside `/usr/share/dotnet/`, which holds most of it. Cut files: the first n
+  of 1 MiB or more, the middle 1 MiB of each, a frame a piece, so only the
+  length differs. No corpus file is in either. |
+  Rule, written before these files were read, with the review's census of the
+  128 KiB octave, +1.04%, already known: the lowest power of two from
+  which static is the smaller in the cut pool and in every whole-file octave
+  read from there up, with and without dotnet. n was set by run time; the
+  512 KiB octave and the cut pool were drawn further after a first look, to
+  narrow their intervals. |
+  Measured on real streams, frame included, every shortlisted filter tried, a
+  piece neither shrinks stored. Static against `-3` by total bytes, with a 95%
+  bootstrap interval over files; "saved" is what the smaller of the two per
+  frame takes off the static total, all files:
+
+  | whole files from | n | all | outside dotnet | saved |
+  |---|---|---|---|---|
+  | 32 KiB | 200 | +1.77% [+1.57, +1.96] | +1.87% [+1.49, +2.25] | 1.78% |
+  | 64 KiB | 100 | +1.52% [+1.24, +1.79] | +0.67% [+0.21, +1.13] | 1.65% |
+  | 128 KiB | 200 | +0.77% [+0.55, +1.00] | +0.67% [+0.25, +1.18] | 1.16% |
+  | 256 KiB | 60 | +0.96% [+0.52, +1.48] | +0.27% [-0.37, +0.98] | 1.23% |
+  | 512 KiB | 72 | +0.05% [-0.24, +0.29] | -0.64% [-1.06, -0.26] | 0.45% |
+  | 1 MiB | 18 | **-0.44%** [-0.75, -0.17] | **-0.46%** [-0.98, -0.17] | 0.07% |
+  | 2 MiB | 7 | -1.67% [-2.97, -0.52] | -1.75% [-3.02, -0.72] | 0.09% |
+
+  | cut to | files | all | outside dotnet | saved |
+  |---|---|---|---|---|
+  | 128 KiB | 24, 10 outside | +0.55% [+0.15, +0.93] | +0.76% [+0.32, +1.07] | 0.95% |
+  | 256 KiB | 24, 10 outside | +0.32% [-0.13, +0.72] | +0.29% [-0.35, +0.80] | 0.70% |
+  | 512 KiB | 24, 10 outside | -0.08% [-0.61, +0.29] | -0.32% [-1.26, +0.31] | 0.40% |
+  | 1 MiB | 52, 25 outside | **-0.45%** [-0.88, -0.11] | **-0.51%** [-1.17, +0.04] | 0.23% |
+
+  512 KiB is undecided, not refuted: the whole-file total there is a tie. A
+  first pool, 259 files picked by hand and not recorded, read the turn at
+  128 KiB; neither this sample nor that census reproduces it. A pool is its selection rule, and a sign without an interval
+  is a draw. |
+  Mechanism: not isolated. The cut pool holds the bytes fixed, so length alone
+  moves the sign; `-3` learns as it goes and writes no table, the static
+  format pays its tables in every frame, but the tables' bytes were not
+  counted. |
+  Train, static against `-3` by frame length, 256 KiB a case, and 1 MiB a case
+  in the last column:
+
+  | case | 4 KiB | 32 KiB | 64 KiB | 128 KiB | 256 KiB | 1 MiB |
+  |---|---|---|---|---|---|---|
+  | `base64_wrapped` | +44.88% | +17.95% | +13.18% | +12.83% | +12.17% | +7.65% |
+  | `json_records` | +36.10% | +13.36% | +10.20% | +8.22% | +8.23% | +2.02% |
+  | `interleaved_audio16` | +8.42% | +3.23% | +1.66% | -0.08% | +0.09% | +2.39% |
+  | `entropy_ladder_h1` | +12.74% | +1.56% | +0.99% | +0.94% | +0.71% | +0.73% |
+  | all 11 | -1.81% | -3.88% | -4.03% | -3.90% | -3.32% | -2.91% |
+
+  So at the cutoff static alone still grows Base64 of this kind by 7.65% and
+  JSON and 16-bit audio by 2%, which past it only a better format mends. At
+  `baseline::cases()`'s 50,000 bytes, under the cutoff, trying both moves the
+  train mean against `-3` from -0.118662 to -0.142909 b/B, and no case grows.
+  The sealed cases are that long too, so their loss is zero by construction;
+  they were not read again and did not pick the length. |
+  Cost: a frame that keeps `Method::Lz` decodes at today's rate, up to
+  1,048,576 bytes. On encode a 1 MiB frame takes `-3` 0.83 s on its two
+  workers and the static format 2.80 s on one thread with every shortlisted
+  filter parsed in full, 0.76 s with the identity alone (first five cut files,
+  AMD EPYC 9V74, median of three). One after the other that is 0.29 MB/s, and
+  the filter trials are most of it. | Verdict: **accepted** as the length size
+  alone gives, not as the choice: whether slice 3 keeps two candidates, and
+  whether encode can pay for them this far, is #2183's to rule, and the "saved"
+  column is what a shorter cutoff gives up. |
+  **Not measured:** the finals and the sealed set; lengths between powers of
+  two; frames from 4 MiB; a cutoff by data kind; the static encode on two
+  workers. `research/progress.jsonl` it518.
 - S2-A226 | ACCEPTED, unwired | S1-P12, before slice 3: the encode rate of
   the static-table format's parse, which S2-A224 left at 0.58 of the
   prototype's and the 2027-01-02 report on #2183 named the line at risk.
@@ -15817,7 +15897,9 @@ record.
   own entry, its encode rate raised since, accepted, full record in S2-A226's
   own entry; (3) the wiring at `-3`, `FORMAT_VERSION` bump and ADR, both
   finals read once against M9's bar, and a ruling on the sealed regression,
-  which `research/corpus/POLICY.md` refuses as it stands; (4) `-1` and `-2` on the `Fast` shape, whose first target is
+  which `research/corpus/POLICY.md` refuses as it stands; if it
+  keeps `Method::Lz` on short frames, their longest is 1,048,576 bytes, accepted,
+  full record in S2-A225's own entry; (4) `-1` and `-2` on the `Fast` shape, whose first target is
   a filter choice cheap enough for a 1 MiB frame, fixed on train or local
   files: T1 is 0.50% over zstd -1 with filters off, and 2.41% under it at
   a thirty-third of the encode rate with them on (Xeon Platinum 8573C);
