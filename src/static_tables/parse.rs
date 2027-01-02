@@ -385,6 +385,8 @@ impl<'a> Segment<'a> {
                 continue;
             }
             let to = common(distance, 0);
+            // Most slots offer nothing, and `relax` prices an offset before
+            // it finds no length to price.
             if to < MIN_COPY_LEN as usize {
                 continue;
             }
@@ -467,6 +469,8 @@ impl<'a> Segment<'a> {
         if cuts.is_empty() {
             return;
         }
+        // Slices of one length, because the zip of a skipping iterator
+        // checks for its end at every length (`research/JOURNAL.md` S2-A226).
         let reached = i + cuts.start..i + cuts.end;
         let prices = &copy_prices[len_table][cuts.clone()];
         let costs = &mut self.costs[reached.clone()];

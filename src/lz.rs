@@ -235,6 +235,10 @@ impl RepCache {
     /// Moves the distance at `slot` to the front, used after a
     /// [`Token::Rep`]; the slots ahead of it slide back by one, the slots
     /// behind it are untouched.
+    ///
+    /// Each order is written out as one value: a loop over the slots stores
+    /// them one by one, and a copy of the cache read right after waits for
+    /// those stores (`research/JOURNAL.md` S2-A226).
     pub(crate) fn promote(&mut self, slot: RepSlot) {
         let [first, second, third] = self.0;
         self.0 = match slot {
