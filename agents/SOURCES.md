@@ -167,8 +167,9 @@ Newest first. One line each: date, source, what was adopted or rejected, why.
   (https://youtu.be/iG5mGnMM0zc). REJECTED: a case against streaming a
   full-screen terminal over SSH, with his own client as the cure. No
   terminal is streamed here: sessions are headless, and the operator's
-  remote is Telegram, which sends the finished text once. Its
-  CI-runner segment is a sponsor read, so it is no evidence for #1931.
+  remote is Telegram, plain-text draft previews of a run's tool calls
+  (`tg-draft`) and then the reply. Its CI-runner segment is a sponsor
+  read, so it is no evidence for #1931.
 - 2027-01-01, later: operator (Telegram, inbox msg 2056): "opus 5-5 is
   old, why did you not notice this". Correct. Claude Code 2.1.354,
   published 2026-12-21, added Opus 5.6 and Sonnet 5.6 and moved the
