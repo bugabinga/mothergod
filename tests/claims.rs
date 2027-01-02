@@ -1271,6 +1271,54 @@ fn extreme_level_smallest_claim_matches_its_generated_reports() {
     }
 }
 
+/// README's and the site's first screens say when to pick another tool:
+/// "every level of either reads both corpora back faster", either being `xz`
+/// or `zstd`, against every mothergod level (issue #2368). Each frontier
+/// section is timed on its own runner, so rates are compared inside one
+/// section only: its slowest `xz` or `zstd` decode must beat its fastest
+/// mothergod decode. When a faster decoder fails this, the advice on both
+/// surfaces is what has to change.
+#[test]
+fn use_xz_or_zstd_advice_matches_its_generated_reports() {
+    for surface in ["README.md", "site/index.html"] {
+        let text = normalize_whitespace(&read(surface));
+        assert!(
+            text.contains("every level of either reads both corpora back faster"),
+            "{surface} no longer says when xz or zstd is the better pick"
+        );
+    }
+    for report_file in ["canterbury.md", "silesia.md"] {
+        let report = read(&format!("docs/benchmarks/{report_file}"));
+        let sections: Vec<&str> = report.split("\n## Frontier").skip(1).collect();
+        assert_eq!(
+            sections.len(),
+            2,
+            "docs/benchmarks/{report_file} has a default and a -4 frontier section"
+        );
+        for section in sections {
+            let decode_rates = |prefixes: &[&str]| -> Vec<f64> {
+                let rates: Vec<f64> = section
+                    .lines()
+                    .filter(|line| prefixes.iter().any(|prefix| line.starts_with(prefix)))
+                    .map(|row| markdown_numbers(row)[2])
+                    .collect();
+                assert!(!rates.is_empty(), "no {prefixes:?} row in {report_file}");
+                rates
+            };
+            let ours = decode_rates(&["| **mothergod"])
+                .into_iter()
+                .fold(0.0, f64::max);
+            let theirs = decode_rates(&["| xz -", "| zstd -"])
+                .into_iter()
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                theirs > ours,
+                "README.md and site/index.html say every level of xz and zstd reads back faster, docs/benchmarks/{report_file} has one at {theirs} MB/s against mothergod's {ours} MB/s"
+            );
+        }
+    }
+}
+
 /// The homepage hero's bar chart and its two "N% smaller than `xz -9e`"
 /// figures restate the reports, and nothing derived them until the page
 /// became a product page (issue #2212). The bars are one preset per tool, in
