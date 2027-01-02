@@ -1331,11 +1331,25 @@ fn a_block_past_the_short_length_is_coded_under_static_tables_alone() {
 }
 
 #[test]
-fn only_the_default_level_writes_static_tables() {
-    let bases = two_bit_bytes(SHORT_BLOCK_LEN + 1);
-    for level in [Level::Fastest, Level::Fast, Level::Best, Level::Extreme] {
-        let wrote = frame_methods(&compress_level(&bases, level)) == [Method::StaticTables];
-        assert_eq!(wrote, level == Level::Best, "{level:?}");
+fn the_default_level_and_extreme_write_static_tables_and_the_faster_two_do_not() {
+    // Uniform over sixteen symbols, no repeat and no context: the tables code
+    // it smaller than either adaptive method, 65,686 bytes against `Cm`'s
+    // 65,758 on one such draw.
+    let nibbles: Vec<u8> = test_support::Xorshift32::new(11)
+        .map(|word| b"0123456789abcdef"[(word >> 13) as usize % 16])
+        .take(2 * SHORT_BLOCK_LEN)
+        .collect();
+    for (level, method) in [
+        (Level::Fastest, Method::Lz),
+        (Level::Fast, Method::Lz),
+        (Level::Best, Method::StaticTables),
+        (Level::Extreme, Method::StaticTables),
+    ] {
+        assert_eq!(
+            frame_methods(&compress_level(&nibbles, level)),
+            [method],
+            "{level:?}"
+        );
     }
 }
 

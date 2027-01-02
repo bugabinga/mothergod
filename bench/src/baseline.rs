@@ -839,6 +839,31 @@ mod tests {
         );
     }
 
+    /// Fails where `-4`'s frame for `data` is the longer one: it is the level
+    /// a user picks for size, so it tries every method `-3` does (ADR-0095).
+    fn assert_extreme_is_no_longer_than_the_default(name: &str, data: &[u8]) {
+        let [default, extreme] =
+            [Level::Best, Level::Extreme].map(|level| mothergod::compress_level(data, level).len());
+        assert!(extreme <= default, "{name}: -4 {extreme}, -3 {default}");
+    }
+
+    #[test]
+    fn extreme_is_no_longer_than_the_default_on_every_case() {
+        for case in cases() {
+            assert_extreme_is_no_longer_than_the_default(case.name, &case.data);
+        }
+    }
+
+    /// Past `Level::Best`'s short-block cutoff, static tables code uniform
+    /// nibbles smaller than either adaptive method, by 0.1%: the input that
+    /// caught `-4` not trying them.
+    #[test]
+    fn extreme_is_no_longer_than_the_default_on_uniform_nibbles() {
+        let mut rng = crate::Rng::new(CASE_SEED);
+        let nibbles: Vec<u8> = (0..1_000_000).map(|_| rng.next_byte() % 16).collect();
+        assert_extreme_is_no_longer_than_the_default("uniform_nibbles", &nibbles);
+    }
+
     #[test]
     fn cases_are_exactly_case_len_bytes() {
         for case in cases() {

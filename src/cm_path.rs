@@ -41,7 +41,8 @@
 //! within its interpolation error.
 //!
 //! A [`crate::Method::Cm`] frame carries it, written at
-//! [`crate::Level::Extreme`] when smaller than the hybrid's (ADR-0079).
+//! [`crate::Level::Extreme`] when smaller than every other method's
+//! (ADR-0079, ADR-0095).
 //! [`encode_payload`] and [`decode_payload`] are that frame's payload;
 //! [`encode`] and [`decode`] its coded stream alone, and
 //! `mothergod_bench::cm_path` prices through [`CmPath::walk`].

@@ -1,6 +1,6 @@
 # ADR-0080: The default level stays the hybrid
 
-Status: accepted · Date: 2026-11-05 · Applies ADR-0077 and ADR-0079 · Serves issue #1870
+Status: accepted · Date: 2026-11-05 · Amended by ADR-0095 (past 65,536 bytes the default is static tables; `Cm` stays opt-in at `-4`) · Applies ADR-0077 and ADR-0079 · Serves issue #1870
 
 ## Context
 

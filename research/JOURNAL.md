@@ -16286,18 +16286,39 @@ record.
   under zstd -19, by 0.11% to 23.84%; ADR-0095 holds the rows. |
   Also read: `baseline_gate -- speed` 459.05 instructions a byte to 164.09;
   `memory-check` encode peaks 407,452 KiB on zeros and 500,188 KiB on words,
-  bound 1 GiB; `hostile_decode` 284 ns a byte at worst against `Cm`'s 4,885,
-  so ADR-0090's bound is still `Cm`'s. `-1`, `-2` and `-4` frames of three
+  bound 1 GiB; `hostile_decode` 284 ns a byte on its static-table payload against
+  `Cm`'s 4,885. That payload is not the method's worst: the review of #2401
+  read 434 ns on twelve one-symbol tANS tables and one 58-byte slot copy,
+  where `hostile_decode`'s read 384 and `Cm`'s 6,166, AMD EPYC 7763, so
+  ADR-0090's bound is still `Cm`'s. `-1` and `-2` frames of three
   local files differ from version 30's in the version byte and check value
-  alone. | Cost: the trade S2-A225 priced, 0.8% to 1.5% on local files of 64
-  KiB to 512 KiB, Base64 and JSON more; `Method::Lz`'s encoder stays alive
-  for blocks of up to 64 KiB. | Verdict: **accepted**; the bar's own reading
+  alone. |
+  `-4` tries static tables beside `Method::Lz` and `Method::Cm`, at any
+  length, or it writes more than `-3` where the tables beat both: 501,686
+  bytes against 501,080 on 1,000,000 uniform nibbles, 501,080 now. Encode
+  time on the finals, Intel Xeon 6973P-C, 4 logical cores, one process at a
+  time:
+
+  | corpus | `-4` before, s | `-4` after, s | added | bytes, both |
+  |---|---|---|---|---|
+  | Silesia | 1,193 | 1,323 | +10.8% | 40,468,778 |
+  | Canterbury | 27.1 | 28.1 | +3.9% | 369,168 |
+
+  Canterbury is the mean of two runs of each binary, alternated. Silesia is
+  one run of the new encoder with each method timed: before is its clock less
+  the static tables' own, taken on the four files of several blocks, which
+  encode two at once, as their share of the threads' time. `Method::Cm` wins
+  every Silesia block. |
+  Cost: local files of 64 KiB to 512 KiB, the review's read of both encoders,
+  files deduplicated by content in SHA-256 order, its interval in brackets: 64 to 128 KiB
+  +1.65% [1.36, 1.91], n = 100; 128 to 256 KiB +0.91% [0.60, 1.22], n = 120;
+  256 to 512 KiB +1.16% [0.72, 1.68], n = 60; Base64 and JSON more (S2-A225);
+  `Method::Lz`'s encoder stays alive at `-3` for blocks of up to 64 KiB. | Verdict: **accepted**; the bar's own reading
   is the next publish pass. | Lead it leaves, behind M9's remaining slice:
   cheaper tables on short frames, option 3 of the slice 2 report on #2183,
   would let static tables win there and delete the second candidate. |
   **Not measured:** the finals' rates on the report's EPYC pool, where the
-  encode share is the one to watch; `-4` trying static tables, which ADR-0080
-  keeps out. `research/progress.jsonl` it525.
+  encode share is the one to watch. `research/progress.jsonl` it525.
 - S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
   (S2-A223), wired at the default level first. Slices, in order: (1) the
   format and its decoder in `src/`, fuzzed and bounded, unwired, with the

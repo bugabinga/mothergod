@@ -96,8 +96,8 @@ pub enum Method {
     /// Optimal-parse LZ sequences and literals in blocks, each under Huffman
     /// and tANS tables the encoder counted and wrote ahead of it, behind
     /// whichever filter trial-selection found smallest; written only at
-    /// [`Level::Best`] (ADR-0095). See [`static_tables`] for the stream's
-    /// layout.
+    /// [`Level::Best`] and [`Level::Extreme`] (ADR-0095). See
+    /// [`static_tables`] for the stream's layout.
     StaticTables = 3,
 }
 
@@ -138,9 +138,11 @@ pub enum Level {
     Best,
     /// Every filter the shortlist offers trial-encoded as [`Method::Lz`]
     /// under the full parse, then one reach trial, far past 2 MiB and wide
-    /// past 1 MiB (`research/JOURNAL.md` S2-A184); or a [`Method::Cm`] frame
-    /// when that is strictly smaller: the slowest encode, and on `bench/`'s
-    /// train and sealed cases the smallest frame. On a block of 4 MiB or
+    /// past 1 MiB (`research/JOURNAL.md` S2-A184); or the
+    /// [`Method::StaticTables`] frame [`Level::Best`] codes, or a
+    /// [`Method::Cm`] one, when that is strictly smaller: the slowest
+    /// encode, and never a longer frame than [`Level::Best`]'s, because it
+    /// tries every method that level does (ADR-0095). On a block of 4 MiB or
     /// more, the `Method::Cm` search codes whole only the filters whose
     /// sample of four 256 KiB slices codes within a thousandth of the
     /// smallest (`research/JOURNAL.md` S2-A216). Its output decodes more than
@@ -1104,7 +1106,13 @@ fn compress_block(block: &[u8], workers: std::num::NonZeroUsize, level: Level) -
         Level::Fastest | Level::Fast => lz(),
         Level::Best if block.len() > SHORT_BLOCK_LEN => static_tables(),
         Level::Best => smaller(lz(), static_tables()),
-        Level::Extreme => smaller(lz(), (Method::Cm, cm_path::encode_payload(block, workers))),
+        // Every method `Best` tries at any length, so this frame is never
+        // the longer of the two: a level asked for size does not lose to
+        // the default (ADR-0095).
+        Level::Extreme => smaller(
+            smaller(lz(), static_tables()),
+            (Method::Cm, cm_path::encode_payload(block, workers)),
+        ),
     };
     if candidate_beats_incumbent(body.len(), block.len()) {
         return build_frame(method, &[&body]);
