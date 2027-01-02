@@ -45,10 +45,15 @@ For a `kind="patch"` whose sole purpose is enabling measurement and which has
 no comparable benchmark, `train_delta_bpb` and `val_delta_bpb` are `null`.
 Its verdict is `accepted` when the focused capability tests pass, otherwise
 `rejected`.
-A try the research loop reverts on its train delta (ADR-0070) records
-`val_delta_bpb` null and verdict `rejected`: the sealed set is read once
-per session, for the keeper, and a kept try carries the keeper's
-`val_delta_bpb`.
+A `rejected` record may carry `val_delta_bpb` null beside a train figure,
+because the sealed set can only veto an accept.
+A try the research loop reverts on its train delta (ADR-0070) always does:
+the sealed set is read once per session, for the keeper, and a kept try
+carries the keeper's `val_delta_bpb`.
+An `accepted` record may too, when it puts no change to the shipped codec up
+for acceptance: a scratch prototype, or a reading of commits already landed.
+Its verdict is the hypothesis's alone, and its `corpus` says the sealed set
+was not read and why (#2410).
 A kept try that is not the session's last kept try names the keeper's id
 in its `corpus`, because its sealed figures are not its own build's
 (#2078).
