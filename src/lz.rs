@@ -228,21 +228,24 @@ impl RepCache {
     /// distance not already the most-recently-used one; the two previous
     /// front slots slide back, and the third (oldest) is dropped.
     pub(crate) fn push_front(&mut self, distance: Distance) {
-        self.0[2] = self.0[1];
-        self.0[1] = self.0[0];
-        self.0[0] = distance;
+        let [first, second, _] = self.0;
+        self.0 = [distance, first, second];
     }
 
     /// Moves the distance at `slot` to the front, used after a
     /// [`Token::Rep`]; the slots ahead of it slide back by one, the slots
     /// behind it are untouched.
+    ///
+    /// Each order is written out as one value: a loop over the slots stores
+    /// them one by one, and a copy of the cache read right after waits for
+    /// those stores (`research/JOURNAL.md` S2-A226).
     pub(crate) fn promote(&mut self, slot: RepSlot) {
-        let distance = self.get(slot);
-        let idx = slot.index();
-        for i in (1..=idx).rev() {
-            self.0[i] = self.0[i - 1];
-        }
-        self.0[0] = distance;
+        let [first, second, third] = self.0;
+        self.0 = match slot {
+            RepSlot::First => [first, second, third],
+            RepSlot::Second => [second, first, third],
+            RepSlot::Third => [third, first, second],
+        };
     }
 }
 

@@ -15761,6 +15761,132 @@ record.
   measured:** Silesia and Canterbury, which slice 3 reads once; decode rate,
   whose code is untouched but whose streams are not; encode memory.
   `research/progress.jsonl` it516.
+- S2-A225 | ACCEPTED, unwired | The length up to which a frame tries
+  `Method::Lz` beside the static tables, for S1-P12 slice 3 if it keeps both:
+  **1,048,576 bytes**, fixed on local files, not on a final (#2385).
+  Hypothesis: the static format's loss on short frames (S2-A224's sealed
+  cases, S2-A223's Canterbury addendum) shrinks with length, so the pooled
+  size against `-3` changes sign at a length local files can fix. It does, on
+  local files. The second candidate never stops saving, it saves less, and on
+  train three of eleven cases lose at every length read. |
+  Selection, GitHub's `ubuntu26` image 20261220.41.1: `find /etc /usr/include
+  /usr/share /usr/bin /usr/lib/python3* -type f -readable -size +4095c -print0
+  | xargs -0 sha256sum | sort -u -k1,1`, so each content once, in hash order.
+  Whole files: by octave of length, the first n of the list, and the first n
+  outside `/usr/share/dotnet/`, which holds most of it. Cut files: the first n
+  of 1 MiB or more, the middle 1 MiB of each, a frame a piece, so only the
+  length differs. No corpus file is in either. |
+  Rule, written before these files were read, with the review's census of the
+  128 KiB octave, +1.04%, already known: the lowest power of two from
+  which static is the smaller in the cut pool and in every whole-file octave
+  read from there up, with and without dotnet. n was set by run time; the
+  512 KiB octave and the cut pool were drawn further after a first look, to
+  narrow their intervals. |
+  Measured on real streams, frame included, every shortlisted filter tried, a
+  piece neither shrinks stored. Static against `-3` by total bytes, with a 95%
+  bootstrap interval over files; "saved" is what the smaller of the two per
+  frame takes off the static total, all files:
+
+  | whole files from | n | all | outside dotnet | saved |
+  |---|---|---|---|---|
+  | 32 KiB | 200 | +1.77% [+1.57, +1.96] | +1.87% [+1.49, +2.25] | 1.78% |
+  | 64 KiB | 100 | +1.52% [+1.24, +1.79] | +0.67% [+0.21, +1.13] | 1.65% |
+  | 128 KiB | 200 | +0.77% [+0.55, +1.00] | +0.67% [+0.25, +1.18] | 1.16% |
+  | 256 KiB | 60 | +0.96% [+0.52, +1.48] | +0.27% [-0.37, +0.98] | 1.23% |
+  | 512 KiB | 72 | +0.05% [-0.24, +0.29] | -0.64% [-1.06, -0.26] | 0.45% |
+  | 1 MiB | 18 | **-0.44%** [-0.75, -0.17] | **-0.46%** [-0.98, -0.17] | 0.07% |
+  | 2 MiB | 7 | -1.67% [-2.97, -0.52] | -1.75% [-3.02, -0.72] | 0.09% |
+
+  | cut to | files | all | outside dotnet | saved |
+  |---|---|---|---|---|
+  | 128 KiB | 24, 10 outside | +0.55% [+0.15, +0.93] | +0.76% [+0.32, +1.07] | 0.95% |
+  | 256 KiB | 24, 10 outside | +0.32% [-0.13, +0.72] | +0.29% [-0.35, +0.80] | 0.70% |
+  | 512 KiB | 24, 10 outside | -0.08% [-0.61, +0.29] | -0.32% [-1.26, +0.31] | 0.40% |
+  | 1 MiB | 52, 25 outside | **-0.45%** [-0.88, -0.11] | **-0.51%** [-1.17, +0.04] | 0.23% |
+
+  512 KiB is undecided, not refuted: the whole-file total there is a tie. A
+  first pool, 259 files picked by hand and not recorded, read the turn at
+  128 KiB; neither this sample nor that census reproduces it. A pool is its selection rule, and a sign without an interval
+  is a draw. |
+  Mechanism: not isolated. The cut pool holds the bytes fixed, so length alone
+  moves the sign; `-3` learns as it goes and writes no table, the static
+  format pays its tables in every frame, but the tables' bytes were not
+  counted. |
+  Train, static against `-3` by frame length, 256 KiB a case, and 1 MiB a case
+  in the last column:
+
+  | case | 4 KiB | 32 KiB | 64 KiB | 128 KiB | 256 KiB | 1 MiB |
+  |---|---|---|---|---|---|---|
+  | `base64_wrapped` | +44.88% | +17.95% | +13.18% | +12.83% | +12.17% | +7.65% |
+  | `json_records` | +36.10% | +13.36% | +10.20% | +8.22% | +8.23% | +2.02% |
+  | `interleaved_audio16` | +8.42% | +3.23% | +1.66% | -0.08% | +0.09% | +2.39% |
+  | `entropy_ladder_h1` | +12.74% | +1.56% | +0.99% | +0.94% | +0.71% | +0.73% |
+  | all 11 | -1.81% | -3.88% | -4.03% | -3.90% | -3.32% | -2.91% |
+
+  So at the cutoff static alone still grows Base64 of this kind by 7.65% and
+  JSON and 16-bit audio by 2%, which past it only a better format mends. At
+  `baseline::cases()`'s 50,000 bytes, under the cutoff, trying both moves the
+  train mean against `-3` from -0.118662 to -0.142909 b/B, and no case grows.
+  The sealed cases are that long too, so their loss is zero by construction;
+  they were not read again and did not pick the length. |
+  Cost: a frame that keeps `Method::Lz` decodes at today's rate, up to
+  1,048,576 bytes. On encode a 1 MiB frame takes `-3` 0.83 s on its two
+  workers and the static format 2.80 s on one thread with every shortlisted
+  filter parsed in full, 0.76 s with the identity alone (first five cut files,
+  AMD EPYC 9V74, median of three). One after the other that is 0.29 MB/s, and
+  the filter trials are most of it. | Verdict: **accepted** as the length size
+  alone gives, not as the choice: whether slice 3 keeps two candidates, and
+  whether encode can pay for them this far, is #2183's to rule, and the "saved"
+  column is what a shorter cutoff gives up. |
+  **Not measured:** the finals and the sealed set; lengths between powers of
+  two; frames from 4 MiB; a cutoff by data kind; the static encode on two
+  workers. `research/progress.jsonl` it518.
+- S2-A226 | ACCEPTED, unwired | S1-P12, before slice 3: the encode rate of
+  the static-table format's parse, which S2-A224 left at 0.58 of the
+  prototype's and the 2027-01-02 report on #2183 named the line at risk.
+  Hypothesis: the DP spends its time storing a 32-byte node for every length
+  it improves, so storing the step alone and building the node on arrival
+  raises the rate at the same output. **It does not: 8% slower.** The profile
+  named three other costs, and cutting them reads **1.28x**, every stream
+  byte-identical. | Mechanism, by sampling profile and a count over four of
+  the files below: the DP was 63% of encode, the match finder 13%, the
+  literal tables 9%.
+  (1) 64% of the calls that price a repeat slot had no length to price, a
+  match of under two bytes, and paid for the offset's price and a promoted
+  cache first: 37.9 of 58.7 million. (2) `RepCache::promote` moved its slots
+  by `memmove`, and the copy of the cache into a node read eight bytes across
+  two four-byte stores, which waits for both: one instruction held 29% of
+  `relax`. (3) The loop over lengths zipped a skipped iterator, which spilled
+  an `Option` to the stack at each length. Alone (1) reads 1.06x and (2)
+  1.04x, both 1.08x to 1.09x, all three 1.28x. Also read and left out: a
+  24-byte node, 1.03x for five casts. |
+  Measured on AMD EPYC 9V74, 4 logical cores on 2 physical, rustc 1.101.0,
+  one thread, two processes at a time on separate physical cores, filters
+  off, the quickest of four rounds: 12 files, 12,582,912 bytes, 1.20 MB/s to
+  **1.53**, 3,179,765 bytes both. With every shortlisted filter tried, one
+  round over the first four, 15.31 s to 11.90, 1.29x. The prototype at
+  `243fc16` (`c p96 dense n 16384 128 1`, a process a file, quickest of
+  three) codes the same files at 2.13 MB/s to 3,196,303 bytes: this parse
+  runs at **0.72** of it, 0.56 before. Read again on AMD EPYC 7763, the same
+  image and files, a process a file for all three, quickest of three: 1.03
+  MB/s to 1.37, 1.32x, and the prototype 1.82, so 0.75 and 0.57, all byte
+  totals as above. `-1` to `-3`, which share `RepCache`, write the same bytes
+  at the same rate within the spread, and decode cost stays at 459.1
+  instructions a byte on `baseline_gate -- speed`. The clock is the session's
+  own, because no driver of the bench crate reads an encode rate. |
+  Files, GitHub's `ubuntu26` image 20261220.41.1: `find /etc /usr/include
+  /usr/share /usr/bin /usr/lib/python3* -type f -readable -size +1048575c
+  -size -4194305c -print0 | xargs -0 sha256sum | sort -u -k1,1`, the first
+  eight outside `/usr/share/dotnet/` and the first four in it, the middle
+  1 MiB of each. No corpus file is in them. |
+  What slice 3 reads from it, arithmetic and not a finals read: 1.04 of xz
+  -9e's rate on Silesia (S2-A223) scales to 0.75, 0.78 by the second CPU's
+  ratio, and 0.68 on Canterbury to 0.49 and 0.51 if the parse were all of the
+  encode time, against the bar's 0.5. So Canterbury sits on the bar with this
+  parse alone and nothing spare for the filter trials, most of a short
+  frame's encode, which are the next cut. | Verdict: **accepted**, no size
+  moves by construction. | **Not measured:** the finals; the parse on two
+  threads. `research/progress.jsonl` it519.
 - S2-A227 | ACCEPTED, unwired | S1-P12, before slice 3: the static-table
   format codes one filter whole from 64 KiB, picked on a sample, where it
   coded every shortlisted one. Hypothesis: the filter trials are most of a
@@ -15800,7 +15926,9 @@ record.
 
   One thread, one process, nine of those files (the first six from 128 KiB
   and three from 1 MiB, 5,762,615 bytes): 0.291 MB/s to **1.011**, 3.5x,
-  where `Identity` alone codes at 1.174; AMD EPYC 7763, rustc 1.101.0. |
+  where `Identity` alone codes at 1.174; AMD EPYC 7763, rustc 1.101.0. Every
+  rate here was read before S2-A226's faster parse; the sizes are the same
+  under both. |
   Train at 262,144 bytes a case: **+0.000000** b/B, every case the same size,
   where `Identity` alone loses 9.0%. Sealed at that length, read once:
   `access_log` +0.000000, `gradient_image` +0.001801 (59 bytes). At
@@ -15827,10 +15955,13 @@ record.
   module's docs until `docs/format/SPEC.md` takes it at slice 3; (2) the DP
   parse priced by its tables, and the train mean brought under `-3`'s:
   accepted, and both sealed cases still trail `-3`, full record in S2-A224's
+  own entry, its encode rate raised since, accepted, full record in S2-A226's
   own entry; its filter trials cut to one from 64 KiB, accepted, full record
   in S2-A227's own entry; (3) the wiring at `-3`, `FORMAT_VERSION` bump and ADR, both
   finals read once against M9's bar, and a ruling on the sealed regression,
-  which `research/corpus/POLICY.md` refuses as it stands; (4) `-1` and `-2` on the `Fast` shape, whose first target is
+  which `research/corpus/POLICY.md` refuses as it stands; if it
+  keeps `Method::Lz` on short frames, their longest is 1,048,576 bytes, accepted,
+  full record in S2-A225's own entry; (4) `-1` and `-2` on the `Fast` shape, whose first target is
   a filter choice cheap enough for a 1 MiB frame, fixed on train or local
   files: T1 is 0.50% over zstd -1 with filters off, and 2.41% under it at
   a thirty-third of the encode rate with them on (Xeon Platinum 8573C);
