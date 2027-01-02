@@ -245,8 +245,10 @@ that lead reaches no user (`docs/benchmarks/`, the `-4` sections). The
 bar is #2131's. No cut to the present model reaches it (S2-R62,
 S2-A220), and the block-sorting route under a context-mixing back end is
 exhausted too: `-4`'s own model and one built for sorted input both miss
-the bar's size on Silesia (S1-P10, S2-R65), so the bar is back with
-#2131's author. The default level's speed is M9's; this program's ratio
+the bar's size on Silesia (S1-P10, S2-R65). One read is left, ranked
+behind M9's slices: the light context-mixing class `-4` belongs to was
+never read from outside, and its rejection rule closes the charter
+(candidate 6 on #2131). The default level's speed is M9's; this program's ratio
 lead rides the CM path. Second: S1-P4's remainder, large windows. The
 filter bank thread ended with the per-field byte-order rejection (it196).
 Target: `-4` at #2131's bar on both finals; then the default level below
