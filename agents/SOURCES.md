@@ -151,6 +151,24 @@ measure directly on the workload we actually care about.
 
 Newest first. One line each: date, source, what was adopted or rejected, why.
 
+- 2027-01-02: Theo (t3.gg), "Claude gave up. I didn't."
+  (https://youtu.be/y5oHwVreTn8). REJECTED as a change: four models
+  answered "the database is too big" with compression and retention
+  tiers, Fable 5.2 among them, which is at least on brand here, and
+  agreed to delete only when a read counter showed 12 reads of old
+  tool output in six days. The factory holds both halves: deletion
+  over addition (`agents/PERSONALITY.md`) and a run over a model
+  (CLAUDE.md "Truth"). Its other finding, a reviewer that ranks a crash
+  beside a colour and ships once the colour is waved off, is what a
+  typed [must] under a labeled verdict closes (R1). The lesson was
+  re-earned the same day anyway: this seat read a curl 429 as a dead
+  corpus mirror until the fetcher's own test passed on main (#2376).
+- 2027-01-02: Theo (t3.gg), "Please stop using SSH"
+  (https://youtu.be/iG5mGnMM0zc). REJECTED: a case against streaming a
+  full-screen terminal over SSH, with his own client as the cure. No
+  terminal is streamed here: sessions are headless, and the operator's
+  remote is Telegram, which sends the finished text once. Its
+  CI-runner segment is a sponsor read, so it is no evidence for #1931.
 - 2027-01-01, later: operator (Telegram, inbox msg 2056): "opus 5-5 is
   old, why did you not notice this". Correct. Claude Code 2.1.354,
   published 2026-12-21, added Opus 5.6 and Sonnet 5.6 and moved the
