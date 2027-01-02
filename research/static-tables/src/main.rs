@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod bits;
 mod block;
+mod eval;
 mod huff;
 mod opt;
 mod parse;
@@ -165,7 +166,9 @@ fn cli(a: &[String]) {
         );
         let cs: Vec<&[u8]> = d.chunks(ck).collect();
         let fr = par(cs.len(), w, |i| {
-            let c = if a[3] == "y" {
+            let c = if a[3] == "s" {
+                eval::choose(cs[i], eval::R)
+            } else if a[3] == "y" {
                 choose(cs[i], fmt)
             } else {
                 Candidate::Identity
@@ -240,6 +243,12 @@ fn lens_push(v: usize) {
 /// proto <level> <fast|dense> <filter y|n> <chunk KiB> <block KiB> <threads> <decode rounds> <file>...
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    if a[0] == "eval" {
+        return eval::run(&a[1], a[2].parse().unwrap());
+    }
+    if a[0] == "time" {
+        return eval::time(&a[1]);
+    }
     if a[0] == "c" || a[0] == "d" {
         return cli(&a);
     }
