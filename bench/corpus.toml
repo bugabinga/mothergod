@@ -87,11 +87,15 @@ sha256 = "0aabaf9f4690cba2e8e8bb922cc386fc202e93bb1980747530cd8408a6ee4215"
 
 # Canterbury corpus (single tarball), source:
 # https://corpus.canterbury.ac.nz/resources/cantrbry.tar.gz
-# The host answers this fetch with 403 as of 2026-10-03 (issue #875); the
-# Wayback Machine mirror below serves the same pinned bytes.
+# The host answers this fetch with 403 as of 2026-10-03 (issue #875), and
+# the Wayback Machine answers a hosted runner with 429 as of 2027-01-01,
+# so Software Heritage is tried before it. That archive serves content by
+# its SHA-256, so the first mirror's URL carries the pin: the two change
+# together. It allows an anonymous address 120 requests an hour.
 [[file]]
 name = "cantrbry"
 corpus = "canterbury"
 url = "https://corpus.canterbury.ac.nz/resources/cantrbry.tar.gz"
+mirror = "https://archive.softwareheritage.org/api/1/content/sha256:f140e8a5b73d3f53198555a63bfb827889394a42f20825df33c810c3d5e3f8fb/raw/"
 mirror = "https://web.archive.org/web/20250211032432id_/https://corpus.canterbury.ac.nz/resources/cantrbry.tar.gz"
 sha256 = "f140e8a5b73d3f53198555a63bfb827889394a42f20825df33c810c3d5e3f8fb"
