@@ -51,6 +51,14 @@ is open-ended research with no date attached. Every file's numbers:
 [Canterbury](docs/benchmarks/canterbury.md),
 [Silesia](docs/benchmarks/silesia.md).
 
+**If `-4` is too slow for you, look at
+[Kanzi](https://github.com/flanglet/kanzi-cpp).**
+Of the other tools in those reports, its `-l 9` comes closest to `-4` in size
+on both corpora. On four threads, in the same run as `-4`, it wrote Silesia
+0.8% larger, encoding about 18x faster and decoding about 8x faster, at a peak
+of 1765.9 MiB of memory. It wrote Canterbury 11.7% larger, encoding about 8x
+faster and decoding about 3x faster.
+
 **It is slow to encode, single-run, on one CI machine.**
 mothergod encoded Canterbury at 1.309 MB/s and decoded it at 64.486 MB/s; it
 encoded Silesia at 1.459 MB/s and decoded it at 247.713 MB/s. In the same run,

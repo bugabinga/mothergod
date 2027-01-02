@@ -39,6 +39,28 @@ that does not change week to week):
   reaches past that returns zero or a sampled count for the rows still
   there (#2262). A day older than that is lost, not zero.
 
+## 2027-01-02: Editorial: a reader who finds `-4` too slow is sent to Kanzi
+
+The reports gained `kanzi -l 8` and `-l 9` today (#2408). Beside `-4`,
+`kanzi -l 9` writes Silesia 0.8% larger and encodes it about 18x faster
+(`docs/benchmarks/silesia.md`). README named Kanzi only as a row in those
+reports, and `/` not at all, so the reader we sell `-4` to, the one who
+wants the smallest file, could not see the trade nearest to it.
+
+- **Both surfaces gain one paragraph**: README under "Where it stands", `/`
+  under `-4`'s own rates in "The price", where the hero's "a long wait" lands.
+- **Canterbury stands beside Silesia.** There `-4`'s lead is over ten times
+  wider, and either corpus alone would mislead, in opposite directions.
+- **Kanzi's memory and threads are in the paragraph**, because it wins on
+  speed with four threads and a larger peak.
+- **The headline stays.** "Smaller files than gzip, zstd or xz" names its
+  field and holds. Adding Kanzi to it would hold too, and would sell the
+  0.8% as a win without its price.
+- **Not on the first screen.** Its advice already names two tools, and a
+  third one there needs its own condition.
+- Bound by `cargo test --test claims kanzi_beside`. No changelog line: the
+  site and README are not release artifacts.
+
 ## 2027-01-02: Editorial: the first screen says when to use something else
 
 #2368, from the 2027-01-01 survey's OpenZL study. README and `/` gave every
