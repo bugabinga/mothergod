@@ -317,6 +317,21 @@ fn a_stream_that_misses_its_length_is_refused() {
     assert_eq!(decode_whole(&longer, data.len()), Err(Error::Corrupt));
 }
 
+/// The literal stream of one table, which codes 'a' alone in no bits, and
+/// whose contexts are `runs`, each a table and a run length.
+fn lone_a_literals(runs: impl IntoIterator<Item = (u32, u32)>) -> Vec<u8> {
+    let mut literals = BitWriter::new();
+    literals.write(0, 4);
+    for (table, run) in runs {
+        literals.write(table, 4);
+        literals.write(run - 1, 4);
+    }
+    let mut lengths = [0; ALPHABET];
+    lengths[usize::from(b'a')] = 1;
+    huffman::write_lengths(&mut literals, &lengths);
+    literals.finish()
+}
+
 #[test]
 fn a_contradicting_block_is_corrupt() {
     let corrupt = |stream: &[u8], len| {
@@ -328,17 +343,7 @@ fn a_contradicting_block_is_corrupt() {
     };
     // A block of no bytes could repeat for ever.
     corrupt(&[KIND_RAW, 0, 0, 0], 1);
-    // One lone byte, 'a', which takes no bits: table count 1, sixteen runs
-    // of sixteen contexts on table 0, then its lengths.
-    let mut literals = BitWriter::new();
-    literals.write(0, 4);
-    for _ in 0..16 {
-        literals.write(15, 8);
-    }
-    let mut lengths = [0; ALPHABET];
-    lengths[usize::from(b'a')] = 1;
-    huffman::write_lengths(&mut literals, &lengths);
-    let literals = literals.finish();
+    let literals = lone_a_literals([(0, 16); 16]);
     assert_eq!(
         decode_whole(&coded_block(1, 3, 0, &literals, &[]), 3).as_deref(),
         Ok(&b"aaa"[..])
@@ -358,12 +363,51 @@ fn a_contradicting_block_is_corrupt() {
         coded_block(1, 3, 0, &[], &[]),
     ];
     corrupt(&stale.concat(), 6);
-    // A context on a table past the count, and runs past the last context.
-    corrupt(&coded_block(1, 3, 0, &[0x01, 0xF0], &[]), 3);
-    let overrun = [&[0x00, 0x00][..], &[0xFF; 20]].concat();
+    // Every context on a table past the count, then runs of 265 contexts;
+    // both streams are whole otherwise, so no later check refuses them.
+    let past_the_count = lone_a_literals([(1, 16); 16]);
+    corrupt(&coded_block(1, 3, 0, &past_the_count, &[]), 3);
+    let overrun = lone_a_literals([16; 15].into_iter().chain([9, 16]).map(|run| (0, run)));
     corrupt(&coded_block(1, 3, 0, &overrun, &[]), 3);
     // Twelve empty tables and four zero states: a sequence of no symbols.
     corrupt(&coded_block(1, 9, 1, &literals, &[0; 14]), 9);
+}
+
+/// The encoder ends every state at zero, so a stream that leaves one
+/// elsewhere is not its own. One sequence, run 1, distance 1, length 2, each
+/// field's table of one symbol: no state ever moves, so where one starts is
+/// where it ends.
+#[test]
+fn a_state_that_ends_past_zero_is_corrupt() {
+    let literals = lone_a_literals([(0, 16); 16]);
+    let all_states = u16::try_from(tans::STATES).unwrap();
+    let only = |symbol: u8| {
+        let mut shares = [0; tans::SYMBOLS];
+        shares[usize::from(symbol)] = all_states;
+        shares
+    };
+    let none = [0; tans::SYMBOLS];
+    let mut tables = [none; RUN_TABLES + OFFSET_TABLES + LEN_TABLES + 1];
+    tables[run_context(0)] = only(1);
+    tables[RUN_TABLES + offset_context(1, false)] = only(SYMBOL_DISTANCE_ONE);
+    tables[RUN_TABLES + OFFSET_TABLES + len_context(false, 1)] = only(0);
+
+    let decoded = |states: [u32; 4]| {
+        let mut bits = BitWriter::new();
+        for shares in &tables {
+            tans::write_shares(&mut bits, shares);
+        }
+        for state in states {
+            bits.write(state, tans::STATE_BITS);
+        }
+        decode_whole(&coded_block(1, 3, 1, &literals, &bits.finish()), 3)
+    };
+    assert_eq!(decoded([0; 4]).as_deref(), Ok(&b"aaa"[..]));
+    for field in 0..4 {
+        let mut states = [0; 4];
+        states[field] = 1;
+        assert_eq!(decoded(states), Err(Error::Corrupt), "state {field}");
+    }
 }
 
 /// The encoder trusts its parse, so a parse that reaches before the start,
