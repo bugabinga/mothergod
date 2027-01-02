@@ -16162,6 +16162,46 @@ record.
   not carry over as a number; the two candidates side by side on
   one worker each; the pool on a second CPU.
   `research/progress.jsonl` it522.
+- S2-A230 | ACCEPTED | S1-P12 slice 4's last item, taken early because it
+  needs no ruling and no format: the frame's CRC-32 past one byte a step.
+  Hypothesis: a byte at a time each table lookup waits for the one before it,
+  so one table per byte of a step, looked up independently, takes a third of
+  T1's decode (S2-A223, arithmetic) down to under a tenth. It does: **5.3x**
+  the rate, 401 MB/s to 2,138. | Mechanism: remainders add by XOR, so sixteen
+  bytes go through sixteen tables at once and only the four bytes carried
+  between steps wait. The value is the same function of the same bytes: no
+  format change, and no output byte moves. |
+  Measured on AMD EPYC 7763, 4 logical cores, rustc 1.101.0, one process at a
+  time. Width, on a scratch copy of the loop over 16 MiB of xorshift bytes,
+  the quickest of seven: one table 401 MB/s, four 1,205, eight 1,710, sixteen
+  **2,143**; the order is the same from 64 bytes up. Wider was not tried. Then
+  `crc32` itself, main at `f6a05eb` against this change linked into one
+  binary, the quickest of nine:
+
+  | bytes | main, MB/s | sixteen tables, MB/s |
+  |---|---|---|
+  | 15 | 849 | 812 |
+  | 40 | 580 | 1,544 |
+  | 180 | 430 | 2,157 |
+  | 1,048,576 | 401 | 2,145 |
+  | 16,777,216 | 401 | 2,138 |
+
+  What a frame gains is its check value's share. Stored frames are check value
+  and copying: `mothergod -d` over 64 of them, 268,436,608 bytes of
+  `/dev/urandom` in 4 MiB frames, goes from 0.903 s to **0.356** (medians of
+  15, order alternating), 2.5x. At `-3` the check is small beside the model:
+  `baseline_gate -- speed` reads 459.08 instructions a byte to 457.52, and the
+  time claims nothing: bench speed pair: mothergod -3 head/base decode time
+  0.9817, median of 7 pairs, range 0.9773 to 0.9900, margin 4.0%
+  (PAIR_NOISE_FLOOR): no reading (inside the margin) on AMD EPYC 7763 64-Core
+  Processor. |
+  What the static tables read from it, arithmetic on S2-A223's rates: D's
+  decode share of xz -9e on Silesia with the check charged goes from 2.39 to
+  2.74, against 2.83 with none, and T1's rate from 385 MB/s to 528, against
+  577. | Cost: 15 KiB more of tables in the binary, built at compile time. |
+  Verdict: **accepted**. | **Not measured:** the finals; a CPU but this one;
+  the carry-less multiply, which needs `unsafe` or a CPU feature (ADR-0053).
+  `research/progress.jsonl` it523.
 - S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
   (S2-A223), wired at the default level first. Slices, in order: (1) the
   format and its decoder in `src/`, fuzzed and bounded, unwired, with the
@@ -16180,6 +16220,7 @@ record.
   a filter choice cheap enough for a 1 MiB frame, fixed on train or local
   files: T1 is 0.50% over zstd -1 with filters off, and 2.41% under it at
   a thirty-third of the encode rate with them on (Xeon Platinum 8573C);
-  then a CRC-32 past one byte a step, a third of T1's decode (arithmetic).
+  its CRC-32 takes sixteen bytes a step since, accepted, full record in
+  S2-A230's own entry.
   | Prototype: branch `claude/static-table-prototype`. | Stop rule: the route ends if slice 3
   misses rung 1 or the bar on either final.
