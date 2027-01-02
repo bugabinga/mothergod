@@ -15761,6 +15761,65 @@ record.
   measured:** Silesia and Canterbury, which slice 3 reads once; decode rate,
   whose code is untouched but whose streams are not; encode memory.
   `research/progress.jsonl` it516.
+- S2-A227 | ACCEPTED, unwired | S1-P12, before slice 3: the static-table
+  format codes one filter whole from 64 KiB, picked on a sample, where it
+  coded every shortlisted one. Hypothesis: the filter trials are most of a
+  short frame's encode (the 2027-01-02 report on #2183), and a sample of a
+  few slices ranks filters well enough to drop all but one. It does: **3.5x**
+  the encode rate for +0.17% of size. | Mechanism: `static_tables::screen`
+  joins four slices of 8 KiB, evenly spaced over each filtered stream, parses
+  them in one pass from the cheap flat start, and keeps the filter whose
+  coded sample, scaled to the whole stream, is smallest: S2-A182's screen
+  with a thirty-second of its sample. A score needs the order of the filters
+  and not their sizes, so the passes that settle a parse buy nothing here:
+  over the tuning half the full parse of the same slices loses more, 0.190%,
+  and costs more. What a sample cannot tell apart is mostly `Identity` and
+  `Reverse`, all of the eight largest losses on the check half. |
+  Files: every regular file of 16 KiB to under 4 MiB in `/etc`,
+  `/usr/include`, `/usr/share`, `/usr/bin` and `/usr/lib/python3*`, no link
+  followed, in order of the SHA-256 of its path, a content already drawn
+  skipped. By octave from 16 KiB the first 24, 24, 20, 20, 16, 16, 12 and 6
+  outside `/usr/share/dotnet/`, and half as many, rounded down to even, in
+  it. The first half of each group is the tuning half, the second the check
+  half, 103 files each; the check half's sizes were read once, after every
+  constant was fixed. GitHub's
+  `ubuntu26` image 20261220.41.1; no corpus file is in either. |
+  Measured on real streams against every shortlisted filter coded whole. Loss
+  is by total bytes, the interval a 95% bootstrap over files; the rate ratio
+  has four files coding at once on 4 logical cores:
+
+  | check half, by length | n | loss | `Identity` alone loses | encode rate |
+  |---|---|---|---|---|
+  | 64 KiB | 15 | +0.111% | +0.226% | 2.2x |
+  | 128 KiB | 15 | +0.016% | +0.172% | 2.7x |
+  | 256 KiB | 12 | +0.057% | +0.797% | 3.5x |
+  | 512 KiB | 12 | +0.143% | +0.721% | 3.8x |
+  | 1 MiB | 9 | +0.051% | +0.286% | 4.4x |
+  | 2 MiB | 4 | +0.369% | +0.097% | 4.8x |
+  | from 64 KiB | 67 | **+0.167%** [+0.039, +0.344] | +0.330% | **4.0x** |
+
+  One thread, one process, nine of those files (the first six from 128 KiB
+  and three from 1 MiB, 5,762,615 bytes): 0.291 MB/s to **1.011**, 3.5x,
+  where `Identity` alone codes at 1.174; AMD EPYC 7763, rustc 1.101.0. |
+  Train at 262,144 bytes a case: **+0.000000** b/B, every case the same size,
+  where `Identity` alone loses 9.0%. Sealed at that length, read once:
+  `access_log` +0.000000, `gradient_image` +0.001801 (59 bytes). At
+  `baseline::cases()`'s 50,000 bytes nothing is screened and no byte moves. |
+  Also read, on the tuning half, loss and encode time against every filter:
+  the setting kept, +0.155% at 0.28; keeping every filter within 0.5% of the
+  best, +0.087% at 0.42; four slices of 4 KiB, +0.196% at 0.27; sixteen,
+  +0.193% at 0.31; never trying `Reverse`, alone or with a delta, +0.152%
+  before any screen. The settings of one size sit within each other's noise,
+  so the cheapest that ranked well was taken, not a tuned optimum. The
+  minimum is two samples: at 64 KiB to 128 KiB the screen takes 0.47 of the
+  time. |
+  Verdict: **accepted** as a trade, size for rate, as S2-A182 was, and not on
+  the corpus policy's ratio rule: train does not fall and one sealed case
+  grows at the screened length. Encode only; no frame carries the format. |
+  Next: from 2 MiB the sample is about 1% of the file and `Identity` alone
+  does better, on four files, so a sample that grows with the input is
+  untried. | **Not measured:** the finals; frames from 4 MiB; the screen on
+  two workers; any CPU but this one. `research/progress.jsonl` it520.
 - S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
   (S2-A223), wired at the default level first. Slices, in order: (1) the
   format and its decoder in `src/`, fuzzed and bounded, unwired, with the
@@ -15768,7 +15827,8 @@ record.
   module's docs until `docs/format/SPEC.md` takes it at slice 3; (2) the DP
   parse priced by its tables, and the train mean brought under `-3`'s:
   accepted, and both sealed cases still trail `-3`, full record in S2-A224's
-  own entry; (3) the wiring at `-3`, `FORMAT_VERSION` bump and ADR, both
+  own entry; its filter trials cut to one from 64 KiB, accepted, full record
+  in S2-A227's own entry; (3) the wiring at `-3`, `FORMAT_VERSION` bump and ADR, both
   finals read once against M9's bar, and a ruling on the sealed regression,
   which `research/corpus/POLICY.md` refuses as it stands; (4) `-1` and `-2` on the `Fast` shape, whose first target is
   a filter choice cheap enough for a 1 MiB frame, fixed on train or local
