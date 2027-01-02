@@ -1117,6 +1117,68 @@ fn per_level_figures_match_their_generated_report() {
     );
 }
 
+/// README and site say `-1` and `-2` shorten the encode and "lengthen the
+/// decode", quoting the three Silesia decode rates; the site's levels section
+/// says all three other levels decompress slower than `-3`, and the
+/// changelog's lead says it of `-1` and `-2` (issue #2418). Those two
+/// sentences name Silesia and Canterbury, so the order must hold on both, and
+/// they must keep naming them: on other input it can reverse, because `-3`
+/// may pick the method `-1` and `-2` write. `-4` is timed on another runner
+/// than the rest, so it compares through each section's own `xz -9e` row. When
+/// a codec change moves the order, the sentences are what has to change. The
+/// changelog is searched whole, because a release cut moves its lead out of
+/// `[Unreleased]` unchanged.
+#[test]
+fn faster_levels_slower_decode_claim_matches_its_generated_reports() {
+    let decode = |text: &str, row: &str| markdown_numbers(line_containing(text, row))[2];
+
+    let source = "docs/benchmarks/silesia.md";
+    let report = read(source);
+    let levels = ["**mothergod -2**", "**mothergod -1**", "**mothergod**"];
+    let truth = levels.map(|row| three_decimals(decode(&report, row)));
+    for surface in ["README.md", "site/index.html"] {
+        check_figures(
+            surface,
+            source,
+            |text| unit_number_spans(text, sentence_after(text, "lengthen"), &["MB/s"]),
+            &truth,
+            |index| format!("Silesia {} decode MB/s", ["-2", "-1", "-3"][index]),
+        );
+    }
+
+    let site = normalize_whitespace(&read("site/index.html"));
+    assert!(
+        site.contains(
+            "On Silesia and Canterbury, all three decompress slower than <code>-3</code>."
+        ),
+        "site/index.html no longer says which level decompresses fastest, and on which corpora"
+    );
+    let changelog = normalize_whitespace(&read("CHANGELOG.md"));
+    assert!(
+        changelog.contains("On Silesia and Canterbury, both levels decompress slower than `-3`."),
+        "CHANGELOG.md's levels highlight no longer names the decode price, and on which corpora"
+    );
+
+    for report_file in ["canterbury.md", "silesia.md"] {
+        let report = read(&format!("docs/benchmarks/{report_file}"));
+        let (main, extreme) = report
+            .split_once("\n## Frontier of mothergod -4")
+            .unwrap_or_else(|| panic!("docs/benchmarks/{report_file} has no -4 frontier section"));
+        let share = |section: &str, row: &str| decode(section, row) / decode(section, "| xz -9e |");
+        let three = share(main, "| **mothergod** |");
+        for (level, theirs) in [
+            ("-1", share(main, "| **mothergod -1** |")),
+            ("-2", share(main, "| **mothergod -2** |")),
+            ("-4", share(extreme, "| **mothergod -4** |")),
+        ] {
+            assert!(
+                theirs < three,
+                "README.md, site/index.html and CHANGELOG.md say {level} decompresses slower than -3, docs/benchmarks/{report_file} has it at {theirs:.3} of xz -9e's rate against -3's {three:.3}"
+            );
+        }
+    }
+}
+
 /// README and site's `-4` sentence quotes its Silesia frontier row's ratio,
 /// encode and decode rates, and `xz -9e`'s rates beside them, because
 /// decode is the price a reader weighs `-4` by (issue #1880). The `xz -9e`

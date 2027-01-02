@@ -11,9 +11,9 @@
 A lossless compressor in Rust, built for ratio first.
 At its top level, `-4`, it writes Silesia **16%** smaller than `xz -9e`,
 and Canterbury **25%** smaller.
-Use `xz` or `zstd` instead for a file you need to keep, or need back quickly:
-mothergod is pre-alpha, and every level of either reads both corpora back over
-a hundred times faster than `-4` does.
+Use `xz` or `zstd` instead for a file you need to keep: mothergod is pre-alpha.
+Use either instead of `-4` for a file you need back quickly: every level of
+either reads both corpora back over a hundred times faster than `-4` does.
 Try `-4` where the smallest file matters more than [a long wait](#try-it), on
 data you have another copy of.
 The default level, `-3`, is what you get by typing the command; it trails
@@ -122,8 +122,10 @@ through `tar` first, as with `xz` and `zstd`: pipe `tar -cf - DIR` into it.
 levels, and no tuning knobs. On Silesia, `-2` writes
 2.196 bits/byte at 3.728 MB/s and `-1` writes 2.372 bits/byte at 5.662 MB/s,
 against the default `-3`'s 1.908 bits/byte at 1.459 MB/s. `zstd -6` still
-writes smaller files than `-1`, and faster: the levels shorten the wait, they
-do not make mothergod fast. `-4` goes the other way: it also codes every
+writes smaller files than `-1`, and faster: the two levels shorten the encode,
+they do not make mothergod fast. They lengthen the decode: `-2` reads Silesia
+back at 36.340 MB/s and `-1` at 37.539 MB/s, against `-3`'s 247.713 MB/s.
+`-4` gives up speed both ways for size: it also codes every
 byte through one context-mixing model and keeps that file where it is
 smaller. On Silesia, `-4` writes 1.528 bits/byte at 0.183 MB/s and reads it
 back at 0.413 MB/s, timed on another machine than the rates above; on

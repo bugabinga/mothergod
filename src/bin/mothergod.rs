@@ -24,7 +24,7 @@
 //! mothergod -f input                        # replaces input.mgdc
 //! mothergod -t input.mgdc                   # writes nothing, exits 0 if intact
 //! mothergod -v input                        # also says: input: 2000 -> 640 bytes (32.0%)
-//! mothergod -1 input                        # the fastest level, a larger input.mgdc
+//! mothergod -1 input                        # the quickest encode, a larger input.mgdc
 //! ```
 //!
 //! Operands are processed in order. A failure on one is reported and the run

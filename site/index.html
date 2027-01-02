@@ -305,10 +305,11 @@
           </p>
           <p class="lede-note">
             Use <code>xz</code> or <code>zstd</code> instead for a file you need
-            to keep, or need back quickly: mothergod is pre-alpha, and every
-            level of either reads both corpora back over a hundred times faster
-            than <code>-4</code> does. Try <code>-4</code> where the smallest
-            file matters more than
+            to keep: mothergod is pre-alpha. Use either instead of
+            <code>-4</code> for a file you need back quickly: every level of
+            either reads both corpora back over a hundred times faster than
+            <code>-4</code> does. Try <code>-4</code> where the smallest file
+            matters more than
             <a href="#costs">a long wait</a>, on data you have another copy of.
           </p>
         </div>
@@ -598,9 +599,11 @@ cargo build --release --bin mothergod</pre>
           <span class="kicker">Levels</span>
           <h2>Four levels, and no tuning knobs</h2>
           <p>
-            The default is <code>-3</code>. Pick a faster level to shorten the
-            wait, or <code>-4</code> for the smallest file. Every level writes
-            frames the one decoder reads.
+            The default is <code>-3</code>. Pick <code>-1</code> or
+            <code>-2</code> to compress sooner, or <code>-4</code> for the
+            smallest file. On Silesia and Canterbury, all three decompress
+            slower than <code>-3</code>. Every level writes frames the one
+            decoder reads.
           </p>
         </div>
         <div class="prose">
@@ -609,8 +612,10 @@ cargo build --release --bin mothergod</pre>
             <code>-1</code> writes 2.372 bits/byte at 5.662 MB/s, against the
             default <code>-3</code>'s 1.908 bits/byte at 1.459 MB/s.
             <code>zstd -6</code> still writes smaller files than <code
-            >-1</code>, and faster: the levels shorten the wait, they do not
-            make mothergod fast.
+            >-1</code>, and faster: the two levels shorten the encode, they do
+            not make mothergod fast. They lengthen the decode: <code>-2</code>
+            reads Silesia back at 36.340 MB/s and <code>-1</code> at 37.539
+            MB/s, against <code>-3</code>'s 247.713 MB/s.
           </p>
         </div>
       </section>
