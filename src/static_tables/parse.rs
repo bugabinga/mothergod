@@ -67,7 +67,10 @@ const SYMBOL_PAD: f64 = 0.3;
 /// beside the prices of the segment before: dear enough that data with
 /// nothing to copy stays literals, and cheap enough that short copies which
 /// only pay together are found.
-const FLAT_STARTS: [Price; 2] = [BIT * 45 / 8, BIT * 2];
+const FLAT_STARTS: [Price; 2] = [BIT * 45 / 8, CHEAP_START];
+
+/// The cheap flat start, the only one of [`parse_once`].
+const CHEAP_START: Price = BIT * 2;
 
 type SymbolPrices = [Price; tans::SYMBOLS];
 
@@ -317,6 +320,12 @@ impl<'a> Segment<'a> {
         self.start < self.end
     }
 
+    /// The prices the segment sets for itself as literals alone.
+    fn literal_prices(&self) -> Prices {
+        let len = self.end - self.start;
+        Prices::of_path(self.data, self.start, &[], len, self.first.reps).0
+    }
+
     /// The cheapest path under `prices`.
     fn pass(&mut self, prices: &Prices) -> Path {
         let len = self.end - self.start;
@@ -511,8 +520,7 @@ pub(super) fn parse(data: &[u8]) -> Vec<Sequence> {
     let mut parsed = Vec::new();
     let mut before: Option<Prices> = None;
     while segment.advance(&mut finder) {
-        let (start, len) = (segment.start, segment.end - segment.start);
-        let (literals, _) = Prices::of_path(data, start, &[], len, segment.first.reps);
+        let literals = segment.literal_prices();
         let mut paths: Vec<Path> = before
             .into_iter()
             .chain(FLAT_STARTS.map(|price| literals.with_flat_sequences(price)))
@@ -533,6 +541,17 @@ pub(super) fn parse(data: &[u8]) -> Vec<Sequence> {
         parsed.append(&mut best.sequences);
     }
     parsed
+}
+
+/// `data`, one segment at most, under one pass from the cheap flat start,
+/// where [`parse`] runs four: enough to rank filters on a sample
+/// (`super::screen`), not to write a frame.
+pub(super) fn parse_once(data: &[u8]) -> Vec<Sequence> {
+    assert!(data.len() <= SEGMENT_LEN, "a sample is one segment");
+    let mut segment = Segment::new(data);
+    segment.advance(&mut BinaryTreeMatchFinder::new(data, Reach::Far.window()));
+    let prices = segment.literal_prices().with_flat_sequences(CHEAP_START);
+    segment.pass(&prices).sequences
 }
 
 #[cfg(test)]

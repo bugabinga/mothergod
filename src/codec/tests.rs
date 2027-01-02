@@ -1854,7 +1854,7 @@ fn a_screen_sample_joins_evenly_spaced_slices_from_the_first_byte_to_the_last() 
         .iter()
         .flat_map(|&start| stream[start..start + SCREEN_SLICE_LEN].iter().copied())
         .collect();
-    assert_eq!(screen_sample(&stream), expected);
+    assert_eq!(screen_sample(&stream, SCREEN_SLICE_LEN), expected);
 }
 
 #[test]
@@ -1868,7 +1868,7 @@ fn the_screen_samples_a_base64_stream_shorter_than_its_minimum_length() {
     assert!(stream.len() < SCREEN_MIN_LEN, "{} bytes", stream.len());
     assert!(stream.len() >= SCREEN_SLICE_LEN, "{} bytes", stream.len());
     assert_eq!(
-        screen_sample(&stream).len(),
+        screen_sample(&stream, SCREEN_SLICE_LEN).len(),
         SCREEN_SLICES * SCREEN_SLICE_LEN
     );
     let kept = screen(
@@ -1941,7 +1941,7 @@ fn a_screen_score_is_the_sample_body_scaled_to_the_whole_filtered_stream() {
     let data = screened_base64_data();
     for candidate in [Candidate::Identity, Candidate::Base64] {
         let filtered = apply_filter(candidate, &data);
-        let body = encode_tokens(&screen_sample(&filtered), Reach::Standard);
+        let body = encode_tokens(&screen_sample(&filtered, SCREEN_SLICE_LEN), Reach::Standard);
         let score = u64::try_from(body.len() * filtered.len()).expect("below 2^64");
         assert_eq!(screen_score(&data, candidate), score, "{candidate:?}");
     }

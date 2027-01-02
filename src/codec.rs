@@ -734,45 +734,58 @@ fn quick_trial(data: &[u8], candidate: Candidate, reach: Reach, rounds: usize) -
 }
 
 /// Length of one [`screen`] slice.
-const SCREEN_SLICE_LEN: usize = 256 * 1024;
+pub(crate) const SCREEN_SLICE_LEN: usize = 256 * 1024;
 
-/// Slices of the filtered stream [`screen`] parses, evenly spaced from its
+/// Slices of a filtered stream every screen samples, evenly spaced from its
 /// first byte to its last.
-const SCREEN_SLICES: usize = 4;
+pub(crate) const SCREEN_SLICES: usize = 4;
 
 /// Input shorter than this skips [`screen`] and `cm_path`'s screen: a trial
 /// of every candidate is cheap there, and the screen's own samples would cost
 /// about what they save.
 pub(crate) const SCREEN_MIN_LEN: usize = 4 * SCREEN_SLICES * SCREEN_SLICE_LEN;
 
-/// `stream`'s [`SCREEN_SLICES`] slices of [`SCREEN_SLICE_LEN`] bytes, evenly
-/// spaced with the first at byte 0 and the last at its end, joined.
-/// `stream` is at least [`SCREEN_SLICE_LEN`] bytes, or the subtraction below
-/// underflows. That holds because both screens read only input of
-/// [`SCREEN_MIN_LEN`] bytes or more, and the filters keep its length but
-/// `Candidate::Base64`, whose stream is at least three quarters of it less two
-/// bytes ([`Candidate::output_len`]): 12 slices, less two bytes, at the
-/// minimum.
-pub(crate) fn screen_sample(stream: &[u8]) -> Vec<u8> {
-    let span = stream.len() - SCREEN_SLICE_LEN;
+/// `stream`'s [`SCREEN_SLICES`] slices of `slice_len` bytes, evenly spaced
+/// with the first at byte 0 and the last at its end, joined.
+/// `stream` is at least `slice_len` bytes, or the subtraction below
+/// underflows. That holds because every screen reads only input of two
+/// samples or more, [`SCREEN_MIN_LEN`] bytes for this module's and
+/// `cm_path`'s, and the filters keep its length but `Candidate::Base64`,
+/// whose stream is at least three quarters of it less two bytes
+/// ([`Candidate::output_len`]): six slices, less two bytes.
+pub(crate) fn screen_sample(stream: &[u8], slice_len: usize) -> Vec<u8> {
+    let span = stream.len() - slice_len;
     (0..SCREEN_SLICES)
         .flat_map(|slice| {
             let start = span / (SCREEN_SLICES - 1) * slice;
-            stream[start..start + SCREEN_SLICE_LEN].iter().copied()
+            stream[start..start + slice_len].iter().copied()
         })
         .collect()
 }
 
-/// `candidate`'s [`screen`] score on `data`: the body of its [`screen_sample`]
-/// at [`Reach::Standard`], scaled to the whole filtered stream. A filter that
+/// `candidate`'s score on `data` under any screen: what `code` makes of its
+/// [`screen_sample`], scaled to the whole filtered stream. A filter that
 /// changes the length (`Candidate::Base64`) leaves a sample that covers a
 /// different share of the input, and unscaled it would lose to a candidate
-/// whose stream is longer. Both factors are below 2^33, so the product is
-/// exact.
-fn screen_score(data: &[u8], candidate: Candidate) -> u64 {
+/// whose stream is longer. A sample codes to under 2^21 bytes and a filtered
+/// stream is under 2^33, so the product is exact.
+pub(crate) fn sample_score(
+    data: &[u8],
+    candidate: Candidate,
+    slice_len: usize,
+    code: impl FnOnce(&[u8]) -> Vec<u8>,
+) -> u64 {
     let filtered = apply_filter(candidate, data);
-    let body = encode_tokens(&screen_sample(&filtered), Reach::Standard);
-    body.len() as u64 * filtered.len() as u64
+    let coded = code(&screen_sample(&filtered, slice_len));
+    coded.len() as u64 * filtered.len() as u64
+}
+
+/// `candidate`'s [`screen`] score on `data`: its sample's body at
+/// [`Reach::Standard`].
+fn screen_score(data: &[u8], candidate: Candidate) -> u64 {
+    sample_score(data, candidate, SCREEN_SLICE_LEN, |sample| {
+        encode_tokens(sample, Reach::Standard)
+    })
 }
 
 /// The candidates worth a full [`search`]: all of `candidates` on input
@@ -788,20 +801,30 @@ fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<C
     if data.len() < SCREEN_MIN_LEN || candidates.len() < 2 {
         return candidates.to_vec();
     }
-    screen_scores(candidates, workers, |candidate| {
+    vec![smallest_score(candidates, workers, |candidate| {
         screen_score(data, candidate)
-    })
-    .into_iter()
-    .min()
-    .map(|(_, index)| vec![candidates[index]])
-    .expect("two or more candidates were scored")
+    })]
+}
+
+/// The candidate whose `score` is the smallest, the first of equals, scored
+/// as [`screen_scores`] does. `candidates` is not empty.
+pub(crate) fn smallest_score(
+    candidates: &[Candidate],
+    workers: NonZeroUsize,
+    score: impl Fn(Candidate) -> u64 + Sync,
+) -> Candidate {
+    let (_, index) = screen_scores(candidates, workers, score)
+        .into_iter()
+        .min()
+        .expect("a candidate was scored");
+    candidates[index]
 }
 
 /// Every candidate's `score` paired with its position, `(score, index)`, in
 /// `candidates`' order. Up to `workers` threads take the next unscored
-/// candidate until none is left. Both methods' screens score through this,
-/// [`screen`] and `cm_path`'s, so they differ only in the score and in which
-/// scores they keep.
+/// candidate until none is left. Every screen scores through this, [`screen`],
+/// `cm_path`'s and `static_tables`', so they differ only in the score and in
+/// which scores they keep.
 pub(crate) fn screen_scores(
     candidates: &[Candidate],
     workers: NonZeroUsize,

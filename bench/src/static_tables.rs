@@ -7,6 +7,7 @@ use crate::literal_pairing::{self, PairingReport};
 use crate::whole_stream;
 use mothergod::codec;
 use mothergod::filters::select;
+use std::num::NonZeroUsize;
 
 /// Bytes a frame spends around a payload: what `compress` adds to one byte
 /// it stores, its length included.
@@ -15,9 +16,9 @@ fn frame_overhead() -> usize {
 }
 
 /// Bits of the smallest frame that would carry `data`: every filter
-/// [`select::pick`] shortlists, each coded by
-/// [`mothergod::static_tables::encode`], the filter's selector and the
-/// frame around it included.
+/// [`mothergod::static_tables::screen`] keeps of those [`select::pick`]
+/// shortlists, each coded by [`mothergod::static_tables::encode`], the
+/// filter's selector and the frame around it included.
 ///
 /// # Panics
 ///
@@ -29,7 +30,7 @@ fn frame_overhead() -> usize {
     reason = "a single measurement case stays far below 2^53 bits"
 )]
 pub fn coded_bits(data: &[u8]) -> f64 {
-    let smallest = select::pick(data)
+    let smallest = mothergod::static_tables::screen(data, &select::pick(data), NonZeroUsize::MIN)
         .into_iter()
         .map(|filter| {
             let filtered = codec::apply_filter(filter, data);

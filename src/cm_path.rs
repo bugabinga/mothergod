@@ -1248,9 +1248,8 @@ const SCREEN_MARGIN_PER_MILLE: u64 = 1;
 /// smallest, in `candidates`' order, so [`encode_payload`]'s tie to the
 /// earlier candidate is the serial one.
 ///
-/// A score is the sample's stream length through a fresh model, scaled to the
-/// whole filtered stream as `codec`'s screen scales its parse
-/// (`Candidate::Base64` shortens it). The sample is about a mebibyte of
+/// A score is the sample's stream length through a fresh model, scaled by
+/// [`codec::sample_score`]. The sample is about a mebibyte of
 /// coding where a trial codes the block, at least four. Unlike `codec`'s
 /// screen, which keeps one, this keeps every near-tie: a context-mixing
 /// coding of a sample is mostly the model's warm-up, and near-equal filters
@@ -1259,11 +1258,8 @@ fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<C
     if data.len() < codec::SCREEN_MIN_LEN || candidates.len() < 2 {
         return candidates.to_vec();
     }
-    // The sample's stream is under 2^21 bytes and the filtered stream under
-    // 2^33, so the product is exact.
     let scores = codec::screen_scores(candidates, workers, |candidate| {
-        let filtered = codec::apply_filter(candidate, data);
-        encode(&codec::screen_sample(&filtered)).len() as u64 * filtered.len() as u64
+        codec::sample_score(data, candidate, codec::SCREEN_SLICE_LEN, encode)
     });
     within_margin(&scores)
         .into_iter()
