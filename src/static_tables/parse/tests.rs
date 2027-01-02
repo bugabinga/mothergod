@@ -57,6 +57,27 @@ fn copies_that_only_pay_together_are_found_after_literals_too() {
     );
 }
 
+/// The shortest copy a slot makes is priced, not skipped as no copy: records
+/// of two noise bytes and a two-byte key that changes every 32 records.
+#[test]
+fn two_byte_copies_from_a_slot_are_taken() {
+    const RECORDS: usize = 8_000;
+    let keys = noise(RECORDS / 32 * 2, 0x2B7E);
+    let data: Vec<u8> = noise(RECORDS * 2, 0x2C0B)
+        .chunks(2)
+        .enumerate()
+        .flat_map(|(record, bytes)| {
+            let key = &keys[record / 32 * 2..];
+            [bytes[0], bytes[1], key[0], key[1]]
+        })
+        .collect();
+    let taken = parse(&data)
+        .iter()
+        .filter(|sequence| sequence.len == 2 && sequence.distance.get() == 4)
+        .count();
+    assert!(taken > RECORDS * 9 / 10, "{taken} of {RECORDS} keys copied");
+}
+
 /// The program prices a path step by step and the encoder codes it whole. A
 /// field priced under another table than it is coded under would round-trip
 /// and cost size alone, so this sums the path again from its coded form.

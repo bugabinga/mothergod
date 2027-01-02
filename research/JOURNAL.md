@@ -15761,6 +15761,52 @@ record.
   measured:** Silesia and Canterbury, which slice 3 reads once; decode rate,
   whose code is untouched but whose streams are not; encode memory.
   `research/progress.jsonl` it516.
+- S2-A226 | ACCEPTED, unwired | S1-P12, before slice 3: the encode rate of
+  the static-table format's parse, which S2-A224 left at 0.58 of the
+  prototype's and the 2027-01-02 report on #2183 named the line at risk.
+  Hypothesis: the DP spends its time storing a 32-byte node for every length
+  it improves, so storing the step alone and building the node on arrival
+  raises the rate at the same output. **It does not: 8% slower.** The profile
+  named three other costs, and cutting them reads **1.28x**, every stream
+  byte-identical. | Mechanism, by sampling profile and a count over four of
+  the files below: the DP was 63% of encode, the match finder 13%, the
+  literal tables 9%.
+  (1) 64% of the calls that price a repeat slot had no length to price, a
+  match of under two bytes, and paid for the offset's price and a promoted
+  cache first: 37.9 of 58.7 million. (2) `RepCache::promote` moved its slots
+  by `memmove`, and the copy of the cache into a node read eight bytes across
+  two four-byte stores, which waits for both: one instruction held 29% of
+  `relax`. (3) The loop over lengths zipped a skipped iterator, which spilled
+  an `Option` to the stack at each length. Alone (1) reads 1.06x and (2)
+  1.04x, both 1.08x to 1.09x, all three 1.28x. Also read and left out: a
+  24-byte node, 1.03x for five casts. |
+  Measured on AMD EPYC 9V74, 4 logical cores on 2 physical, rustc 1.101.0,
+  one thread, two processes at a time on separate physical cores, filters
+  off, the quickest of four rounds: 12 files, 12,582,912 bytes, 1.20 MB/s to
+  **1.53**, 3,179,765 bytes both. With every shortlisted filter tried, one
+  round over the first four, 15.31 s to 11.90, 1.29x. The prototype at
+  `243fc16` (`c p96 dense n 16384 128 1`, a process a file, quickest of
+  three) codes the same files at 2.13 MB/s to 3,196,303 bytes: this parse
+  runs at **0.72** of it, 0.56 before. Read again on AMD EPYC 7763, the same
+  image and files, a process a file for all three, quickest of three: 1.03
+  MB/s to 1.37, 1.32x, and the prototype 1.82, so 0.75 and 0.57, all byte
+  totals as above. `-1` to `-3`, which share `RepCache`, write the same bytes
+  at the same rate within the spread, and decode cost stays at 459.1
+  instructions a byte on `baseline_gate -- speed`. The clock is the session's
+  own, because no driver of the bench crate reads an encode rate. |
+  Files, GitHub's `ubuntu26` image 20261220.41.1: `find /etc /usr/include
+  /usr/share /usr/bin /usr/lib/python3* -type f -readable -size +1048575c
+  -size -4194305c -print0 | xargs -0 sha256sum | sort -u -k1,1`, the first
+  eight outside `/usr/share/dotnet/` and the first four in it, the middle
+  1 MiB of each. No corpus file is in them. |
+  What slice 3 reads from it, arithmetic and not a finals read: 1.04 of xz
+  -9e's rate on Silesia (S2-A223) scales to 0.75, 0.78 by the second CPU's
+  ratio, and 0.68 on Canterbury to 0.49 and 0.51 if the parse were all of the
+  encode time, against the bar's 0.5. So Canterbury sits on the bar with this
+  parse alone and nothing spare for the filter trials, most of a short
+  frame's encode, which are the next cut. | Verdict: **accepted**, no size
+  moves by construction. | **Not measured:** the finals; the parse on two
+  threads. `research/progress.jsonl` it519.
 - S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
   (S2-A223), wired at the default level first. Slices, in order: (1) the
   format and its decoder in `src/`, fuzzed and bounded, unwired, with the
@@ -15768,6 +15814,7 @@ record.
   module's docs until `docs/format/SPEC.md` takes it at slice 3; (2) the DP
   parse priced by its tables, and the train mean brought under `-3`'s:
   accepted, and both sealed cases still trail `-3`, full record in S2-A224's
+  own entry, its encode rate raised since, accepted, full record in S2-A226's
   own entry; (3) the wiring at `-3`, `FORMAT_VERSION` bump and ADR, both
   finals read once against M9's bar, and a ruling on the sealed regression,
   which `research/corpus/POLICY.md` refuses as it stands; (4) `-1` and `-2` on the `Fast` shape, whose first target is
