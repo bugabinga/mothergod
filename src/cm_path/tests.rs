@@ -1031,6 +1031,14 @@ fn within_margin_does_not_overflow_on_the_largest_scores() {
     assert_eq!(within_margin(&[(u64::MAX, 0), (u64::MAX - 1, 1)]), [0, 1]);
 }
 
+/// `SCREEN_MARGIN_PER_MILLE` was set on samples of this shape, from blocks of
+/// this length on (S2-A216): a change to either needs the margin read again.
+#[test]
+fn the_screen_samples_the_shape_its_margin_was_set_on() {
+    assert_eq!(codec::SCREEN_MIN_LEN, 4 << 20);
+    assert_eq!((SAMPLING.slices, SAMPLING.slice_len), (4, 256 << 10));
+}
+
 #[test]
 fn the_screen_keeps_every_candidate_below_its_minimum_length_and_below_two_candidates() {
     let all = [Candidate::Identity, Candidate::Reverse, Candidate::Bcj];
@@ -1046,7 +1054,7 @@ fn the_screen_keeps_every_candidate_below_its_minimum_length_and_below_two_candi
 #[test]
 fn the_screen_keeps_both_of_candidates_that_sample_equal_in_list_order() {
     // Zeros reversed are zeros, so both samples code alike: a near-tie, which
-    // `codec`'s screen would cut to one and this one codes whole.
+    // `static_tables`' screen would cut to one and this one codes whole.
     let data = vec![0u8; codec::SCREEN_MIN_LEN];
     let workers = crate::test_support::nz(2);
     assert_eq!(

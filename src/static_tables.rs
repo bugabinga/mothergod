@@ -7,9 +7,10 @@
 //! decodes by one lookup.
 //!
 //! A [`crate::Method::StaticTables`] frame carries it, written at
-//! [`crate::Level::Best`] (ADR-0095). [`encode_payload`] and
-//! [`decode_payload`] are that frame's payload, in `stream_payload`'s layout;
-//! [`encode`] and [`decode`] its coded stream alone.
+//! [`crate::Level::Best`] and [`crate::Level::Extreme`] (ADR-0095).
+//! [`encode_payload`] and [`decode_payload`] are that frame's payload, in
+//! `stream_payload`'s layout; [`encode`] and [`decode`] its coded stream
+//! alone.
 //!
 //! # Stream layout
 //!
