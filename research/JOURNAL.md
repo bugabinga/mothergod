@@ -16221,6 +16221,78 @@ record.
   files: T1 is 0.50% over zstd -1 with filters off, and 2.41% under it at
   a thirty-third of the encode rate with them on (Xeon Platinum 8573C);
   its CRC-32 takes sixteen bytes a step since, accepted, full record in
-  S2-A230's own entry.
+  S2-A230's own entry; that filter choice, accepted, full record in S2-A233's
+  own entry.
   | Prototype: branch `claude/static-table-prototype`. | Stop rule: the route ends if slice 3
   misses rung 1 or the bar on either final.
+- S2-A233 | ACCEPTED, unwired | S1-P12 slice 4's first target: a filter
+  choice cheap enough for the fast tier's 1 MiB frame, T1's shape (S2-A223).
+  Hypothesis: the shipped shortlist, not the trials, is what a fast frame
+  cannot pay, and a histogram shortlist with one small coded sample keeps most
+  of what filters save. It does: **0.15** of the encode's time for 59% of the
+  saving, and T1 goes from 0.37% over zstd -1 to **2.02% under it** on local
+  files, at 0.95 of its rate with filters off. |
+  Mechanism: `filters::select::pick` alone takes 11 times as long as T1's
+  whole encode of a frame, because it sweeps about 200 order-1 tables. An
+  order-0 histogram of a delta ranks strides in a pass each. The rule: read
+  four slices of 4,032 bytes, each from the middle of an equal share of the
+  frame; shortlist the delta whose order-0 entropy is lowest of strides 1, 2,
+  3, 4, 6, 8, 12, 16, 24 and 32, if it beats no filter's, and `Bcj` if more
+  than one byte in 400 is its opcode; with anything shortlisted, join eight
+  slices, code them with the tier's own parse under each filter and under
+  none, and keep the smallest. Three frames in four shortlist nothing and pay
+  the histograms alone, 0.06 of the encode. |
+  Files, GitHub's `ubuntu26` image 20261220.41.1: regular files of 64 KiB to
+  under 16 MiB in `/etc`, `/usr/include`, `/usr/share`, `/usr/bin` and
+  `/usr/lib/python3*`, no link followed, in order of the SHA-256 of the path,
+  a content already drawn skipped; all 3,665 outside `/usr/share/dotnet/` and
+  the first 400 in it, taken alternately into a tuning and a check half. One
+  frame a file, its middle 1 MiB, so no long file outweighs the rest. No
+  corpus file is in either. The pass rule was written before the check half
+  was read: its interval under zero, and T1 then faster than gzip -1 and
+  smaller than zstd -1. Against no filter, 95% bootstrap over files:
+
+  | check half | n | fixed rule | every shortlisted filter coded whole |
+  |---|---|---|---|
+  | all, 691,033,344 bytes | 2,032 | **-0.980%** [-1.210, -0.786] | -1.650% |
+  | rule chose `Bcj` | 204 | -3.541% [-4.180, -2.910] | -3.921% |
+  | rule chose a delta | 22 | -11.329% [-16.606, -7.647] | -11.974% |
+
+  The tuning half read -0.855% and -1.409%. The halves share near-copies, the
+  `mysql` tools and Swift's Unicode tables, so the interval is narrower than
+  an independent draw's. 205 frames shrink and 21 grow, the worst share 33%, 725
+  bytes on a 791,552-byte file that codes to 2,183. |
+  The tier whole: the check half's first 16 files of 4 MiB or more outside
+  dotnet, 106,386,171 bytes, each a process alone, stdin to stdout, the
+  quickest of three rounds, the order reversed every other round, every decode
+  compared; ours on four threads, the tools at their defaults, no check value
+  in ours; Intel Xeon Platinum 8573C, 4 logical cores, rustc 1.101.0, zstd
+  1.6.0, gzip 1.14:
+
+  | row | bytes | b/B | encode MB/s | decode MB/s |
+  |---|---|---|---|---|
+  | T1, no filter | 28,500,734 | 2.143191 | 254.6 | 560.3 |
+  | T1, this rule | **27,821,635** | 2.092124 | **242.0** | 522.3 |
+  | T1, S2-A223's choice, one round | 27,393,086 | 2.059898 | 10.2 | 431.0 |
+  | zstd -1 | 28,396,124 | 2.135324 | 329.2 | 648.5 |
+  | gzip -1 | 31,765,658 | 2.388706 | 96.4 | 232.2 |
+
+  Train at 1,048,576 bytes a case: 5,989,159 bytes with no filter to
+  5,404,330, mean -0.405626 b/B, no case larger; `sqlite_like_records` gains
+  nothing, its stride of 80 being outside the ten. |
+  Settings read on the tuning half and left: samples of 16 and 32 slices, a
+  probe of 8, powers of two alone, a 1% or 3% margin, each within 0.25% of the
+  size kept, in no order that follows their cost, because a few near-copies
+  decide it. Four slices are too few: one file grew 71%. A transpose
+  shortlisted by column entropy costs 0.19 of the encode to probe and saved
+  nothing in total there; 15 frames want one. |
+  What it leaves: reversal is most of the gap, 0.54% of the check half in
+  small amounts over 857 frames. Sampled beside the others it takes 0.21% more
+  off the tuning half and brings the choice to 0.37 of the encode: left out of
+  T1, open for T2 and T3. | Verdict: **accepted** as slice 4's choice for T1,
+  by the rule above, and no codec acceptance: no frame carries the `Fast`
+  shape. Code: `eval::choose` on branch `claude/static-table-prototype`,
+  `1d24df5`, whose commit message has the commands. | **Not measured:** the
+  finals, which slice 4 reads once; the sealed set; T2 and T3, whose parses
+  rank filters by other samples; any CPU but this one.
+  `research/progress.jsonl` it526.
