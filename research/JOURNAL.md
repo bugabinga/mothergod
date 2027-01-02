@@ -15656,7 +15656,9 @@ record.
 - S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
   (S2-A223), wired at the default level first. Slices, in order: (1) the
   format and its decoder in `src/`, fuzzed and bounded, unwired, with the
-  context lag; (2) the DP parse priced by its tables, and the train mean
+  context lag, done 2027-01-01: `src/static_tables.rs`, its layout in the
+  module's docs until `docs/format/SPEC.md` takes it at slice 3, its parse
+  the crate's far one until slice 2; (2) the DP parse priced by its tables, and the train mean
   brought under `-3`'s, where audio and Base64 still lose; (3) the wiring
   at `-3`, `FORMAT_VERSION` bump and ADR, both finals read once against
   M9's bar; (4) `-1` and `-2` on the `Fast` shape, whose first target is

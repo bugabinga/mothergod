@@ -291,7 +291,8 @@ The decoder's contract: **never panic, never overallocate, on any input.**
 
 - `cargo-fuzz` targets in `fuzz/` (`JOURNAL` S2-A25): `decode_arbitrary`
   (decode of arbitrary bytes must not panic) and `roundtrip`
-  (`decompress(compress(x)) == x` for arbitrary `x`), plus the
+  (`decompress(compress(x)) == x` for arbitrary `x`), each with a leg for
+  `static_tables`, which no frame carries yet (`JOURNAL` S1-P12), plus the
   structure-aware pair below. `fuzz-check` runs them nightly (nightly
   toolchain, Linux x64), not per-PR (`JOURNAL` S2-A53). It does not name
   its targets: it fuzzes whatever `cargo fuzz list` reports, so a target

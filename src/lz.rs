@@ -152,7 +152,7 @@ pub enum RepSlot {
 
 impl RepSlot {
     /// All slots, most- to least-recently-used order.
-    const ALL: [Self; REP_SLOTS] = [Self::First, Self::Second, Self::Third];
+    pub(crate) const ALL: [Self; REP_SLOTS] = [Self::First, Self::Second, Self::Third];
 
     /// This slot's position in [`RepCache`]'s backing array, and the
     /// unary symbol [`crate::codec`] codes it as.
