@@ -544,22 +544,26 @@ fn calls_in_noise(calls: u32) -> Vec<u8> {
 
 /// A class each of three filters wins clearly, past the screen's minimum
 /// length: the one filter kept codes within a hundredth of the best of them
-/// all, and the input comes back through the stream and the filter's undo.
+/// all, and the input comes back through the stream and the filter's undo. A
+/// random walk reversed is one too, so either of its deltas may win.
 #[test]
 fn the_screen_keeps_the_filter_that_wins_clearly() {
-    for (data, winner) in [
-        (calls_in_noise(5_000), Candidate::Bcj),
-        (walks(4, 100_000), Candidate::Delta(nz(4))),
+    for (data, winners) in [
+        (calls_in_noise(5_000), &[Candidate::Bcj][..]),
+        (
+            walks(4, 100_000),
+            &[Candidate::Delta(nz(4)), Candidate::ReverseDelta(nz(4))],
+        ),
         (
             base64_unwrap::decode(&record_text(3_000)),
-            Candidate::Base64,
+            &[Candidate::Base64],
         ),
     ] {
         assert!(data.len() >= SCREEN_MIN_LEN, "{} bytes", data.len());
         let shortlist = select::pick(&data);
-        for workers in [1, 3] {
-            assert_eq!(screen(&data, &shortlist, nz(workers)), [winner]);
-        }
+        let winner = screen(&data, &shortlist, nz(1))[0];
+        assert!(winners.contains(&winner), "{winner:?}");
+        assert_eq!(screen(&data, &shortlist, nz(3)), [winner]);
         let coded = |candidate| encode(&codec::apply_filter(candidate, &data)).len();
         let smallest = shortlist.iter().map(|&candidate| coded(candidate)).min();
         let (kept, smallest) = (coded(winner), smallest.unwrap());
@@ -591,12 +595,83 @@ fn the_screen_keeps_every_candidate_below_its_minimum_length() {
 fn a_screen_score_is_scaled_to_the_whole_filtered_stream() {
     let data = base64_unwrap::decode(&record_text(3_000));
     let filtered = codec::apply_filter(Candidate::Base64, &data);
-    let sample = codec::screen_sample(&filtered, SCREEN_SLICE_LEN);
-    assert_eq!(sample.len(), SCREEN_SLICES * SCREEN_SLICE_LEN);
+    let sample = codec::screen_sample(&filtered, sampling(data.len()));
+    assert_eq!(sample.len(), SCREEN_MIN_LEN / 2);
     let coded = encode_sequences(&sample, parse::parse_once(&sample));
     assert_eq!(decode_whole(&coded, sample.len()).as_deref(), Ok(&*sample));
     assert_eq!(
         screen_score(&data, Candidate::Base64),
         (coded.len() * filtered.len()) as u64
     );
+}
+
+/// The payload is the shortest stream among the screened filters behind
+/// `stream_payload`'s header, whatever the workers.
+#[test]
+fn a_payload_keeps_the_shortest_filter_whatever_the_workers() {
+    for data in [walks(4, 9000), calls_in_noise(5000), Vec::new()] {
+        let payload = encode_payload(&data, NonZeroUsize::MIN);
+        let shortest = screen(&data, &select::pick(&data), NonZeroUsize::MIN)
+            .into_iter()
+            .map(|filter| encode(&codec::apply_filter(filter, &data)).len())
+            .min()
+            .unwrap();
+        assert_eq!(payload.len(), stream_payload::EXTENT_PREFIX_LEN + shortest);
+        assert_eq!(encode_payload(&data, nz(3)), payload);
+        assert_eq!(decode_payload(&payload, MAX_OUTPUT_LEN), Ok(data));
+    }
+}
+
+/// The ceiling binds the frame's output from its header, whatever bound the
+/// caller passes.
+#[test]
+fn a_payload_past_the_ceiling_is_refused_from_its_header() {
+    let mut payload = Candidate::Identity.to_header_bytes().to_vec();
+    payload.extend_from_slice(&(MAX_OUTPUT_LEN + 1).to_le_bytes());
+    payload.extend_from_slice(&0u64.to_le_bytes());
+    assert_eq!(
+        decode_payload(&payload, u32::MAX),
+        Err(Error::TooLarge {
+            len: MAX_OUTPUT_LEN + 1,
+            max: MAX_OUTPUT_LEN
+        })
+    );
+}
+
+/// Two samples fit the shortest screened input even behind
+/// `Candidate::Base64`, which leaves three quarters of it, and the sample
+/// grows with the input up to its cap.
+#[test]
+fn the_sample_grows_with_the_input_between_its_bounds() {
+    for (len, slices) in [
+        (SCREEN_MIN_LEN, 8),
+        (576 * 1024 - 1, 8),
+        (576 * 1024, 9),
+        (4 << 20, 64),
+        (16 << 20, 64),
+    ] {
+        assert_eq!(sampling(len).slices, slices, "{len}");
+    }
+    let least = sampling(SCREEN_MIN_LEN);
+    assert_eq!(2 * least.slices * least.slice_len, SCREEN_MIN_LEN);
+}
+
+/// Noise at both ends of records: a transpose by the record length spreads
+/// the noise over every column, so a sample of four slices reads noise for
+/// half of the plain stream and for little of the transposed one, and keeps
+/// the transpose, whose whole stream is a quarter larger (`research/JOURNAL.md` S2-A231).
+#[test]
+fn the_screen_compares_filters_over_the_same_parts_of_the_input() {
+    let block = noise(64 * 1024, 0xB10C);
+    let data = [&block[..], &record_text(48_000), &block].concat();
+    let candidates = [Candidate::Transpose(nz(96)), Candidate::Identity];
+    let four = Sampling {
+        slices: 4,
+        slice_len: 8 * 1024,
+        placement: Placement::Ends,
+    };
+    let [transposed, plain] =
+        candidates.map(|filter| codec::sample_score(&data, filter, four, encode));
+    assert!(transposed < plain, "four slices no longer mislead");
+    assert_eq!(screen(&data, &candidates, nz(1)), [Candidate::Identity]);
 }

@@ -13,7 +13,12 @@
 //! pseudo-random bytes, the fewest that admit the ceiling under
 //! [`cm_path::MAX_EXPANSION`].
 //!
-//! Both payloads name [`Candidate::Identity`], whose undo copies nothing.
+//! [`Method::StaticTables`]'s dearest byte pays for tables: a block fills its
+//! decode tables before its first byte, so the payload is blocks that fill
+//! every table there is (`table_block`), each as short as the Stored floor
+//! lets it be: a payload may not pass its output by more than 8 bytes.
+//!
+//! Every payload names [`Candidate::Identity`], whose undo copies nothing.
 //! A [`Reading`] counts the declared bytes and the decode's wall time;
 //! [`time`] refuses to report a decode that stopped short, because a
 //! rejected payload times the rejection, not the ceiling.
@@ -24,7 +29,9 @@ use std::time::Instant;
 use mothergod::Error;
 use mothergod::cm_path;
 use mothergod::codec;
+use mothergod::coder::raw::BitWriter;
 use mothergod::filters::select::Candidate;
+use mothergod::static_tables;
 
 use crate::entropy_ladder;
 
@@ -36,11 +43,65 @@ pub enum Method {
     Lz,
     /// [`mothergod::Method::Cm`], bounded by [`cm_path::MAX_OUTPUT_LEN`].
     Cm,
+    /// [`mothergod::Method::StaticTables`], bounded by
+    /// [`static_tables::MAX_OUTPUT_LEN`].
+    StaticTables,
+}
+
+/// A coded block that fills every table its format has and writes one byte
+/// more than it takes: a literal, a copy of two, then literals. Each table
+/// holds one symbol, so no symbol spends a bit and the tables are the block.
+/// The layout is `mothergod::static_tables`'s.
+fn table_block() -> Vec<u8> {
+    const LITERAL_TABLES: u32 = 16;
+    let mut literals = BitWriter::new();
+    literals.write(LITERAL_TABLES - 1, 4);
+    for table in 0..LITERAL_TABLES {
+        // Sixteen contexts a table: its number, the run less one.
+        literals.write(table, 4);
+        literals.write(15, 4);
+    }
+    for _ in 0..LITERAL_TABLES {
+        // Byte 0 has code length 1, then a long run of zeros to byte 255:
+        // its symbol, and the run less the 19 it starts at.
+        literals.write(1, 4);
+        literals.write(14, 4);
+        literals.write(255 - 19, 8);
+    }
+    let literals = literals.finish();
+
+    let mut sequences = BitWriter::new();
+    // Three run tables whose one symbol is a run of one, four offset tables
+    // of the first slot, four length tables of two bytes, the low bits.
+    for symbol in [1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] {
+        sequences.write(symbol + 1, 6);
+        // A share of zero is written as one: width 0, no bits below.
+        for _ in 0..symbol {
+            sequences.write(0, 4);
+        }
+        // All 512 states, written as 513: width 9, its low nine bits.
+        sequences.write(9, 4);
+        sequences.write(1, 9);
+    }
+    for _ in 0..4 {
+        sequences.write(0, 9);
+    }
+    let sequences = sequences.finish();
+
+    let len = 13 + literals.len() + sequences.len();
+    let mut block = vec![1];
+    for field in [len + 1, 1, literals.len(), sequences.len()] {
+        let field = u32::try_from(field).expect("a block of about 100 bytes");
+        block.extend_from_slice(&field.to_le_bytes()[..3]);
+    }
+    block.extend(literals);
+    block.extend(sequences);
+    block
 }
 
 impl Method {
-    /// Both, in the order [`time`] runs them.
-    pub const ALL: [Self; 2] = [Self::Lz, Self::Cm];
+    /// Every one, in the order `hostile_decode` times them.
+    pub const ALL: [Self; 3] = [Self::Lz, Self::Cm, Self::StaticTables];
 
     /// The most bytes one payload of this method decodes to.
     #[must_use]
@@ -48,6 +109,7 @@ impl Method {
         match self {
             Self::Lz => codec::MAX_DECODED_LEN,
             Self::Cm => cm_path::MAX_OUTPUT_LEN,
+            Self::StaticTables => static_tables::MAX_OUTPUT_LEN,
         }
     }
 
@@ -57,6 +119,7 @@ impl Method {
         match self {
             Self::Lz => "Lz",
             Self::Cm => "Cm",
+            Self::StaticTables => "StaticTables",
         }
     }
 
@@ -89,6 +152,22 @@ impl Method {
                 out.extend_from_slice(&(stream.len() as u64).to_le_bytes());
                 out.extend(stream);
             }
+            Self::StaticTables => {
+                let block = table_block();
+                let declared_len = declared_len as usize;
+                let blocks = declared_len / (block.len() + 1);
+                let rest = declared_len - blocks * (block.len() + 1);
+                let mut stream = block.repeat(blocks);
+                if rest > 0 {
+                    // What no whole block fits is a raw one.
+                    let len = u32::try_from(rest).expect("under a block");
+                    stream.push(0);
+                    stream.extend_from_slice(&len.to_le_bytes()[..3]);
+                    stream.resize(stream.len() + rest, 0);
+                }
+                out.extend_from_slice(&(stream.len() as u64).to_le_bytes());
+                out.extend(stream);
+            }
         }
         out
     }
@@ -103,6 +182,7 @@ impl Method {
         match self {
             Self::Lz => codec::decode(payload, self.ceiling()),
             Self::Cm => cm_path::decode_payload(payload, self.ceiling()),
+            Self::StaticTables => static_tables::decode_payload(payload, self.ceiling()),
         }
     }
 }
@@ -215,6 +295,14 @@ mod tests {
                 "{declared_len}"
             );
         }
+    }
+
+    /// `decompress` refuses a payload more than 8 bytes over its output from
+    /// the header, so one that passes is work a hostile frame can buy.
+    #[test]
+    fn the_static_tables_payload_is_within_the_stored_floor() {
+        let payload = Method::StaticTables.payload(70_000);
+        assert!(payload.len() <= 70_008, "{} bytes", payload.len());
     }
 
     #[test]

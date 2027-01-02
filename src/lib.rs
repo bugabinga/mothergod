@@ -8,8 +8,9 @@
 //! with a magic number, a format version, and a method byte identifying
 //! how the payload is encoded: `Stored` (no compression), `Lz`
 //! (optimal-parse LZ over adaptive binary decisions, `research/JOURNAL.md`
-//! S2-D2) or `Cm` (context mixing over every byte, ADR-0079). [`compress`]
-//! always picks whichever of the methods its level tries produces the
+//! S2-D2), `Cm` (context mixing over every byte, ADR-0079) or `StaticTables`
+//! (optimal-parse LZ under entropy tables written ahead of the data,
+//! ADR-0095). [`compress`] always picks whichever of the methods its level tries produces the
 //! smaller frame.
 //!
 //! ```
@@ -54,6 +55,7 @@ pub(crate) mod round;
 pub(crate) mod sse;
 #[doc(hidden)]
 pub mod static_tables;
+pub(crate) mod stream_payload;
 pub mod write;
 
 /// First bytes of every mothergod frame.
@@ -71,7 +73,7 @@ pub const MAGIC: [u8; 4] = *b"MGDC";
 /// naming any other version is rejected as `UnsupportedVersion` before its
 /// payload is read (`tests/golden/` pins the current version's
 /// frames).
-pub const FORMAT_VERSION: u8 = 30;
+pub const FORMAT_VERSION: u8 = 31;
 
 /// Payload encoding methods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,8 +91,14 @@ pub enum Method {
     /// Every byte coded through one context-mixing model, a match model
     /// among its inputs and no LZ tokens, over the same range coder, behind
     /// whichever filter trial-selection found smallest; written only at
-    /// [`Level::Extreme`] (ADR-0079). See [`cm_path`] for the payload layout.
+    /// [`Level::Extreme`] (ADR-0079). See [`cm_path`].
     Cm = 2,
+    /// Optimal-parse LZ sequences and literals in blocks, each under Huffman
+    /// and tANS tables the encoder counted and wrote ahead of it, behind
+    /// whichever filter trial-selection found smallest; written only at
+    /// [`Level::Best`] and [`Level::Extreme`] (ADR-0095). See
+    /// [`static_tables`] for the stream's layout.
+    StaticTables = 3,
 }
 
 impl TryFrom<u8> for Method {
@@ -101,6 +109,7 @@ impl TryFrom<u8> for Method {
             0 => Ok(Self::Stored),
             1 => Ok(Self::Lz),
             2 => Ok(Self::Cm),
+            3 => Ok(Self::StaticTables),
             other => Err(Error::UnknownMethod(other)),
         }
     }
@@ -109,7 +118,7 @@ impl TryFrom<u8> for Method {
 /// How hard the encoder looks for a small frame: the one dial between its
 /// speed and its ratio, measured in `research/JOURNAL.md` S2-R37. Every
 /// level writes frames any decoder of this version reads: the levels differ
-/// in the search, and [`Level::Extreme`] alone also tries [`Method::Cm`].
+/// in the search and in the methods it tries.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Level {
     /// The shortlist's first filter and a greedy parse, nothing tried
@@ -118,23 +127,28 @@ pub enum Level {
     /// The shortlist's first filter and one round of price-driven parsing,
     /// reaching [`lz::Reach::Wide`] on input longer than [`lz::WINDOW`].
     Fast,
-    /// Every filter the shortlist offers trial-encoded under the full
-    /// parse, then one reach trial, far past 2 MiB and wide past 1 MiB
-    /// (`research/JOURNAL.md` S2-A184); on a block of 4 MiB or more,
-    /// the filter whose sample of four 256 KiB slices codes smallest gets
-    /// the trials alone (`research/JOURNAL.md` S2-A182). What [`compress`]
+    /// A [`Method::StaticTables`] frame under the full parse. A block under
+    /// 64 KiB trials every filter the shortlist offers; a longer one codes
+    /// the filter whose sample codes smallest (`research/JOURNAL.md`
+    /// S2-A231). A block of at most 64 KiB is coded as [`Method::Lz`] too,
+    /// with every filter trialled, and the smaller frame kept, because a
+    /// short block does not pay for its tables (ADR-0095). What [`compress`]
     /// and [`copy_encode`] write.
     #[default]
     Best,
-    /// [`Level::Best`]'s frame, or a [`Method::Cm`] frame when that is
-    /// strictly smaller: the slowest encode, and on `bench/`'s train and
-    /// sealed cases the smallest frame. On a block of 4 MiB or more, the
-    /// `Method::Cm` search codes whole only the filters whose sample of four
-    /// 256 KiB slices codes within a thousandth of the smallest
-    /// (`research/JOURNAL.md` S2-A216). Its output decodes about an order
-    /// of magnitude slower than the hybrid's on the held-out finals,
-    /// Silesia and Canterbury, whose frontier tables in `docs/benchmarks/`
-    /// carry the measured figures (ADR-0079).
+    /// Every filter the shortlist offers trial-encoded as [`Method::Lz`]
+    /// under the full parse, then one reach trial, far past 2 MiB and wide
+    /// past 1 MiB (`research/JOURNAL.md` S2-A184); or the
+    /// [`Method::StaticTables`] frame [`Level::Best`] codes, or a
+    /// [`Method::Cm`] one, when that is strictly smaller: the slowest
+    /// encode, and never a longer frame than [`Level::Best`]'s, because it
+    /// tries every method that level does (ADR-0095). On a block of 4 MiB or
+    /// more, the `Method::Cm` search codes whole only the filters whose
+    /// sample of four 256 KiB slices codes within a thousandth of the
+    /// smallest (`research/JOURNAL.md` S2-A216). Its output decodes more than
+    /// an order of magnitude slower than [`Level::Best`]'s on the held-out
+    /// finals, Silesia and Canterbury, whose frontier tables in
+    /// `docs/benchmarks/` carry the measured figures (ADR-0079).
     Extreme,
 }
 
@@ -142,9 +156,8 @@ pub enum Level {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     /// Input ended before the frame was complete: inside the header, short
-    /// of the length a [`Method::Stored`] payload or a [`Method::Lz`] or
-    /// [`Method::Cm`] coded stream declares, or short of the check value
-    /// that closes the frame.
+    /// of the length a [`Method::Stored`] payload or a coded payload's
+    /// stream declares, or short of the check value that closes the frame.
     /// Bytes after the last frame of a stream read as the start of one more,
     /// so they are this or [`Error::BadMagic`].
     Truncated,
@@ -163,7 +176,7 @@ pub enum Error {
     /// a byte changed, after [`compress`] wrote it. Reported before any of
     /// the payload is decoded, so a damaged frame writes nothing.
     BadChecksum,
-    /// Payload's declared ([`Method::Lz`], [`Method::Cm`]) or actual
+    /// Payload's declared (every coded method) or actual
     /// ([`Method::Stored`]) output length exceeds the bound in effect: [`codec::MAX_DECODED_LEN`]
     /// under [`decompress`], or a caller's own tighter `max_len` under
     /// [`decompress_bounded`]. `max` names whichever bound was actually
@@ -344,6 +357,9 @@ impl Frame<'_> {
             Method::Stored => Ok(try_vec_from_slice(stored_data(self.payload))?),
             Method::Lz => codec::decode(self.payload, codec::MAX_DECODED_LEN),
             Method::Cm => cm_path::decode_payload(self.payload, codec::MAX_DECODED_LEN),
+            Method::StaticTables => {
+                static_tables::decode_payload(self.payload, codec::MAX_DECODED_LEN)
+            }
         }
     }
 
@@ -366,12 +382,12 @@ impl Frame<'_> {
 
     /// Writes the frame's output to `writer` as [`decompress_to_writer`]'s
     /// serial loop does: `Stored` from its payload slice, `Lz` streamed,
-    /// `Cm` decoded whole and written once.
+    /// `Cm` and `StaticTables` decoded whole and written once.
     fn write_to<W: std::io::Write>(&self, writer: &mut W) -> Result<(), WriteError> {
         match self.method {
             Method::Stored => writer.write_all(stored_data(self.payload))?,
             Method::Lz => codec::decode_to_writer(self.payload, codec::MAX_DECODED_LEN, writer)?,
-            Method::Cm => writer.write_all(&self.decode()?)?,
+            Method::Cm | Method::StaticTables => writer.write_all(&self.decode()?)?,
         }
         Ok(())
     }
@@ -596,8 +612,7 @@ const STORED_LEN_BYTES: usize = size_of::<u64>();
 
 /// The frames of a stream, in order, each split off by its header alone:
 /// every frame names its own extent (a [`Method::Stored`] payload its data
-/// length, a [`Method::Lz`] or [`Method::Cm`] payload its coded length), so
-/// none is decoded
+/// length, a coded payload its coded length), so none is decoded
 /// to find where it ends and a hostile length costs no allocation, only
 /// the [`Error::Truncated`] of bytes that are not there. A frame is yielded
 /// only once its check value matches, so a damaged one costs one pass over
@@ -673,7 +688,7 @@ fn extent_prefix_len(method: Method) -> usize {
     match method {
         Method::Stored => STORED_LEN_BYTES,
         Method::Lz => codec::EXTENT_PREFIX_LEN,
-        Method::Cm => cm_path::EXTENT_PREFIX_LEN,
+        Method::Cm | Method::StaticTables => stream_payload::EXTENT_PREFIX_LEN,
     }
 }
 
@@ -693,7 +708,9 @@ fn declared_extent(method: Method, after_header: &[u8]) -> Result<(usize, u64), 
             Ok((payload_len, declared))
         }
         Method::Lz => under_stored_floor(&codec::declared_extent(after_header)?),
-        Method::Cm => under_stored_floor(&cm_path::declared_extent(after_header)?),
+        Method::Cm | Method::StaticTables => {
+            under_stored_floor(&stream_payload::declared_extent(after_header)?)
+        }
     }
 }
 
@@ -733,7 +750,8 @@ struct Budget {
     /// [`codec::MAX_DECODED_LEN`]: then it caps the stream's total output,
     /// `Stored` frames included. At or above it there is no total cap and
     /// each coded frame stays under [`codec::MAX_DECODED_LEN`], and a
-    /// [`Method::Cm`] frame under [`cm_path::MAX_OUTPUT_LEN`], the ceilings
+    /// [`Method::Cm`] or [`Method::StaticTables`] frame under
+    /// [`cm_path::MAX_OUTPUT_LEN`], the ceilings
     /// their worst-case decode times have been measured against. A
     /// `Stored` frame's length is read from `input`, never spoofable past
     /// what was already loaded, so [`codec::MAX_DECODED_LEN`] buys it no
@@ -937,8 +955,7 @@ fn build_stored_frame(data: &[u8]) -> Vec<u8> {
 /// Whether a `candidate_len`-byte encoding beats an `incumbent_len`-byte
 /// incumbent in a shortest-wins search. Strict: a tie keeps the
 /// incumbent, so search order is a stable tie-break. Shared by
-/// [`compress`]'s choice among [`Method::Lz`], [`Method::Cm`] and
-/// [`Method::Stored`] and every filter-candidate search. The convention is ours;
+/// [`compress`]'s choice among the methods and every filter-candidate search. The convention is ours;
 /// `docs/format/SPEC.md` only bounds the frame from above, which either
 /// choice satisfies on a tie.
 ///
@@ -975,8 +992,8 @@ pub(crate) fn candidate_beats_incumbent(candidate_len: usize, incumbent_len: usi
 const BLOCK_LEN: usize = 16 * 1024 * 1024;
 
 const _: () = assert!(
-    BLOCK_LEN <= cm_path::MAX_OUTPUT_LEN as usize,
-    "a block's Method::Cm frame stays under the ceiling its decoder enforces"
+    BLOCK_LEN <= stream_payload::MAX_OUTPUT_LEN as usize,
+    "a block's frame stays under the ceiling its decoder enforces"
 );
 
 /// Compresses `input` into a self-describing stream of frames.
@@ -984,12 +1001,11 @@ const _: () = assert!(
 /// Cuts `input` into blocks of 16 MiB, one frame each, so the
 /// encoder's memory is bounded by the blocks encoding at once, at most two,
 /// and not by the input. Each frame
-/// tries [`Method::Lz`] and falls back to [`Method::Stored`] whenever that
-/// does not produce a smaller frame (`docs/format/SPEC.md`'s Stored-floor
-/// invariant): tiny, incompressible, or already-compressed input. Only
-/// [`compress_level`] at [`Level::Extreme`] also tries [`Method::Cm`]. An input
+/// is the one [`Level::Best`] documents and falls back to
+/// [`Method::Stored`] whenever that is no smaller (`docs/format/SPEC.md`'s Stored-floor
+/// invariant): tiny, incompressible, or already-compressed input. An input
 /// longer than [`codec::MAX_DECODED_LEN`] bytes is one [`Method::Stored`]
-/// frame, because [`decompress`] caps the `Lz` frames of a stream at that
+/// frame, because [`decompress`] caps the coded frames of a stream at that
 /// total as [`Error::TooLarge`] and a stream this crate cannot read back is
 /// not one it may write.
 #[must_use]
@@ -1029,8 +1045,8 @@ fn compress_blocks(input: &[u8], block_len: usize, level: Level) -> Vec<u8> {
 /// produces the bytes instead of pulling them uses directly.
 ///
 /// An input of at most [`codec::MAX_DECODED_LEN`] bytes writes the bytes
-/// [`compress`] returns. A longer one writes `Lz` frames [`compress`] would
-/// store, so its total `Lz` output passes what [`decompress`] and
+/// [`compress`] returns. A longer one writes coded frames [`compress`] would
+/// store, so its total coded output passes what [`decompress`] and
 /// [`decompress_bounded`] hold in memory and they reject it as
 /// [`Error::TooLarge`]; [`decompress_to_writer`] carries any length at a
 /// `max_len` of [`codec::MAX_DECODED_LEN`] or more.
@@ -1069,24 +1085,48 @@ fn copy_encode_blocks<R: std::io::Read, W: std::io::Write>(
     encoder.finish().map(drop)
 }
 
-/// One frame for `block`: the smallest coded payload `level` tries,
-/// [`Method::Lz`] and at [`Level::Extreme`] [`Method::Cm`] after it, a tie
-/// to `Lz`, if it is smaller than the block, else [`Method::Stored`]. Up to
-/// `workers` of a method's filter trials run at once ([`codec::encode_level`],
-/// [`cm_path::encode_payload`]); the frame is the same for any `workers`.
+/// The longest block [`Level::Best`] also codes as [`Method::Lz`], whose
+/// adaptive models need no tables in the frame. Past it the second encode
+/// takes more of the time than the default level's encode rate has to spare
+/// (`research/JOURNAL.md` S2-A229, ADR-0095). The encoder's alone: a decoder
+/// reads the method byte.
+const SHORT_BLOCK_LEN: usize = 64 * 1024;
+
+/// One frame for `block`: the smallest coded payload of the methods [`Level`]
+/// says `level` tries, a tie to the first, if it is smaller than the block,
+/// else [`Method::Stored`]. Up to `workers` threads of one method run at
+/// once; the frame is the same for any `workers`.
 fn compress_block(block: &[u8], workers: std::num::NonZeroUsize, level: Level) -> Vec<u8> {
-    let mut method = Method::Lz;
-    let mut body = codec::encode_level(block, workers, level);
-    if level == Level::Extreme {
-        let cm = cm_path::encode_payload(block, workers);
-        if candidate_beats_incumbent(cm.len(), body.len()) {
-            (method, body) = (Method::Cm, cm);
-        }
-    }
+    let lz = || (Method::Lz, codec::encode_level(block, workers, level));
+    let static_tables = || {
+        let body = static_tables::encode_payload(block, workers);
+        (Method::StaticTables, body)
+    };
+    let (method, body) = match level {
+        Level::Fastest | Level::Fast => lz(),
+        Level::Best if block.len() > SHORT_BLOCK_LEN => static_tables(),
+        Level::Best => smaller(lz(), static_tables()),
+        // Every method `Best` tries at any length, so this frame is never
+        // the longer of the two: a level asked for size does not lose to
+        // the default (ADR-0095).
+        Level::Extreme => smaller(
+            smaller(lz(), static_tables()),
+            (Method::Cm, cm_path::encode_payload(block, workers)),
+        ),
+    };
     if candidate_beats_incumbent(body.len(), block.len()) {
         return build_frame(method, &[&body]);
     }
     build_stored_frame(block)
+}
+
+/// The payload of fewer bytes, a tie to `first`.
+fn smaller(first: (Method, Vec<u8>), second: (Method, Vec<u8>)) -> (Method, Vec<u8>) {
+    if candidate_beats_incumbent(second.1.len(), first.1.len()) {
+        second
+    } else {
+        first
+    }
 }
 
 /// Decodes a frame produced by [`compress`] back into the original bytes.
@@ -1109,8 +1149,8 @@ fn compress_block(block: &[u8], workers: std::num::NonZeroUsize, level: Level) -
 ///
 /// Returns an [`Error`] when `input` is truncated, is not a mothergod
 /// frame, uses a version or method this build does not understand, or (for
-/// [`Method::Lz`] and [`Method::Cm`]) is not internally consistent; see
-/// [`codec::decode`] and [`cm_path::decode_payload`].
+/// a coded method) is not internally consistent; see [`codec::decode`],
+/// [`cm_path::decode_payload`] and [`static_tables::decode_payload`].
 pub fn decompress(input: &[u8]) -> Result<Vec<u8>, Error> {
     decompress_bounded(input, codec::MAX_DECODED_LEN)
 }
@@ -1119,8 +1159,8 @@ pub fn decompress(input: &[u8]) -> Result<Vec<u8>, Error> {
 /// `max_len` bytes, checked frame by frame from its header before any
 /// allocation or decode work (`rust-craft` skill's allocation-discipline).
 /// A coded frame is never allowed past [`codec::MAX_DECODED_LEN`], nor a
-/// [`Method::Cm`] frame past [`cm_path::MAX_OUTPUT_LEN`], whatever `max_len`
-/// says: those are the ceilings this decoder's worst-case decode time has
+/// [`Method::Cm`] or [`Method::StaticTables`] frame past
+/// [`cm_path::MAX_OUTPUT_LEN`], whatever `max_len` says: those are the ceilings this decoder's worst-case decode time has
 /// been measured against (see their docs), so a
 /// caller can tighten the bound for its own memory budget but never loosen
 /// it past what has been proven safe. A `max_len` at or above it caps no
@@ -1258,7 +1298,9 @@ impl<W: std::io::Write> Drop for TryBufWriter<'_, W> {
 /// [`filters::select::Candidate::ReverseDelta`] fall back to a whole-buffer
 /// decode followed by one bulk write: no worse than [`decompress_bounded`],
 /// just never streamed. So does every [`Method::Cm`] frame, whose model
-/// reads the whole output so far.
+/// reads the whole output so far, and every [`Method::StaticTables`] one,
+/// whose copies may reach the output's start; neither declares more than
+/// 16 MiB.
 /// [`decodes_incrementally`] tells a caller which case a frame is without
 /// decoding it, though this function does not require calling it first.
 ///
@@ -1323,8 +1365,9 @@ pub fn decompress_to_writer<W: std::io::Write>(
 /// order, `Base64` has no per-byte undo, and `Reverse` and `ReverseDelta`
 /// emit the last byte first, so those need the whole buffer resident.
 /// `Candidate::streaming` is the one list of which candidates stream,
-/// shared with `decompress_to_writer`'s own dispatch. [`Method::Cm`] always
-/// answers `false`: its match model reads back anywhere in the output.
+/// shared with `decompress_to_writer`'s own dispatch. [`Method::Cm`] and
+/// [`Method::StaticTables`] always answer `false`: both read back anywhere in
+/// the output.
 ///
 /// # Errors
 ///
@@ -1344,7 +1387,7 @@ pub fn decodes_incrementally(input: &[u8]) -> Result<bool, Error> {
                 let (candidate, _reach, _rest) = codec::split_selector(frame.payload)?;
                 incremental &= candidate.streaming().is_some();
             }
-            Method::Cm => incremental = false,
+            Method::Cm | Method::StaticTables => incremental = false,
         }
     }
     Ok(incremental)

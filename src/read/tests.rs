@@ -2,7 +2,7 @@ use std::io::ErrorKind;
 
 use super::*;
 use crate::test_support::{
-    bcj_call_dense_data, columnar_drift_data, floor_declared_len, forge_floor_extent,
+    bcj_call_dense_data, columnar_drift_data, floor_declared_len, forge_floor_extent, lz_frame_of,
     lz_total_past_max_decoded_len, mixed_stream, repeated_sentence, tabular_columns_data,
 };
 use crate::{FORMAT_VERSION, MAGIC, METHOD_OFFSET, WriteError, compress, decompress_to_writer};
@@ -79,7 +79,11 @@ fn every_method_and_filter_class_round_trips_through_the_reader() {
         ("transpose", Method::Lz, 3, tabular_columns_data(8, 2000, 1)),
     ];
     for (name, method, kind, data) in classes {
-        let frame = compress(&data);
+        let frame = if method == Method::Lz {
+            lz_frame_of(&data)
+        } else {
+            compress(&data)
+        };
         assert_eq!(frame[METHOD_OFFSET], method as u8, "{name}: method");
         if method == Method::Lz {
             assert_eq!(frame[HEADER_LEN], kind, "{name}: filter kind");

@@ -29,13 +29,13 @@ use std::time::Instant;
 pub(crate) const REPEATS: u32 = 5;
 
 /// Decode cost of the committed codec, instructions per decoded byte:
-/// `baseline_gate -- speed` at `14ba879`, rustc 1.101.0, valgrind 3.26.0,
-/// Ubuntu 26.04 (glibc 2.43), 252,477,751 instructions over 550,000 bytes.
-/// The `ratio` job's Ubuntu 24.04 (glibc 2.39) read 252,455,569 at
-/// `af681b2` on the same decoder, 8.8e-5 under it. Update it in the PR of
+/// `baseline_gate -- speed` at format version 31, whose default level writes
+/// the cases that set it as `StaticTables` frames (ADR-0095), rustc 1.101.0,
+/// valgrind 3.26.0, Ubuntu 26.04 (glibc 2.43), 90,250,636 instructions over
+/// 550,000 bytes; version 30 read 459.05 a byte. Update it in the PR of
 /// an accepted slowdown, and say why in the PR body, the way
 /// `bench/baseline.json` moves for an accepted ratio trade.
-pub const BASELINE_DECODE_COST: f64 = 459.05;
+pub const BASELINE_DECODE_COST: f64 = 164.09;
 
 /// Fraction a measured decode cost may exceed [`BASELINE_DECODE_COST`]
 /// before [`slowdown`] reports it. What moves the count without a change

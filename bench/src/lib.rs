@@ -71,7 +71,6 @@ pub mod literal_pairing;
 pub mod pair;
 pub mod reference;
 pub mod speed;
-pub mod static_tables;
 pub mod whole_stream;
 
 use std::fmt::Write as _;

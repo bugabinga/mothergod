@@ -1241,13 +1241,116 @@ fn extreme_writes_cm_frames_where_smaller_and_every_writer_agrees_on_the_stream(
 fn extreme_keeps_the_lz_frame_where_the_path_is_not_smaller() {
     // A run is a handful of LZ bytes at any length; the path codes every
     // byte, so past a run's length `Lz` is no larger and `Extreme` writes
-    // `Best`'s frame. A short run is the path's: `Lz` carries a header
+    // its frame. A short run is the path's: `Lz` carries a header
     // field and a coder flush the path's frame does not (20,000 bytes: 45
     // against 36).
     let input = vec![b'a'; 100_000];
     let frame = compress_level(&input, Level::Extreme);
-    assert_eq!(frame_methods(&frame), [Method::Lz]);
-    assert_eq!(frame, compress_level(&input, Level::Best));
+    assert_eq!(frame, test_support::lz_frame_of(&input));
+}
+
+/// Bytes of two bits each, no repeat to copy: the static tables code them
+/// smaller than the adaptive models at any length these tests use.
+fn two_bit_bytes(len: usize) -> Vec<u8> {
+    test_support::Xorshift32::new(11)
+        .map(|word| b"acgt"[(word >> 13) as usize % 4])
+        .take(len)
+        .collect()
+}
+
+#[test]
+fn a_static_tables_frame_round_trips_through_every_entry_point_and_budgets_its_output() {
+    use std::io::Read as _;
+
+    let bases = two_bit_bytes(20_000);
+    let frame = compress(&bases);
+    assert_eq!(frame_methods(&frame), [Method::StaticTables]);
+
+    assert_eq!(decompress(&frame).as_deref(), Ok(bases.as_slice()));
+    let len = u32::try_from(bases.len()).expect("small");
+    assert_eq!(
+        decompress_bounded(&frame, len).as_deref(),
+        Ok(bases.as_slice())
+    );
+    assert_eq!(
+        decompress_bounded(&frame, len - 1),
+        Err(Error::TooLarge { len, max: len - 1 })
+    );
+    let mut written = Vec::new();
+    decompress_to_writer(&frame, len, &mut written).expect("writes");
+    assert_eq!(written, bases);
+    let mut refused = Vec::new();
+    assert!(decompress_to_writer(&frame, len - 1, &mut refused).is_err());
+    assert!(refused.is_empty(), "rejected before a byte is written");
+    assert_eq!(decodes_incrementally(&frame), Ok(false));
+
+    let mut read = Vec::new();
+    read::Decoder::new(frame.as_slice())
+        .read_to_end(&mut read)
+        .expect("reads");
+    assert_eq!(read, bases);
+}
+
+/// On a short block the default level keeps the smaller of two frames, so
+/// both methods must win somewhere and neither may win where it is larger.
+#[test]
+fn a_short_block_keeps_the_smaller_of_both_methods() {
+    for (data, winner) in [
+        (test_support::record_text(200), Method::Lz),
+        (two_bit_bytes(20_000), Method::StaticTables),
+    ] {
+        let one = std::num::NonZeroUsize::MIN;
+        let static_tables = static_tables::encode_payload(&data, one);
+        let static_tables = build_frame(Method::StaticTables, &[&static_tables]);
+        let lz = test_support::lz_frame_of(&data);
+        assert_ne!(lz.len(), static_tables.len());
+        let smaller = if lz.len() < static_tables.len() {
+            lz
+        } else {
+            static_tables
+        };
+        let frame = compress(&data);
+        assert_eq!(frame, smaller);
+        assert_eq!(frame_methods(&frame), [winner]);
+    }
+}
+
+/// The run codes smaller as `Lz`, so which method a block of it gets says
+/// whether `Lz` was tried: up to [`SHORT_BLOCK_LEN`] and not a byte past it.
+#[test]
+fn a_block_past_the_short_length_is_coded_under_static_tables_alone() {
+    for (len, method) in [
+        (SHORT_BLOCK_LEN, Method::Lz),
+        (SHORT_BLOCK_LEN + 1, Method::StaticTables),
+    ] {
+        let run = vec![b'a'; len];
+        let frame = compress(&run);
+        assert_eq!(frame_methods(&frame), [method], "{len} bytes");
+        assert_eq!(decompress(&frame), Ok(run));
+    }
+}
+
+#[test]
+fn the_default_level_and_extreme_write_static_tables_and_the_faster_two_do_not() {
+    // Uniform over sixteen symbols, no repeat and no context: the tables code
+    // it smaller than either adaptive method, 65,686 bytes against `Cm`'s
+    // 65,758 on one such draw.
+    let nibbles: Vec<u8> = test_support::Xorshift32::new(11)
+        .map(|word| b"0123456789abcdef"[(word >> 13) as usize % 16])
+        .take(2 * SHORT_BLOCK_LEN)
+        .collect();
+    for (level, method) in [
+        (Level::Fastest, Method::Lz),
+        (Level::Fast, Method::Lz),
+        (Level::Best, Method::StaticTables),
+        (Level::Extreme, Method::StaticTables),
+    ] {
+        assert_eq!(
+            frame_methods(&compress_level(&nibbles, level)),
+            [method],
+            "{level:?}"
+        );
+    }
 }
 
 #[test]

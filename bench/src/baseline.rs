@@ -320,10 +320,11 @@ impl ReachCase {
 
 /// The gate's inputs past a match reach, one per reach above
 /// [`mothergod::lz::Reach::Standard`]: each sits past the reach below its
-/// own, so a regression in either the wide or the far trial (`compress`,
-/// `research/JOURNAL.md` S2-A127, S2-A137) moves a pinned bits/byte. The
-/// far case is also longer than [`mothergod::lz::WIDE_WINDOW`], the input
-/// length at which `compress` runs the far trial at all.
+/// own, so a parse that stops reaching that far moves a pinned bits/byte
+/// (`research/JOURNAL.md` S2-A127, S2-A137). `compress` writes both as
+/// [`mothergod::Method::StaticTables`], whose copies reach anywhere in the
+/// block (ADR-0095); the reach classes of [`mothergod::Method::Lz`] are pinned
+/// by `tests/golden/`'s `-fast-...-reach-repeat` pairs.
 pub const REACH_CASES: [ReachCase; 2] = [
     ReachCase {
         name: "wide_reach_repeat",
@@ -836,6 +837,31 @@ mod tests {
             !names.contains(&"access_log") && !names.contains(&"gradient_image"),
             "sealed-only kinds must not appear in the regression gate: {names:?}"
         );
+    }
+
+    /// Fails where `-4`'s frame for `data` is the longer one: it is the level
+    /// a user picks for size, so it tries every method `-3` does (ADR-0095).
+    fn assert_extreme_is_no_longer_than_the_default(name: &str, data: &[u8]) {
+        let [default, extreme] =
+            [Level::Best, Level::Extreme].map(|level| mothergod::compress_level(data, level).len());
+        assert!(extreme <= default, "{name}: -4 {extreme}, -3 {default}");
+    }
+
+    #[test]
+    fn extreme_is_no_longer_than_the_default_on_every_case() {
+        for case in cases() {
+            assert_extreme_is_no_longer_than_the_default(case.name, &case.data);
+        }
+    }
+
+    /// Past `Level::Best`'s short-block cutoff, static tables code uniform
+    /// nibbles smaller than either adaptive method, by 0.1%: the input that
+    /// caught `-4` not trying them.
+    #[test]
+    fn extreme_is_no_longer_than_the_default_on_uniform_nibbles() {
+        let mut rng = crate::Rng::new(CASE_SEED);
+        let nibbles: Vec<u8> = (0..1_000_000).map(|_| rng.next_byte() % 16).collect();
+        assert_extreme_is_no_longer_than_the_default("uniform_nibbles", &nibbles);
     }
 
     #[test]

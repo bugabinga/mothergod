@@ -203,12 +203,12 @@ release.
   LZ with in-DP repeat offsets and a six-expert context-mixing adaptive
   range coder, blended in the logit domain and SSE-calibrated. Zero
   runtime dependencies.
-- Bitstream format at `FORMAT_VERSION` 30, specified in
+- Bitstream format at `FORMAT_VERSION` 31, specified in
   [`docs/format/SPEC.md`](docs/format/SPEC.md). Until 1.0 a version a
   release has written is retired only after a later release that still
   reads it and writes its successor, named here, so you can re-compress
   first; from 1.0 on, no version is ever retired (ADR-0050).
-- Format versions below 30 no longer decode: no release ever wrote them, and
+- Format versions below 31 no longer decode: no release ever wrote them, and
   before the first release each version bump retires its predecessor
   (ADR-0063). Frames from a source build older than this one must be
   re-compressed.
@@ -257,6 +257,17 @@ release.
 
 ### Changed
 
+- perf: the default level decompresses several times faster, Silesia at 55
+  MB/s up to 453 and Canterbury at 52 up to 162 on one 4-core Intel Xeon
+  6975P-C, and writes 3.9% and 1.2% fewer bytes on them. Some inputs grow:
+  local files of 64 KiB to 512 KiB averaged 0.9% to 1.7% larger than the
+  previous `-3` wrote them, Base64 and JSON records more. Input up to 64 KiB
+  never grows. `-4` tries the new method too, so its file is never larger
+  than `-3`'s; that takes 11% more encode time on Silesia, where the new
+  method timed by itself is about 130 s of a 1,323 s run, and 4% more on
+  Canterbury, 27.1 s up to 28.1, on one 4-core Intel Xeon 6973P-C. A file an
+  earlier build wrote no longer decodes and must be re-compressed.
+  `FORMAT_VERSION` 30 to 31, ADR-0095 (#2401).
 - perf: input that does not compress decompresses 2.5x faster, 268 MB of
   random bytes in 4 MiB frames 0.90 s down to 0.36 s through `mothergod -d` on
   one AMD EPYC 7763, because each frame's CRC-32 is checked sixteen bytes at a
