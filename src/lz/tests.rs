@@ -13,6 +13,26 @@ fn roundtrip(data: &[u8]) {
     }
 }
 
+/// The encoder and the decoder share the cache, so a wrong order still round
+/// trips, and frames already written decode to other bytes. The golden
+/// fixtures fail on that; this names the move that did it.
+#[test]
+fn the_repeat_cache_keeps_the_most_recent_first() {
+    let after = |change: fn(&mut RepCache)| {
+        let mut reps = RepCache::initial();
+        change(&mut reps);
+        RepSlot::ALL.map(|slot| reps.get(slot).get())
+    };
+    assert_eq!(after(|_| ()), [1, 4, 8]);
+    assert_eq!(after(|reps| reps.promote(RepSlot::First)), [1, 4, 8]);
+    assert_eq!(after(|reps| reps.promote(RepSlot::Second)), [4, 1, 8]);
+    assert_eq!(after(|reps| reps.promote(RepSlot::Third)), [8, 1, 4]);
+    let nine = NonZeroU32::new(9).unwrap();
+    let mut reps = RepCache::initial();
+    reps.push_front(nine);
+    assert_eq!(RepSlot::ALL.map(|slot| reps.get(slot).get()), [9, 1, 4]);
+}
+
 #[test]
 fn roundtrip_empty() {
     roundtrip(b"");

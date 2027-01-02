@@ -385,6 +385,11 @@ impl<'a> Segment<'a> {
                 continue;
             }
             let to = common(distance, 0);
+            // Most slots offer nothing, and `relax` prices an offset before
+            // it finds no length to price.
+            if to < MIN_COPY_LEN as usize {
+                continue;
+            }
             let copies = Copies {
                 distance,
                 slot: Some(slot),
@@ -464,20 +469,17 @@ impl<'a> Segment<'a> {
         if cuts.is_empty() {
             return;
         }
+        // Slices of one length, because the zip of a skipping iterator
+        // checks for its end at every length (`research/JOURNAL.md` S2-A226).
         let reached = i + cuts.start..i + cuts.end;
-        let costs = self.costs[reached.clone()].iter_mut();
-        let steps = costs.zip(&mut self.nodes[reached]);
-        for ((len, price), (cost, node)) in (0u32..)
-            .zip(&copy_prices[len_table])
-            .skip(cuts.start)
-            .zip(steps)
-        {
+        let prices = &copy_prices[len_table][cuts.clone()];
+        let costs = &mut self.costs[reached.clone()];
+        let nodes = &mut self.nodes[reached];
+        for (past, ((price, cost), node)) in prices.iter().zip(costs).zip(nodes).enumerate() {
             if before + price < *cost {
                 *cost = before + price;
-                *node = Node {
-                    last_len: len,
-                    ..after
-                };
+                let last_len = u32::try_from(cuts.start + past).expect("at most EVERY_CUT");
+                *node = Node { last_len, ..after };
             }
         }
     }

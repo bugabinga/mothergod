@@ -11,7 +11,11 @@
 A lossless compressor in Rust, built for ratio first.
 At its top level, `-4`, it writes Silesia **16%** smaller than `xz -9e`,
 and Canterbury **25%** smaller.
-The price is time: `-4` is slow, and [Try it](#try-it) quotes its rates.
+Use `xz` or `zstd` instead for a file you need to keep, or need back quickly:
+mothergod is pre-alpha, and every level of either reads both corpora back
+faster.
+Try `-4` where the smallest file matters more than [a long wait](#try-it), on
+data you have another copy of.
 The default level, `-3`, is what you get by typing the command; it trails
 `xz -9e` on Silesia, and [the table below](#where-it-stands) says so.
 

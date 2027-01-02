@@ -39,6 +39,28 @@ that does not change week to week):
   reaches past that returns zero or a sampled count for the rows still
   there (#2262). A day older than that is lost, not zero.
 
+## 2027-01-02: Editorial: the first screen says when to use something else
+
+#2368, from the 2027-01-01 survey's OpenZL study. README and `/` gave every
+price and left the reader to turn them into a decision. Both first screens
+now carry the same two sentences: when to use `xz` or `zstd`, and when `-4`
+is worth a try.
+
+- **They replace "The price is time"**, because the advice carries that
+  price: the words "a long wait" link where the old sentence did.
+- **The speed reason is decode, not encode.** Every `xz` and `zstd` level
+  reads both corpora back faster than every mothergod level, in all four
+  frontier sections. Encode has no such clean line: on Canterbury `-1`
+  writes faster than `zstd -18` and smaller than `zstd -17`.
+- **Size is not a reason given.** The default level loses to `xz -9e` on
+  Silesia and beats it on Canterbury, so "pick `xz` for size" is true of one
+  corpus. README's next sentence and the tables carry that split.
+- **No job is named.** "Long-term archive" is false while a format version
+  can be retired, so the advice says the reverse: not for a file you need to
+  keep.
+- Bound by `cargo test --test claims use_xz_or_zstd_advice`. No changelog
+  line: the site and README are not release artifacts.
+
 ## 2027-01-01: Survey: sixteen views from sixteen viewers on Christmas Day, and a page that names its own bad fit
 
 Sixteenth survey, eight days after the fifteenth.
