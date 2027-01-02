@@ -178,7 +178,7 @@ the concurrent rate (#2271). A length chosen per
 stream (charter #2341), its rule fixed on train and read once, misses the
 bar with rung 1 held (S2-R64). On 2027-01-01 charter #2128 priced the back
 end this section asks for, LZ under static tables, and a prototype clears
-rung 1 and both shares on Silesia, Canterbury unread (S2-A223), so the
+rung 1 and both shares on both finals (S2-A223), so the
 route is its wiring, lead S1-P12, tracked on #2183. A share
 earned on several cores counts toward the bar, as
 encode's two always have, with the cores named wherever the rate is
