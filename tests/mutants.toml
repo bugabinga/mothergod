@@ -185,6 +185,22 @@ exclude_re = [
   # mutants: 1
   "replace \\+= with \\*= in Decisions::decode_unary$",
 
+  # Non-terminating, caught in substance: three mutants that stop a table
+  # reader's loop from advancing. A `BufferedReader` past its end reads
+  # zeros, and zeros are a valid field to both loops, so neither leaves
+  # through an error.
+  #   `context *= run`, `at *= run`: the counter starts at 0 and stays there.
+  #   col 36  `take(4) + 1` to `take(4) * 1`: a run field of zero is a run
+  #           of none, which is all the reader gives past its end.
+  # Tests that meet an error first did fail, 10, 2 and 11 of them, while
+  # the rest hung until the 40 s limit on a 1 s suite (#2383). Function
+  # scope for the two `+=`: each is its function's only one, and its `-=`
+  # twin is caught. Pinned: read_literals' other `+` mutants are caught.
+  # mutants: 3
+  "replace \\+= with \\*= in Tables::read_literals$",
+  "^src/static_tables\\.rs:\\d+:36: replace \\+ with \\* in Tables::read_literals$",
+  "replace \\+= with \\*= in read_lengths$",
+
   # Non-terminating, constant geometry: HALF doubled past TOP makes
   # `high < HALF` a tautology; MASK = TOP + 1 or TOP pins the interval
   # to {0, TOP} through the `& MASK` shifts. QUARTER's and
