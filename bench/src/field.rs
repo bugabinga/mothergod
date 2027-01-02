@@ -1,8 +1,8 @@
 //! The field around the pinned ratio rungs (issue #1340): every level of
-//! `gzip`, `zstd` and `xz`, plus one level each of `bzip2`, `brotli` and
-//! `bzip3` ([`single_level`], issue #2274), each measured as one process at
-//! a time for compressed size, encode and decode wall-clock, and peak
-//! resident set.
+//! `gzip`, `zstd` and `xz`, plus the picked levels of `bzip2`, `brotli`,
+//! `bzip3` and `kanzi` ([`picked_levels`], issues #2274 and #2396), each
+//! measured as one process at a time for compressed size, encode and decode
+//! wall-clock, and peak resident set.
 //!
 //! [`crate::reference`] keeps the three rungs `research/corpus/POLICY.md`
 //! pins (`gzip -9`, `zstd -19`, `xz -9e`) as sizes only. This module is the
@@ -30,6 +30,10 @@ use std::time::Instant;
 /// `time` is a different instrument with no `-f`.
 const GNU_TIME: &str = "/usr/bin/time";
 
+/// The jobs both kanzi processes run on: JOURNAL S2-A228's four, typed
+/// because the default is half the machine's cores.
+const KANZI_JOBS: &str = "4";
+
 /// A reference compressor family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -46,6 +50,10 @@ pub enum Tool {
     /// `bzip3`, its default 16 MiB block alone, typed so a changed default
     /// cannot move the row; one thread, its default.
     Bzip3,
+    /// `kanzi`, levels 8 and 9 alone, its context-mixing ones, on four
+    /// jobs both ways. No Ubuntu archive packages it:
+    /// `.github/scripts/install-kanzi` builds the pinned commit.
+    Kanzi,
 }
 
 impl Tool {
@@ -59,7 +67,30 @@ impl Tool {
             Tool::Bzip2 => "bzip2",
             Tool::Brotli => "brotli",
             Tool::Bzip3 => "bzip3",
+            Tool::Kanzi => "kanzi",
         }
+    }
+
+    /// The flag whose output names the build. Kanzi has no `--version` and
+    /// heads its help with the line instead.
+    pub(crate) fn version_flag(self) -> &'static str {
+        match self {
+            Tool::Kanzi => "--help",
+            _ => "--version",
+        }
+    }
+
+    /// The arguments that decompress stdin to stdout. Kanzi reads `-c` as
+    /// compress, so it refuses `-d -c`; it writes to stdout unasked. That
+    /// reading is also why [`measure`] can pass `-c` to every tool's encode.
+    fn decode_args(self) -> Vec<String> {
+        match self {
+            Tool::Kanzi => vec!["-d", "-j", KANZI_JOBS],
+            _ => vec!["-d", "-c"],
+        }
+        .into_iter()
+        .map(String::from)
+        .collect()
     }
 }
 
@@ -97,22 +128,30 @@ impl Competitor {
     }
 }
 
-/// The field's tools that enter at one level alone: `bzip2 -9`, `brotli -q
-/// 11` and `bzip3 -b 16`, the one level each that JOURNAL S2-A203 read on a
-/// frontier of a final (issue #2274). Their other levels were never read,
-/// and each would cost the pass a row on every file.
+/// The field's rows from tools that enter at picked levels, not all of
+/// them: `bzip2 -9`, `brotli -q 11` and `bzip3 -b 16`, the one level each
+/// that JOURNAL S2-A203 read on a frontier of a final (issue #2274), and
+/// `kanzi` at `-l 8` and `-l 9`, the light context-mixing class S2-A228
+/// read beside `-4` (issue #2396). Their other levels would each cost the
+/// pass a row on every file.
 #[must_use]
-pub fn single_level() -> [Competitor; 3] {
+pub fn picked_levels() -> [Competitor; 5] {
+    let kanzi = |level: u8| {
+        let option = format!("-l {level} -j {KANZI_JOBS}");
+        Competitor::new(Tool::Kanzi, &option, false)
+    };
     [
         Competitor::new(Tool::Bzip2, "-9", false),
         Competitor::new(Tool::Brotli, "-q 11", false),
         Competitor::new(Tool::Bzip3, "-b 16", false),
+        kanzi(8),
+        kanzi(9),
     ]
 }
 
 /// The field, in tool then ascending level order: every level of gzip (1
 /// to 9), zstd (1 to 22, `--ultra` from 20) and xz (0 to 9, then 9e), then
-/// [`single_level`].
+/// [`picked_levels`].
 #[must_use]
 pub fn competitors() -> Vec<Competitor> {
     let gzip = (1..=9).map(|n| Competitor::new(Tool::Gzip, &format!("-{n}"), false));
@@ -121,7 +160,7 @@ pub fn competitors() -> Vec<Competitor> {
         .map(|n| format!("-{n}"))
         .chain(["-9e".to_string()])
         .map(|option| Competitor::new(Tool::Xz, &option, false));
-    gzip.chain(zstd).chain(xz).chain(single_level()).collect()
+    gzip.chain(zstd).chain(xz).chain(picked_levels()).collect()
 }
 
 /// What [`measure`] reads off one competitor on one input.
@@ -267,12 +306,11 @@ fn measure_processes(
 pub fn measure(competitor: &Competitor, data: &[u8]) -> io::Result<FieldPoint> {
     let mut encode_args = competitor.args.clone();
     encode_args.push("-c".to_string());
-    let decode_args = ["-d", "-c"].map(String::from);
     measure_processes(
         &competitor.label(),
         Path::new(competitor.tool.command()),
         &encode_args,
-        &decode_args,
+        &competitor.tool.decode_args(),
         data,
     )
 }
@@ -436,9 +474,9 @@ mod tests {
     }
 
     #[test]
-    fn competitors_lists_every_level_of_three_tools_and_one_of_three() {
+    fn competitors_lists_every_level_of_three_tools_and_the_picked_levels() {
         let labels: Vec<String> = competitors().iter().map(super::Competitor::label).collect();
-        assert_eq!(labels.len(), 9 + 22 + 11 + 1 + 1 + 1);
+        assert_eq!(labels.len(), 9 + 22 + 11 + 1 + 1 + 1 + 2);
         for expected in [
             "gzip -1",
             "gzip -9",
@@ -449,6 +487,8 @@ mod tests {
             "bzip2 -9",
             "brotli -q 11",
             "bzip3 -b 16",
+            "kanzi -l 8 -j 4",
+            "kanzi -l 9 -j 4",
         ] {
             assert!(labels.iter().any(|l| l == expected), "missing {expected}");
         }
@@ -517,8 +557,8 @@ mod tests {
         assert_eq!(second.faster(first), expected);
     }
 
-    // GNU time and the field's tools are on the Linux CI lanes, bzip3
-    // installed by `.github/actions/rust-ci` and the rest the image's; not
+    // GNU time and the field's tools are on the Linux CI lanes, bzip3 and
+    // kanzi from `.github/actions/field-tools` and the rest the image's; not
     // on Android's toolbox (#618) or the macOS and Windows lanes.
     #[test]
     #[cfg_attr(
@@ -536,6 +576,7 @@ mod tests {
             "bzip2 -9",
             "brotli -q 11",
             "bzip3 -b 16",
+            "kanzi -l 8 -j 4",
         ] {
             let competitor = all.iter().find(|c| c.label() == label).expect(label);
             let point = measure(competitor, &data).unwrap_or_else(|err| panic!("{label}: {err}"));

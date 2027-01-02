@@ -8,7 +8,7 @@
 
 use crate::field::{
     Competitor, FieldPoint, LEVELS, Tool, competitors, level_label, measure, measure_mothergod,
-    single_level,
+    picked_levels,
 };
 use crate::finals::{FileMeasurement, Versions};
 use crate::frontier::{Machine, Row, format_level_section, format_section, rows_to_retime};
@@ -171,21 +171,26 @@ pub fn cpu_model() -> Option<String> {
     std::env::var("PROCESSOR_IDENTIFIER").ok()
 }
 
-/// First line of `cmd --version`'s output, trimmed: stdout's, or stderr's
-/// when stdout is empty or a bzip2 stream. Names which build produced a
-/// reference number: `research/corpus/POLICY.md` pins the flags
+/// First non-blank line of `cmd --version`'s output, trimmed: stdout's, or
+/// stderr's when stdout is empty or a bzip2 stream. Names which build
+/// produced a reference number: `research/corpus/POLICY.md` pins the flags
 /// (`zstd -19`, `xz -9e`), not the installed binary version, so a report
-/// quoting these numbers carries this line as its honesty record
-/// (CLAUDE.md rule 4).
+/// quoting these numbers carries this line as its honesty record (CLAUDE.md
+/// rule 4).
 ///
 /// # Errors
 ///
 /// Returns an error if `cmd` isn't on `PATH` or produced no output on
 /// either stream.
 pub fn tool_version(cmd: &str) -> io::Result<String> {
-    let output = Command::new(cmd).arg("--version").output()?;
+    version_under(cmd, "--version")
+}
+
+/// [`tool_version`] under the flag `cmd` prints its version for.
+fn version_under(cmd: &str, flag: &str) -> io::Result<String> {
+    let output = Command::new(cmd).arg(flag).output()?;
     version_line(&output.stdout, &output.stderr)
-        .ok_or_else(|| io::Error::other(format!("{cmd} --version produced no output")))
+        .ok_or_else(|| io::Error::other(format!("{cmd} {flag} produced no output")))
 }
 
 /// [`tool_version`]'s stream choice, apart from the process so a test
@@ -199,14 +204,13 @@ fn version_line(stdout: &[u8], stderr: &[u8]) -> Option<String> {
         String::from_utf8_lossy(stdout)
     };
     text.lines()
-        .next()
         .map(str::trim)
-        .filter(|line| !line.is_empty())
+        .find(|line| !line.is_empty())
         .map(str::to_string)
 }
 
 /// [`tool_version`] of every tool a finals report names in its header: the
-/// three pinned reference compressors and [`single_level`]'s tools.
+/// three pinned reference compressors and [`picked_levels`]'s tools.
 ///
 /// # Errors
 ///
@@ -214,13 +218,13 @@ fn version_line(stdout: &[u8], stderr: &[u8]) -> Option<String> {
 pub fn versions() -> Result<Versions, String> {
     let mut failures = Vec::new();
     let mut probe = |tool: Tool| {
-        tool_version(tool.command()).unwrap_or_else(|err| {
+        version_under(tool.command(), tool.version_flag()).unwrap_or_else(|err| {
             failures.push(format!("{}: {err}", tool.command()));
             String::new()
         })
     };
     let [gzip, zstd, xz] = [Tool::Gzip, Tool::Zstd, Tool::Xz].map(&mut probe);
-    let single_level = single_level()
+    let picked_levels = picked_levels()
         .into_iter()
         .map(|competitor| (competitor.label(), probe(competitor.tool)))
         .collect();
@@ -229,7 +233,7 @@ pub fn versions() -> Result<Versions, String> {
             gzip,
             zstd,
             xz,
-            single_level,
+            picked_levels,
         })
     } else {
         Err(format!(
@@ -769,17 +773,26 @@ mod tests {
     fn versions_names_every_tool_the_report_header_records() {
         let versions = versions().unwrap_or_else(|err| panic!("{err}"));
         let labels: Vec<&str> = versions
-            .single_level
+            .picked_levels
             .iter()
             .map(|(l, _)| l.as_str())
             .collect();
-        assert_eq!(labels, ["bzip2 -9", "brotli -q 11", "bzip3 -b 16"]);
-        for (label, line) in &versions.single_level {
+        assert_eq!(
+            labels,
+            [
+                "bzip2 -9",
+                "brotli -q 11",
+                "bzip3 -b 16",
+                "kanzi -l 8 -j 4",
+                "kanzi -l 9 -j 4",
+            ]
+        );
+        for (label, line) in &versions.picked_levels {
             let tool = label
                 .split_whitespace()
                 .next()
                 .expect("a label names its tool");
-            assert!(line.contains(tool), "{tool}: {line:?}");
+            assert!(line.to_lowercase().contains(tool), "{tool}: {line:?}");
         }
     }
 
@@ -796,6 +809,11 @@ mod tests {
         assert_eq!(
             version_line(b"  xz (XZ Utils) 5.4.5\nliblzma 5.4.5\n", b"ignored\n").as_deref(),
             Some("xz (XZ Utils) 5.4.5")
+        );
+        assert_eq!(
+            version_line(b"\nKanzi 2.6.0\n\nUsage: kanzi\n", b"").as_deref(),
+            Some("Kanzi 2.6.0"),
+            "a blank first line is skipped"
         );
         assert_eq!(version_line(b"", b""), None);
         assert_eq!(version_line(empty_stream, b"  \n"), None);

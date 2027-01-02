@@ -63,10 +63,10 @@ pub struct Versions {
     pub zstd: String,
     /// `xz --version`'s first line.
     pub xz: String,
-    /// Each of [`crate::field::single_level`] as `(label, version)`: the
-    /// row's label, `bzip2 -9`, and its tool's `--version` first line. A
+    /// Each of [`crate::field::picked_levels`] as `(label, version)`: the
+    /// row's label, `bzip2 -9`, and its tool's version line. A
     /// frontier row, not a ratio column.
-    pub single_level: Vec<(String, String)>,
+    pub picked_levels: Vec<(String, String)>,
 }
 
 /// The report-header facts that aren't the corpus or the measurements
@@ -154,8 +154,8 @@ pub fn format_report(
     let mut ordered: Vec<&FileMeasurement> = measurements.iter().collect();
     ordered.sort_by(|a, b| a.name.cmp(&b.name));
 
-    let single_level = versions
-        .single_level
+    let picked_levels = versions
+        .picked_levels
         .iter()
         .map(|(label, version)| format!("`{version}` ({label})"))
         .collect::<Vec<_>>()
@@ -177,7 +177,7 @@ pub fn format_report(
          pin-verified by `bench::corpus`, never committed). Reference \
          compressors, versions as actually run: `{}` (gzip -9), `{}` \
          (zstd -19), `{}` (xz -9e), and the frontier's other tools \
-         {single_level}; \
+         {picked_levels}; \
          `research/corpus/POLICY.md` pins the flags, not the installed \
          binary, so this line is the version record CLAUDE.md rule 4 asks \
          for. `regret` is mothergod's \
@@ -278,13 +278,17 @@ mod tests {
             gzip: "gzip 1.12".to_string(),
             zstd: "*** Zstandard CLI (64-bit) v1.5.7 ***".to_string(),
             xz: "xz (XZ Utils) 5.4.5".to_string(),
-            single_level: [
+            picked_levels: [
                 (
                     "bzip2 -9",
                     "bzip2, a block-sorting file compressor.  Version 1.0.8, 13-Jul-2019.",
                 ),
                 ("brotli -q 11", "brotli 1.2.0"),
                 ("bzip3 -b 16", "bzip3 1.5.3"),
+                (
+                    "kanzi -l 8 -j 4",
+                    "Kanzi 2.6.0 (89e968c3e6fb) (c) Frederic Langlet",
+                ),
             ]
             .map(|(label, version)| (label.to_string(), version.to_string()))
             .into(),
@@ -330,7 +334,10 @@ mod tests {
         assert!(report.contains("v1.5.7"));
         assert!(report.contains("5.4.5"));
         assert!(report.contains("Version 1.0.8, 13-Jul-2019.` (bzip2 -9)"));
-        assert!(report.contains("`brotli 1.2.0` (brotli -q 11), `bzip3 1.5.3` (bzip3 -b 16); "));
+        assert!(report.contains(
+            "`brotli 1.2.0` (brotli -q 11), `bzip3 1.5.3` (bzip3 -b 16), \
+             `Kanzi 2.6.0 (89e968c3e6fb) (c) Frederic Langlet` (kanzi -l 8 -j 4); "
+        ));
     }
 
     #[test]

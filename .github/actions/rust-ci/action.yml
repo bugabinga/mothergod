@@ -17,7 +17,7 @@ inputs:
     description: setup, fmt, clippy, test, doc, runtime, or canonical
     required: true
   cache:
-    description: Enable the Cargo build cache
+    description: Enable the Cargo build cache, and the field tools, which restore from a cache of their own
     required: false
     default: "true"
 runs:
@@ -116,8 +116,10 @@ runs:
 
     # bench's Linux tests run every `field::competitors` tool, so every
     # check set that runs code installs the ones the hosted images lack.
-    # The other lanes ignore those tests.
-    - if: ${{ runner.os == 'Linux' && contains(fromJSON('["setup", "test", "runtime", "canonical"]'), inputs.checks) }}
+    # The other lanes ignore those tests. `cache: "false"` skips them: it
+    # is release.yml's build, which runs no test and compiles the shipped
+    # binary, so nothing restored from a cache may be installed there.
+    - if: ${{ runner.os == 'Linux' && inputs.cache == 'true' && contains(fromJSON('["setup", "test", "runtime", "canonical"]'), inputs.checks) }}
       uses: ./.github/actions/field-tools
 
     # Invariant: this step is declared before `Restore x binary`. rust-cache

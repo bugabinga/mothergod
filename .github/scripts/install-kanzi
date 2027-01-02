@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Kanzi for the benchmark field (#2396), built from source because no
+# Ubuntu archive packages it. The commit is pinned here and nowhere else,
+# the one JOURNAL S2-A228 measured. The build lands in ~/.field-tools, the
+# path .github/actions/field-tools restores before this script and saves
+# right after it, keyed on this file's hash, so a job compiles it once per
+# pin and image and installs it in well under a second after that.
+#
+# Two edits to the source, both required to apply:
+# - `-march=native` comes out: a cached binary runs on whatever CPU the
+#   next runner has, and S2-A228's reading was of this portable build.
+# - The commit goes into the version string, because upstream's says 2.6.0
+#   for the release and for every commit after it, and each finals report
+#   records the version line of the binary that ran.
+set -euo pipefail
+
+COMMIT=89e968c3e6fb44a856c6cbfcf45b75e585880502
+REPO=https://github.com/flanglet/kanzi-cpp
+
+bin="$HOME/.field-tools/kanzi"
+names_commit() { "$bin" --help 2>/dev/null | grep -F "(${COMMIT:0:12})" >/dev/null; }
+
+if ! names_commit; then
+  src="$(mktemp -d)"
+  trap 'rm -rf "$src"' EXIT
+  git init -q "$src"
+  for attempt in 1 2 3 4 5; do
+    git -C "$src" fetch -q --depth 1 "$REPO" "$COMMIT" && break
+    [ "$attempt" -lt 5 ] || exit 1
+    sleep $((attempt * 5))
+  done
+  git -C "$src" -c advice.detachedHead=false checkout -q FETCH_HEAD
+  sed -i 's/ -march=native//' "$src/src/Makefile"
+  if grep -n '^[^#]*-march=native' "$src/src/Makefile"; then
+    echo "install-kanzi: the Makefile still builds for this CPU alone" >&2
+    exit 1
+  fi
+  sed -i "s/\(KANZI_VERSION = \"[^\"]*\)\"/\1 (${COMMIT:0:12})\"/" "$src/src/app/Kanzi.cpp"
+  make -C "$src/src" -j"$(nproc)" kanzi >/dev/null
+  install -D "$src/bin/kanzi" "$bin"
+  names_commit || { echo "install-kanzi: the build does not name its commit" >&2; exit 1; }
+fi
+sudo install "$bin" /usr/local/bin/kanzi
