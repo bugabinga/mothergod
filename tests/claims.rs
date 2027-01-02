@@ -1120,11 +1120,14 @@ fn per_level_figures_match_their_generated_report() {
 /// README and site say `-1` and `-2` shorten the encode and "lengthen the
 /// decode", quoting the three Silesia decode rates; the site's levels section
 /// says all three other levels decompress slower than `-3`, and the
-/// changelog's lead says it of `-1` and `-2` (issue #2418). The order must
-/// hold on both corpora, because those two sentences name none. `-4` is timed
-/// on another runner than the rest, so it compares through each section's own
-/// `xz -9e` row. When a codec change moves the order, the sentences are what
-/// has to change.
+/// changelog's lead says it of `-1` and `-2` (issue #2418). Those two
+/// sentences name Silesia and Canterbury, so the order must hold on both, and
+/// they must keep naming them: on other input it can reverse, because `-3`
+/// may pick the method `-1` and `-2` write. `-4` is timed on another runner
+/// than the rest, so it compares through each section's own `xz -9e` row. When
+/// a codec change moves the order, the sentences are what has to change. The
+/// changelog is searched whole, because a release cut moves its lead out of
+/// `[Unreleased]` unchanged.
 #[test]
 fn faster_levels_slower_decode_claim_matches_its_generated_reports() {
     let decode = |text: &str, row: &str| markdown_numbers(line_containing(text, row))[2];
@@ -1145,14 +1148,15 @@ fn faster_levels_slower_decode_claim_matches_its_generated_reports() {
 
     let site = normalize_whitespace(&read("site/index.html"));
     assert!(
-        site.contains("all three decompress slower than <code>-3</code>"),
-        "site/index.html no longer says which level decompresses fastest"
+        site.contains(
+            "On Silesia and Canterbury, all three decompress slower than <code>-3</code>."
+        ),
+        "site/index.html no longer says which level decompresses fastest, and on which corpora"
     );
-    let changelog = read("CHANGELOG.md");
-    let unreleased = normalize_whitespace(&changelog[changelog_unreleased(&changelog)]);
+    let changelog = normalize_whitespace(&read("CHANGELOG.md"));
     assert!(
-        unreleased.contains("Both decompress slower than `-3`."),
-        "CHANGELOG.md's levels highlight no longer names the decode price"
+        changelog.contains("On Silesia and Canterbury, both levels decompress slower than `-3`."),
+        "CHANGELOG.md's levels highlight no longer names the decode price, and on which corpora"
     );
 
     for report_file in ["canterbury.md", "silesia.md"] {
