@@ -51,12 +51,12 @@ is open-ended research with no date attached. Every file's numbers:
 [Silesia](docs/benchmarks/silesia.md).
 
 **It is slow, single-run, on one CI machine.** mothergod encoded Canterbury at
-1.157 MB/s and decoded it at 37.400 MB/s; it encoded Silesia at 1.487 MB/s and
-decoded it at 48.494 MB/s. In the same run, `xz -9e` encoded Silesia at 1.668
-MB/s and decoded it at 110.925 MB/s, faster to encode and more than twice as
+0.900 MB/s and decoded it at 33.709 MB/s; it encoded Silesia at 1.338 MB/s and
+decoded it at 42.861 MB/s. In the same run, `xz -9e` encoded Silesia at 1.893
+MB/s and decoded it at 104.584 MB/s, faster to encode and more than twice as
 fast to decode.
-Memory is the second price: peak memory on Silesia was 897.5 MiB, against
-567.8 MiB for `xz -9e`.
+Memory is the second price: peak memory on Silesia was 890.8 MiB, against
+567.9 MiB for `xz -9e`.
 Speed heads [`ROADMAP.md`](ROADMAP.md#m9-speed-adr-0084): the first release
 waits until the default level encodes and decodes at half of `xz -9e`'s speed
 or better on both corpora, in the same run, while still beating `zstd -19` on
@@ -116,15 +116,15 @@ deletes the input. It is a compressor, not an archiver, so a folder goes
 through `tar` first, as with `xz` and `zstd`: pipe `tar -cf - DIR` into it.
 `--help` lists the rest on one screen: flags you know from `gzip`, four encoder
 levels, and no tuning knobs. On Silesia, `-2` writes
-2.196 bits/byte at 4.709 MB/s and `-1` writes 2.372 bits/byte at 6.729 MB/s,
-against the default `-3`'s 1.985 bits/byte at 1.487 MB/s. `zstd -6` still
+2.196 bits/byte at 4.015 MB/s and `-1` writes 2.372 bits/byte at 5.941 MB/s,
+against the default `-3`'s 1.985 bits/byte at 1.338 MB/s. `zstd -6` still
 writes smaller files than `-1`, and faster: the levels shorten the wait, they
 do not make mothergod fast. `-4` goes the other way: it also codes every
 byte through one context-mixing model and keeps that file where it is
-smaller. On Silesia, `-4` writes 1.528 bits/byte at 0.182 MB/s and reads it
-back at 0.364 MB/s, timed on another machine than the rates above; on
-that machine, `xz -9e` writes at 1.827 MB/s and
-reads at 116.252 MB/s. `-4`'s memory peaks at 933.6 MiB there, against
+smaller. On Silesia, `-4` writes 1.528 bits/byte at 0.150 MB/s and reads it
+back at 0.293 MB/s, timed on another machine than the rates above; on
+that machine, `xz -9e` writes at 1.515 MB/s and
+reads at 91.257 MB/s. `-4`'s memory peaks at 940.5 MiB there, against
 568.1 MiB for `xz -9e`. Every level writes frames the one decoder reads.
 `--version` also prints the format version the build reads; put it in a bug
 report.
