@@ -15558,10 +15558,28 @@ record.
   does not arrive here: the literal walk, the mixer and the calibration it
   kept are what this design does not have. `-l 9` adds a seventh context, a
   calibration table by order 1, and tables four times the size. |
-  Its transforms are not the size. On local files, 1 MiB each, real
-  streams: the 12 of S2-A226's draw, all binary, and the first six of the
-  same hash order whose middle 1 MiB has no NUL byte and is UTF-8 but for
-  under 76 bytes; image 20261220.41.1, no corpus file among them:
+  Its transforms are part of the size. `-l 8` runs `EXE+RLT+TEXT+UTF+DNA`
+  ahead of the model, and of those the bank has only `EXE`'s kind, BCJ for
+  x86. The finals again at the same 16 MiB blocks with the rest left out,
+  `-b 16m -t EXE -e TPAQ`, read after review found them 0.68% and 2.29%
+  larger; every decode equal to its input, AMD EPYC 9V45, 4 logical cores,
+  4 jobs, one process at a time, one timing each:
+
+  | final | bytes | against `-l 8` | b/B | vs the bar | vs xz -9e | against `-4` | encode MB/s | decode MB/s |
+  |---|---|---|---|---|---|---|---|---|
+  | Silesia | 42,860,177 | +0.68% | **1.617834** | -1.72% | -11.55% | +5.91% | 5.087 | 4.765 |
+  | Canterbury | 427,105 | +2.29% | **1.215618** | -3.77% | -13.40% | +15.69% | 2.128 | 2.108 |
+
+  All six lines still clear. `-l 8` itself reads 2.311 and 2.260 MB/s on
+  Canterbury on that CPU, so these rates do not compare with the EPYC
+  7763's above; the review's on an EPYC 7763 are 4.5 and 4.4 on Silesia,
+  1.64 and 1.60 on Canterbury. Without the other four transforms `dickens`
+  is 3.45% larger, `mozilla` 2.46% and `nci` 2.31%, and `xml` 2.38%,
+  `samba` 1.50% and `webster` 1.35% smaller. The local files' text sides
+  with `webster`, not `dickens`. They are 1 MiB each, real streams: the 12
+  of S2-A226's draw, all binary, and the first six of the same hash order
+  whose middle 1 MiB has no NUL byte and is UTF-8 but for under 76 bytes;
+  image 20261220.41.1, no corpus file among them:
 
   | pool | TPAQ alone | with `EXE+RLT` | `-l 8`, all transforms | `-4` | xz -9e |
   |---|---|---|---|---|---|
@@ -15569,14 +15587,17 @@ record.
   | 6 text | 452,440 | 450,200 | 455,742 | 445,335 | 578,776 |
 
   The executable filter takes 4.4% off the binary pool, and the bank has
-  BCJ for x86; its text and UTF transforms make the text pool 1.2% larger.
-  So a port owes no new transform. | Verdict: **accepted** as a ceiling: a
-  design in this class holds the bar on both finals, with 2.39% of size
-  and 4.6x of rate to spare on Silesia, 5.93% and 1.7x on Canterbury. It
-  says nothing yet about ours. | **Not measured:** xz -9e's Silesia rates
-  in this session; the finals without Kanzi's transforms; which of the
-  table's rows buys the rate and which pays the size; other members of the
-  class (lpaq, zpaq, mcm); any CPU but this one.
+  BCJ for x86; its text and UTF transforms make the text pool 1.2% larger,
+  so that pool does not stand for prose like `dickens`. The bar needs no
+  new transform; the size they buy is part of the price. | Verdict:
+  **accepted** as a ceiling: a design in this class holds the bar on both
+  finals with no transform the bank lacks, 1.72% of size to spare on
+  Silesia and 3.77% on Canterbury, at 4.4 and 1.6 times the rate on an
+  EPYC 7763. It says nothing yet about ours. | **Not measured:** xz -9e's
+  Silesia rates in this session; which of the four transforms moves which
+  file; the model behind the bank's other filters; which of the table's
+  rows buys the rate and which pays the size; other members of the class
+  (lpaq, zpaq, mcm).
   `research/progress.jsonl` it521.
 - S1-P13 | LEAD | Charter #2131's recommended route for `-4`'s speed, after
   S2-A228: a light context-mixing model in place of `Cm`'s at `-4`. Six or
@@ -15584,10 +15605,11 @@ record.
   history, one integer mixer whose weights the last bytes select, one
   calibration table. | Evidence: Kanzi `-l 8`, this shape, clears the bar
   on both finals, where every cut of `-4`'s own model and both sorted
-  routes missed it. | Price: size. At Kanzi's figures `-4` grows 5.19% on
-  Silesia and 13.10% on Canterbury, and stays smaller than every other row
-  of both frontier tables. | Format cost: a new `Method` byte with its own
-  payload, a `FORMAT_VERSION` bump, an ADR, a golden fixture, and `Cm`'s
+  routes missed it. | Price: size. At Kanzi's figures without the
+  transforms the bank lacks `-4` grows 5.91% on Silesia and 15.69% on
+  Canterbury, 1.72% and 3.77% under the bar, and stays smaller than every
+  other row of both frontier tables. | Format cost: a new `Method` byte
+  with its own payload, a `FORMAT_VERSION` bump, an ADR, a golden fixture, and `Cm`'s
   decode kept for every version the spec covers (ADR-0050). Integers
   throughout meet ADR-0024 by construction, where `Cm` owes it an argument
   per operation. Hard rule 2 holds as `Cm`'s does: one walk a declared
@@ -15595,9 +15617,12 @@ record.
   length, capped at `BLOCK_LEN`'s, keep a short frame from clearing memory
   it cannot fill, the one cost that failed `-l 9`. Memory at a full frame
   is about 225 MiB at Kanzi's sizes (128 of states, 64 of match table, 32
-  of small states and history, by its constructor), so four concurrent
-  decodes hold about 900, near `-4`'s published 933.6 peak. | SIMPLICITY
-  cost: one model file smaller than `src/cm_path.rs`, no floating point, no
+  of small states and history, by its constructor), against 124 for
+  `Cm`'s (S2-A212). Four concurrent decodes hold about 900 MiB where `-4`'s
+  hold 563 (S2-A217), so decode memory rises about 1.6x; Kanzi's own
+  decode of `mozilla`, four blocks, peaks at 905. `-4`'s published 933.6 is
+  one process's peak, encode or decode, so it is not the figure to hold
+  this against. | SIMPLICITY cost: one model file smaller than `src/cm_path.rs`, no floating point, no
   new filter. Once it is written at `-4` nothing writes `Cm`, and its
   encoder goes; its decoder goes when an ADR retires the last version that
   carries it. Beside `Cm` instead, as a fifth level, both stay. |
