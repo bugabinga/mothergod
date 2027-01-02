@@ -87,11 +87,14 @@ sha256 = "0aabaf9f4690cba2e8e8bb922cc386fc202e93bb1980747530cd8408a6ee4215"
 
 # Canterbury corpus (single tarball), source:
 # https://corpus.canterbury.ac.nz/resources/cantrbry.tar.gz
-# The host answers this fetch with 403 as of 2026-10-03 (issue #875), and
-# the Wayback Machine answers a hosted runner with 429 as of 2027-01-01,
-# so Software Heritage is tried before it. That archive serves content by
-# its SHA-256, so the first mirror's URL carries the pin: the two change
-# together. It allows an anonymous address 120 requests an hour.
+# The host answers this fetch with 403 as of 2026-10-03 (issue #875).
+# Both mirrors serve `fetch_and_cache` (`ureq/2.12.1`) and refuse some
+# other clients by name: as of 2027-01-02 `curl/8.5.0` gets 403 from
+# Software Heritage and 429 from the Wayback Machine. Check a source with
+# the fetcher, never with curl.
+# Software Heritage is first because it serves content by its SHA-256:
+# its URL carries the pin, so the two change together. It allows an
+# anonymous address 120 requests an hour.
 [[file]]
 name = "cantrbry"
 corpus = "canterbury"
