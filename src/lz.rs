@@ -500,7 +500,13 @@ impl<'d> MatchFinder<'d> {
 /// exactly the length-prefix-reuse invariant's job to uphold, and `start`
 /// must never exceed `limit` for the same reason a truncated scan cannot
 /// retroactively prove more than it looked at.
-fn suffix_common_len(data: &[u8], a: usize, b: usize, start: usize, limit: usize) -> usize {
+pub(crate) fn suffix_common_len(
+    data: &[u8],
+    a: usize,
+    b: usize,
+    start: usize,
+    limit: usize,
+) -> usize {
     /// Bytes compared per step of the word loop.
     const WORD: usize = size_of::<u64>();
 
@@ -597,10 +603,13 @@ impl Chain {
         self.common = common;
     }
 
-    /// Ends the chain: nothing below `tail` stays linked.
-    fn cut(&self, links: &mut [[u32; 2]]) {
+    /// Ends the chain in `subtree`, or with nothing below `tail` linked
+    /// where that is [`NO_POSITION`].
+    fn end(&mut self, links: &mut [[u32; 2]], subtree: u32) {
         if let Some(tail) = self.tail {
-            links[tail][self.side as usize] = NO_POSITION;
+            links[tail][self.side as usize] = subtree;
+        } else {
+            self.root = subtree;
         }
     }
 }
@@ -618,7 +627,7 @@ impl Chain {
 ///
 /// A shallow walk mutates. Cutting it at `max_depth` unlinks every
 /// candidate past the last visited node (the tail-cutting at the end of
-/// [`Self::insert_and_find`]), so one shallow call degrades every later
+/// [`Self::insert_and_visit`]), so one shallow call degrades every later
 /// query into that bucket, where [`MatchFinder::find_best`]'s
 /// [`MAX_CHAIN_TRIES`] bound covers only its own read-only call.
 /// `max_depth` is therefore a per-pass constant, never varied call to call.
@@ -631,9 +640,9 @@ impl Chain {
 /// for good and never discards a reportable candidate
 /// (`research/JOURNAL.md` S2-A49).
 ///
-/// Private to this module: [`find_matches`] is its only caller, once per
-/// position.
-struct BinaryTreeMatchFinder<'d> {
+/// [`find_matches`] calls it once a position, and so does the parse of
+/// [`crate::static_tables`].
+pub(crate) struct BinaryTreeMatchFinder<'d> {
     data: &'d [u8],
     /// Largest backward distance [`Self::insert_and_find`] ever reports
     /// or keeps linked in the tree: the frame's [`Reach::window`]. Must fit
@@ -657,7 +666,7 @@ impl<'d> BinaryTreeMatchFinder<'d> {
     /// A finder with no positions inserted yet, reporting no match past
     /// `window`.
     #[must_use]
-    fn new(data: &'d [u8], window: usize) -> Self {
+    pub(crate) fn new(data: &'d [u8], window: usize) -> Self {
         Self {
             data,
             window,
@@ -692,6 +701,29 @@ impl<'d> BinaryTreeMatchFinder<'d> {
         max_depth: usize,
         nice_len: usize,
     ) -> Option<(usize, Distance)> {
+        let mut longest = None;
+        self.insert_and_visit(i, max_depth, nice_len, false, |len, distance| {
+            longest = Some((len, distance));
+        });
+        longest
+    }
+
+    /// [`Self::insert_and_find`], every match longer than all visited before
+    /// it handed to `longer` and not the last one alone: each length's
+    /// nearest candidates are on the way to the longest.
+    ///
+    /// Where `keep_nice`, a candidate that matches for `nice_len` bytes gives
+    /// its place in the tree to `i`, which equals it as far as it is ever
+    /// compared, and its subtrees stay linked. Otherwise the walk ends there
+    /// and cuts them, which loses long repeats to later positions.
+    pub(crate) fn insert_and_visit(
+        &mut self,
+        i: usize,
+        max_depth: usize,
+        nice_len: usize,
+        keep_nice: bool,
+        mut longer: impl FnMut(usize, Distance),
+    ) {
         assert!(i < self.data.len(), "position out of range");
         let h = prefix_hash(self.data, i);
         let mut cur = self.head[h].map_or(NO_POSITION, |link| link.get() - 1);
@@ -704,8 +736,9 @@ impl<'d> BinaryTreeMatchFinder<'d> {
         let mut greater = Chain::empty(Side::Left);
 
         let mut best_len = 0usize;
-        let mut best_distance: Option<Distance> = None;
         let mut depth = 0;
+        // The subtrees the two chains end in.
+        let mut kept = [NO_POSITION; 2];
 
         while cur != NO_POSITION && depth < max_depth && best_len < nice_len {
             let cur_pos = cur as usize;
@@ -727,7 +760,13 @@ impl<'d> BinaryTreeMatchFinder<'d> {
             work::Scan::SuffixCommonLen.add(common - start);
             if common > best_len {
                 best_len = common;
-                best_distance = NonZeroU32::new(to_u32(distance));
+                if let Some(distance) = NonZeroU32::new(to_u32(distance)) {
+                    longer(common, distance);
+                }
+            }
+            if keep_nice && common >= nice_len {
+                kept = children;
+                break;
             }
             if self.data.get(cur_pos + common) < self.data.get(i + common) {
                 // cur's suffix sorts before i's: it belongs on the "less"
@@ -749,11 +788,9 @@ impl<'d> BinaryTreeMatchFinder<'d> {
         // max_depth, or ended naturally) is cut off rather than left
         // dangling: those deeper candidates are permanently dropped from
         // the bucket (struct docs, "A shallow walk mutates").
-        less.cut(&mut self.links);
-        greater.cut(&mut self.links);
+        less.end(&mut self.links, kept[Side::Left as usize]);
+        greater.end(&mut self.links, kept[Side::Right as usize]);
         self.links[i] = [less.root, greater.root];
-
-        best_distance.map(|distance| (best_len, distance))
     }
 }
 

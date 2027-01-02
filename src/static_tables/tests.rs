@@ -3,7 +3,7 @@ use crate::test_support::{
     Xorshift32, bcj_call_dense_data, le_rows, record_text, repeated_sentence,
 };
 
-fn noise(len: usize, seed: u32) -> Vec<u8> {
+pub(super) fn noise(len: usize, seed: u32) -> Vec<u8> {
     Xorshift32::new(seed)
         .take(len)
         .map(|state| state.to_le_bytes()[1])
@@ -245,6 +245,39 @@ fn contexts_group_by_what_follows_them() {
         }
     }
     assert_eq!(regrouped, groups);
+}
+
+/// Merge costs are kept from one merge to the next, so one left stale shows
+/// only as a saving passed over: where grouping stops, no pair may have one.
+#[test]
+fn grouping_stops_where_no_merge_saves() {
+    let costs = TableCosts::new();
+    // Contexts of few bytes from overlapping bands: with few bands merging
+    // ends where it stops saving, with many at the most tables a block may
+    // write.
+    for bands in [3, 5, 8, 12, 20, 40] {
+        let mut counts = vec![[0; ALPHABET]; ALPHABET];
+        for (at, byte) in noise(6_000, 0x6E0).into_iter().enumerate() {
+            let context = at * 7 % 160;
+            let first = context % bands * (160 / bands);
+            counts[context][first + usize::from(byte) % 60] += 1 + u32::from(byte % 3);
+        }
+        let groups: Vec<Group> = group(&counts)
+            .0
+            .into_iter()
+            .map(|counts| Group {
+                counts,
+                total: counts.iter().sum(),
+            })
+            .collect();
+        assert!((1..=MAX_LITERAL_TABLES).contains(&groups.len()));
+        for (b, second) in groups.iter().enumerate() {
+            for (a, first) in groups[..b].iter().enumerate() {
+                let growth = costs.merging(first, second);
+                assert!(growth > -1e-6, "{bands} bands: {a} and {b} save {growth}");
+            }
+        }
+    }
 }
 
 /// Each path of the copy, the byte loop near the output's end, whole chunks
