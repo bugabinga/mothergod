@@ -1,6 +1,14 @@
-use super::super::{covered, decode, encode, tests::noise};
+use super::super::{
+    covered, decode,
+    tests::{encode, noise},
+};
 use super::*;
-use crate::test_support::{Xorshift32, record_text};
+use crate::test_support::{Xorshift32, nz, record_text};
+
+/// [`super::parse`] on the calling thread alone.
+fn parse(data: &[u8]) -> Vec<Sequence> {
+    super::parse(data, NonZeroUsize::MIN)
+}
 
 /// Independent bytes, each of four values equally likely: two bits a byte
 /// and nothing to copy, though short repeats are everywhere.
@@ -108,15 +116,15 @@ fn a_path_costs_what_its_coded_form_does() {
     data.extend(vec![0; 700]);
     data.extend_from_within(100..3_000);
     data.extend(two_bit_noise(500));
-    let mut segment = Segment::new(&data);
-    assert!(segment.advance(&mut BinaryTreeMatchFinder::new(&data, Reach::Far.window())));
-    let reps = RepCache::initial();
-    let (literals, _) = Prices::of_path(&data, 0, &[], data.len(), reps);
-    let prices = segment
-        .pass(&literals.with_flat_sequences(FLAT_STARTS[1]))
-        .prices;
+    let mut finder = BinaryTreeMatchFinder::new(&data, Reach::Far.window());
+    let segment = Segment::find(&data, 0, &mut finder).unwrap();
+    let start = segment.literals.with_flat_sequences(FLAT_STARTS[1]);
+    let prices = segment.pass(Node::start(), &start).prices;
 
-    let path = segment.pass(&prices);
+    let mut pass = Pass::new(&segment, Node::start());
+    pass.run(&prices);
+    let path = pass.path();
+    let reps = RepCache::initial();
     let trailing = path.last.run;
     assert_eq!(covered(&path.sequences) + trailing, data.len());
     let (coded, _) = code_sequences(&path.sequences, reps);
@@ -135,13 +143,28 @@ fn a_path_costs_what_its_coded_form_does() {
     }
     // The run still open at the end is priced like one a copy closes.
     cost += prices.run(path.last.last_len, trailing);
-    assert_eq!(segment.costs[data.len()], cost);
+    assert_eq!(pass.costs[data.len()], cost);
 
     // The path holds every kind of choice the sum has to get right.
     assert!(coded.iter().any(|sequence| sequence.low.is_some()));
     assert!(coded.iter().any(|sequence| sequence.offset.symbol < 3));
     let longest = path.sequences.iter().map(|sequence| sequence.len).max();
     assert!(longest.is_some_and(|len| len as usize > NICE_LEN));
+}
+
+/// Workers move no choice: the segments differ in kind, so each hands the
+/// next other prices, slots and matches that reach back into it, and the
+/// last is a short one.
+#[test]
+fn any_number_of_workers_parses_alike() {
+    let mut data = keyed_records(SEGMENT_LEN);
+    data.extend(two_bit_noise(SEGMENT_LEN));
+    data.extend_from_within(SEGMENT_LEN / 2..SEGMENT_LEN + 30_000);
+    let alone = parse(&data);
+    assert!(alone.len() > 1_000, "{} sequences", alone.len());
+    for workers in [2, 3, 9] {
+        assert!(super::parse(&data, nz(workers)) == alone, "{workers}");
+    }
 }
 
 /// A run, and a match, that cross from one segment into the next.

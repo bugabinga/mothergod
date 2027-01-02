@@ -856,6 +856,37 @@ pub(crate) fn fan_out<'scope, T: Send + 'scope>(
     values
 }
 
+/// `f` of every item, in the order of `items`, on up to `workers` threads,
+/// the calling thread being one: each takes the next item nobody took until
+/// none is left, so an item starts no later than any after it.
+pub(crate) fn map_ordered<T: Sync, U: Send>(
+    items: &[T],
+    workers: std::num::NonZeroUsize,
+    f: impl Fn(&T) -> U + Sync,
+) -> Vec<U> {
+    let next = AtomicUsize::new(0);
+    let work = || -> Vec<(usize, U)> {
+        let mut done = Vec::new();
+        // Relaxed: the counter hands out each index once and orders nothing
+        // else.
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(index) else {
+                break;
+            };
+            done.push((index, f(item)));
+        }
+        done
+    };
+    let threads = workers.get().min(items.len());
+    let mut done: Vec<(usize, U)> = std::thread::scope(|scope| fan_out(scope, threads, work))
+        .into_iter()
+        .flatten()
+        .collect();
+    done.sort_unstable_by_key(|&(index, _)| index);
+    done.into_iter().map(|(_, value)| value).collect()
+}
+
 /// Starts `work` on up to `threads - 1` threads of `scope`, the calling
 /// thread being the remaining one, and returns their handles in spawn order.
 /// A refused spawn (the process is out of threads) is skipped: the work goes

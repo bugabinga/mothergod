@@ -29,7 +29,7 @@ fuzz_target!(|data: &[u8]| {
         .expect("compress output must decode through the writer");
     assert_eq!(written, data);
 
-    let stream = mothergod::static_tables::encode(data);
+    let stream = mothergod::static_tables::encode(data, std::num::NonZeroUsize::MIN);
     let len = u32::try_from(data.len()).expect("FUZZ_MAX_PREIMAGE_LEN fits u32");
     assert_eq!(
         mothergod::static_tables::decode(&stream, len, len).as_deref(),

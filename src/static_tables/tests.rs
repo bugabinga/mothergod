@@ -22,6 +22,11 @@ fn walks(columns: usize, len: usize) -> Vec<u8> {
     data
 }
 
+/// [`super::encode`] on the calling thread alone.
+pub(super) fn encode(data: &[u8]) -> Vec<u8> {
+    super::encode(data, NonZeroUsize::MIN)
+}
+
 fn decode_whole(stream: &[u8], len: usize) -> Result<Vec<u8>, Error> {
     decode(stream, u32::try_from(len).unwrap(), MAX_OUTPUT_LEN)
 }

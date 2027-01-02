@@ -11,6 +11,9 @@
 //! literals dear; whichever a segment starts from it can stay in, and hand
 //! on to the next. So every segment starts from several prices, refines the
 //! best of their paths, and keeps the one its own tables code smallest.
+//!
+//! The passes of one round need nothing of each other, and the next
+//! segment's matches nothing of any path, so they run side by side.
 
 use super::{
     LEN_TABLES, LOW_BITS, LiteralTables, MAX_RUN, MIN_COPY_LEN, OFFSET_TABLES, RUN_TABLES,
@@ -19,6 +22,9 @@ use super::{
 };
 use crate::bittree::ALPHABET;
 use crate::lz::{BinaryTreeMatchFinder, Distance, Reach, RepCache, RepSlot, suffix_common_len};
+use crate::map_ordered;
+use std::num::NonZeroUsize;
+use std::sync::Mutex;
 
 /// Bytes priced by one set of statistics.
 const SEGMENT_LEN: usize = 256 * 1024;
@@ -234,26 +240,38 @@ struct Node {
     reps: RepCache,
 }
 
+impl Node {
+    /// Before any byte.
+    fn start() -> Self {
+        Self {
+            run: 0,
+            last_len: 0,
+            last_was_slot: false,
+            reps: RepCache::initial(),
+        }
+    }
+}
+
 /// Every match of a segment: those at its position `i` are
 /// `found[first[i]..first[i + 1]]`, each longer than the one before.
-#[derive(Default)]
 struct Matches {
     found: Vec<(u32, Distance)>,
     first: Vec<usize>,
 }
 
 impl Matches {
-    fn refill(&mut self, finder: &mut BinaryTreeMatchFinder<'_>, start: usize, end: usize) {
-        self.found.clear();
-        self.first.clear();
+    fn find(finder: &mut BinaryTreeMatchFinder<'_>, start: usize, end: usize) -> Self {
+        let mut found = Vec::new();
+        let mut first = Vec::new();
         for i in start..end {
-            self.first.push(self.found.len());
+            first.push(found.len());
             finder.insert_and_visit(i, MAX_TREE_DEPTH, NICE_LEN, true, |len, distance| {
                 let len = u32::try_from(len).expect("at most NICE_LEN");
-                self.found.push((len, distance));
+                found.push((len, distance));
             });
         }
-        self.first.push(self.found.len());
+        first.push(found.len());
+        Self { found, first }
     }
 }
 
@@ -277,14 +295,46 @@ struct Path {
     cost: u64,
 }
 
-/// One segment of `data`.
+/// One segment of `data`, and what its passes share: nothing here depends on
+/// the path before it.
 struct Segment<'a> {
     data: &'a [u8],
     start: usize,
     end: usize,
-    /// Where the path before it ends.
-    first: Node,
     matches: Matches,
+    /// The prices the segment sets for itself as literals alone.
+    literals: Prices,
+}
+
+impl<'a> Segment<'a> {
+    /// The segment of `data` at `start`, none at its end. `finder` holds
+    /// every position before `start`.
+    fn find(data: &'a [u8], start: usize, finder: &mut BinaryTreeMatchFinder<'_>) -> Option<Self> {
+        let end = data.len().min(start + SEGMENT_LEN);
+        (start < end).then(|| Self {
+            data,
+            start,
+            end,
+            matches: Matches::find(finder, start, end),
+            // No sequence, so the slots before it price nothing.
+            literals: Prices::of_path(data, start, &[], end - start, RepCache::initial()).0,
+        })
+    }
+
+    /// The cheapest path under `prices`, the path before it ending in
+    /// `first`.
+    fn pass(&self, first: Node, prices: &Prices) -> Path {
+        let mut pass = Pass::new(self, first);
+        pass.run(prices);
+        pass.path()
+    }
+}
+
+/// One dynamic program over a segment.
+struct Pass<'a> {
+    segment: &'a Segment<'a>,
+    /// Where the path before the segment ends.
+    first: Node,
     /// One a position, and one past the last; and what each costs from the
     /// segment's start, the run since its last copy included. Two vectors,
     /// because most steps read the price of where they lead and stop there.
@@ -292,56 +342,31 @@ struct Segment<'a> {
     costs: Vec<Price>,
 }
 
-impl<'a> Segment<'a> {
-    /// The empty segment before `data`.
-    fn new(data: &'a [u8]) -> Self {
+impl<'a> Pass<'a> {
+    fn new(segment: &'a Segment<'a>, first: Node) -> Self {
+        let positions = segment.end - segment.start + 1;
         Self {
-            data,
-            start: 0,
-            end: 0,
-            first: Node {
-                run: 0,
-                last_len: 0,
-                last_was_slot: false,
-                reps: RepCache::initial(),
-            },
-            matches: Matches::default(),
-            nodes: Vec::new(),
-            costs: Vec::new(),
+            segment,
+            first,
+            nodes: vec![first; positions],
+            costs: vec![Price::MAX; positions],
         }
     }
 
-    /// Moves on to the next segment of `data`, whose matches `finder` finds;
-    /// false at the end.
-    fn advance(&mut self, finder: &mut BinaryTreeMatchFinder<'_>) -> bool {
-        self.start = self.end;
-        self.end = self.data.len().min(self.start + SEGMENT_LEN);
-        self.matches.refill(finder, self.start, self.end);
-        self.start < self.end
-    }
-
-    /// The prices the segment sets for itself as literals alone.
-    fn literal_prices(&self) -> Prices {
-        let len = self.end - self.start;
-        Prices::of_path(self.data, self.start, &[], len, self.first.reps).0
-    }
-
-    /// The cheapest path under `prices`.
-    fn pass(&mut self, prices: &Prices) -> Path {
-        let len = self.end - self.start;
-        let first = self.first;
-        self.nodes.clear();
-        self.nodes.resize(len + 1, first);
-        self.costs.clear();
-        self.costs.resize(len + 1, Price::MAX);
-        self.costs[0] = prices.run(first.last_len, first.run);
+    /// Finds the cheapest way to every position under `prices`.
+    fn run(&mut self, prices: &Prices) {
+        let &Segment {
+            data, start, end, ..
+        } = self.segment;
+        let len = end - start;
+        self.costs[0] = prices.run(self.first.last_len, self.first.run);
         let copy_prices = prices.copies();
         let mut i = 0;
         while i < len {
             // Reached: every step below relaxes the position it moves to.
             let (node, cost) = (self.nodes[i], self.costs[i]);
             let run = |literals| prices.run(node.last_len, literals);
-            let literal = prices.literal(self.data, self.start + i);
+            let literal = prices.literal(data, start + i);
             let after = cost + literal + run(node.run + 1) - run(node.run);
             if after < self.costs[i + 1] {
                 self.costs[i + 1] = after;
@@ -353,9 +378,13 @@ impl<'a> Segment<'a> {
             let longest = self.copies(i, prices, &copy_prices);
             i += if longest >= NICE_LEN { longest } else { 1 };
         }
+    }
 
+    /// The path [`Self::run`] found to the segment's end.
+    fn path(&self) -> Path {
+        let &Self { segment, first, .. } = self;
         let sequences = self.sequences();
-        let last = self.nodes[len];
+        let last = self.nodes[segment.end - segment.start];
         // The literals before the segment are not its own to price.
         let mut own = sequences.clone();
         let mut trailing = last.run;
@@ -363,7 +392,8 @@ impl<'a> Segment<'a> {
             Some(sequence) => sequence.literals -= first.run,
             None => trailing -= first.run,
         }
-        let (prices, cost) = Prices::of_path(self.data, self.start, &own, trailing, first.reps);
+        let (prices, cost) =
+            Prices::of_path(segment.data, segment.start, &own, trailing, first.reps);
         Path {
             sequences,
             last,
@@ -376,9 +406,15 @@ impl<'a> Segment<'a> {
     /// length.
     fn copies(&mut self, i: usize, prices: &Prices, copy_prices: &CopyPrices) -> usize {
         let node = self.nodes[i];
-        let at = self.start + i;
-        let data = self.data;
-        let room = self.end - at;
+        let &Segment {
+            data,
+            start,
+            end,
+            ref matches,
+            ..
+        } = self.segment;
+        let at = start + i;
+        let room = end - at;
         let common = |distance: Distance, known: usize| {
             at.checked_sub(distance.get() as usize)
                 .map_or(0, |from| suffix_common_len(data, from, at, known, room))
@@ -409,8 +445,7 @@ impl<'a> Segment<'a> {
             longest = longest.max(to);
         }
         let mut shorter = MIN_COPY_LEN as usize;
-        for index in self.matches.first[i]..self.matches.first[i + 1] {
-            let (len, distance) = self.matches.found[index];
+        for &(len, distance) in &matches.found[matches.first[i]..matches.first[i + 1]] {
             let len = len as usize;
             let to = if len == NICE_LEN {
                 common(distance, len.min(room))
@@ -513,32 +548,60 @@ impl<'a> Segment<'a> {
     }
 }
 
-/// `data` as sequences; the literals after the last copy are left out.
-pub(super) fn parse(data: &[u8]) -> Vec<Sequence> {
+/// What a worker of [`parse`] runs.
+enum Job<'a> {
+    /// Finding the segment after this one.
+    Next,
+    /// A pass under these prices.
+    Pass(&'a Prices),
+}
+
+/// `data` as sequences; the literals after the last copy are left out. Up
+/// to `workers` jobs run at once, which moves no choice; each pass holds 36
+/// bytes a position of its segment.
+pub(super) fn parse(data: &[u8], workers: NonZeroUsize) -> Vec<Sequence> {
     let mut finder = BinaryTreeMatchFinder::new(data, Reach::Far.window());
-    let mut segment = Segment::new(data);
+    let mut found = Segment::find(data, 0, &mut finder);
+    let finder = Mutex::new(finder);
+    let mut first = Node::start();
     let mut parsed = Vec::new();
     let mut before: Option<Prices> = None;
-    while segment.advance(&mut finder) {
-        let literals = segment.literal_prices();
-        let mut paths: Vec<Path> = before
+    while let Some(segment) = found {
+        let next = Mutex::new(None);
+        let run = |jobs: &[Job<'_>]| -> Vec<Path> {
+            let paths = map_ordered(jobs, workers, |job| match job {
+                Job::Next => {
+                    let mut finder = finder.lock().expect("one job a segment locks it");
+                    *next.lock().expect("one job a segment locks it") =
+                        Segment::find(data, segment.end, &mut finder);
+                    None
+                }
+                Job::Pass(prices) => Some(segment.pass(first, prices)),
+            });
+            paths.into_iter().flatten().collect()
+        };
+        let starts: Vec<Prices> = before
             .into_iter()
-            .chain(FLAT_STARTS.map(|price| literals.with_flat_sequences(price)))
-            .map(|prices| segment.pass(&prices))
+            .chain(FLAT_STARTS.map(|price| segment.literals.with_flat_sequences(price)))
             .collect();
+        // The longest job first, so that no worker starts it last.
+        let jobs: Vec<Job<'_>> = std::iter::once(Job::Next)
+            .chain(starts.iter().map(Job::Pass))
+            .collect();
+        let mut paths = run(&jobs);
         paths.sort_by_key(|path| path.cost);
         paths.truncate(REFINED_STARTS);
-        for start in 0..paths.len() {
-            let refined = segment.pass(&paths[start].prices);
-            paths.push(refined);
-        }
+        let jobs: Vec<Job<'_>> = paths.iter().map(|path| Job::Pass(&path.prices)).collect();
+        let refined = run(&jobs);
         let mut best = paths
             .into_iter()
+            .chain(refined)
             .min_by_key(|path| path.cost)
             .expect("there are flat starts");
-        segment.first = best.last;
+        first = best.last;
         before = Some(best.prices);
         parsed.append(&mut best.sequences);
+        found = next.into_inner().expect("no job panicked");
     }
     parsed
 }
@@ -548,10 +611,11 @@ pub(super) fn parse(data: &[u8]) -> Vec<Sequence> {
 /// (`super::screen`), not to write a frame.
 pub(super) fn parse_once(data: &[u8]) -> Vec<Sequence> {
     assert!(data.len() <= SEGMENT_LEN, "a sample is one segment");
-    let mut segment = Segment::new(data);
-    segment.advance(&mut BinaryTreeMatchFinder::new(data, Reach::Far.window()));
-    let prices = segment.literal_prices().with_flat_sequences(CHEAP_START);
-    segment.pass(&prices).sequences
+    let mut finder = BinaryTreeMatchFinder::new(data, Reach::Far.window());
+    Segment::find(data, 0, &mut finder).map_or_else(Vec::new, |segment| {
+        let prices = segment.literals.with_flat_sequences(CHEAP_START);
+        segment.pass(Node::start(), &prices).sequences
+    })
 }
 
 #[cfg(test)]

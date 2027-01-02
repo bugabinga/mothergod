@@ -34,7 +34,7 @@ pub fn coded_bits(data: &[u8]) -> f64 {
         .into_iter()
         .map(|filter| {
             let filtered = codec::apply_filter(filter, data);
-            let stream = mothergod::static_tables::encode(&filtered);
+            let stream = mothergod::static_tables::encode(&filtered, NonZeroUsize::MIN);
             let len = u32::try_from(filtered.len()).expect("encode took it");
             assert!(
                 mothergod::static_tables::decode(&stream, len, len).is_ok_and(|d| d == filtered),
@@ -104,11 +104,12 @@ mod tests {
         let data: Vec<u8> = (0u32..1500)
             .flat_map(|i| i.wrapping_mul(40_503).to_le_bytes())
             .collect();
+        let one = NonZeroUsize::MIN;
         let streams = select::pick(&data).into_iter().map(|filter| {
-            mothergod::static_tables::encode(&codec::apply_filter(filter, &data)).len()
+            mothergod::static_tables::encode(&codec::apply_filter(filter, &data), one).len()
         });
         let smallest = streams.min().expect("pick shortlists the identity");
-        assert!(smallest < mothergod::static_tables::encode(&data).len());
+        assert!(smallest < mothergod::static_tables::encode(&data, one).len());
         // Magic, version, method, payload length and check, and a stored
         // frame's own length; then the selector.
         #[allow(clippy::cast_precision_loss, reason = "a test stream is small")]

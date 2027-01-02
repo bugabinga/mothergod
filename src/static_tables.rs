@@ -269,17 +269,18 @@ struct Sequence {
 
 /// Encodes `data` to the stream [`decode`] reads, under a parse priced by
 /// this format's own tables (`parse`). An empty `data` is an empty stream.
+/// Up to `workers` threads parse at once, which moves no byte.
 ///
 /// # Panics
 ///
 /// Panics if `data` is longer than [`MAX_OUTPUT_LEN`], a caller's bug.
 #[must_use]
-pub fn encode(data: &[u8]) -> Vec<u8> {
+pub fn encode(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
     assert!(
         data.len() <= MAX_OUTPUT_LEN as usize,
         "a stream holds at most MAX_OUTPUT_LEN bytes"
     );
-    encode_sequences(data, parse::parse(data))
+    encode_sequences(data, parse::parse(data, workers))
 }
 
 /// Length of one of the slices [`screen`] samples of a filtered stream.
