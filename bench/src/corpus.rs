@@ -329,6 +329,7 @@ mod tests {
         fetch_and_cache_with, parse_manifest,
     };
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
 
     #[test]
     fn corpus_manifest_parses() {
@@ -606,15 +607,117 @@ mod tests {
         assert!(matches!(result, Err(FetchError::UnknownName(name)) if name == "does-not-exist"));
     }
 
+    /// Times [`failed_sources`] asks one source before it reports it.
+    const SOURCE_ASKS: usize = 3;
+
+    /// Every source of `entry` that does not serve the pinned bytes on its
+    /// own, as `name: url: error`. [`fetch_and_cache`] stops at the first
+    /// source that verifies, so it says nothing about the others (#2382).
+    /// Each source gets a fresh cache: the cache is keyed by the pin they
+    /// share, so a common one would answer for every source after the first
+    /// that verified. A source is asked up to [`SOURCE_ASKS`] times with a
+    /// `pause` between, because an outage of a minute or two outlasts
+    /// [`fetch_and_cache`]'s immediate retries and is not a dead source.
+    fn failed_sources(
+        entry: &ManifestEntry,
+        fetch: impl Fn(&str) -> Result<Vec<u8>, FetchError>,
+        pause: impl Fn(),
+    ) -> Vec<String> {
+        std::iter::once(&entry.url)
+            .chain(&entry.mirrors)
+            .filter_map(|url| {
+                let alone = ManifestEntry {
+                    url: url.clone(),
+                    mirrors: Vec::new(),
+                    ..entry.clone()
+                };
+                let manifest = [alone];
+                let cache_dir = temp_cache_dir("one-source");
+                let ask = || fetch_and_cache_with(&manifest, &entry.name, &cache_dir, &fetch);
+                let mut answer = ask();
+                for _ in 1..SOURCE_ASKS {
+                    if answer.is_ok() {
+                        break;
+                    }
+                    pause();
+                    answer = ask();
+                }
+                answer
+                    .err()
+                    .map(|err| format!("{}: {url}: {err}", entry.name))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn failed_sources_names_each_dead_source_around_a_live_one() {
+        let payload = b"served by the middle source".to_vec();
+        let mut manifest = manifest_with_one_entry_and_mirror(
+            &super::sha256_hex(&payload),
+            "https://live.invalid/",
+        );
+        let entry = &mut manifest[0];
+        entry.mirrors.push("https://drifted.invalid/".to_string());
+
+        let pauses = std::cell::Cell::new(0);
+        let failed = failed_sources(
+            entry,
+            |url| match url {
+                "https://live.invalid/" => Ok(payload.clone()),
+                "https://drifted.invalid/" => Ok(b"other bytes".to_vec()),
+                _ => Err(FetchError::Status(403)),
+            },
+            || pauses.set(pauses.get() + 1),
+        );
+        assert_eq!(failed.len(), 2, "{failed:?}");
+        assert_eq!(pauses.get(), 2 * (SOURCE_ASKS - 1), "a live source waits");
+        assert_eq!(
+            failed[0],
+            "fixture: https://example.invalid/fixture: origin answered HTTP status 403"
+        );
+        assert!(
+            failed[1].starts_with("fixture: https://drifted.invalid/: checksum mismatch"),
+            "{failed:?}"
+        );
+    }
+
+    #[test]
+    fn failed_sources_passes_a_source_that_recovers_on_the_last_ask() {
+        let payload = b"back after an outage".to_vec();
+        let manifest = manifest_with_one_entry(&super::sha256_hex(&payload));
+        let pauses = std::cell::Cell::new(0);
+        let failed = failed_sources(
+            &manifest[0],
+            |_url| {
+                if pauses.get() < SOURCE_ASKS - 1 {
+                    Err(FetchError::Io(std::io::Error::other("timed out")))
+                } else {
+                    Ok(payload.clone())
+                }
+            },
+            || pauses.set(pauses.get() + 1),
+        );
+        assert!(failed.is_empty(), "{failed:?}");
+    }
+
     #[test]
     #[ignore = "hits the real network; run explicitly with `cargo test -- --ignored` to smoke-test corpus.toml's pins"]
     fn fetch_and_cache_smoke_tests_the_real_pins() {
         let manifest = parse_manifest(include_str!("../corpus.toml"));
-        let cache_dir = temp_cache_dir("smoke");
-        for name in ["xml", "cantrbry"] {
-            fetch_and_cache(&manifest, name, &cache_dir)
-                .unwrap_or_else(|err| panic!("fetching {name} failed: {err}"));
-        }
+        let failed: Vec<String> = manifest
+            .iter()
+            .filter(|entry| ["xml", "cantrbry"].contains(&entry.name.as_str()))
+            .flat_map(|entry| {
+                failed_sources(entry, super::http_get, || {
+                    std::thread::sleep(Duration::from_secs(60));
+                })
+            })
+            .collect();
+        assert!(
+            failed.is_empty(),
+            "corpus.toml lists sources that do not serve their pin:\n{}",
+            failed.join("\n")
+        );
     }
 
     /// `bz2.compress(b"hello, mothergod bzip2 fixture, repeated repeated

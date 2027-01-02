@@ -6,7 +6,9 @@
 # to return a file whose downloaded bytes don't hash to its pin. An
 # entry may add one or more `mirror = "..."` lines, tried in order after
 # `url` against that same pin (issue #875: a primary host going dark
-# must not block the fetch).
+# must not block the fetch). A source that stops serving its pin leaves the
+# list: the weekly corpus-fetch-check asks every source of `xml` and
+# `cantrbry` on its own, and is red while one fails (issue #2382).
 #
 # Decompression is wired: `bench::corpus::decompress_silesia` (bzip2) and
 # `bench::corpus::extract_canterbury` (tar+gzip) turn a fetched entry's
@@ -87,8 +89,9 @@ sha256 = "0aabaf9f4690cba2e8e8bb922cc386fc202e93bb1980747530cd8408a6ee4215"
 
 # Canterbury corpus (single tarball), source:
 # https://corpus.canterbury.ac.nz/resources/cantrbry.tar.gz
-# The host answers this fetch with 403 as of 2026-10-03 (issue #875).
-# Both mirrors serve `fetch_and_cache` (`ureq/2.12.1`) and refuse some
+# That host is not a source here: it has answered the fetcher with 403
+# since 2026-10-03 (issue #875).
+# Both archives below serve `fetch_and_cache` (`ureq/2.12.1`) and refuse some
 # other clients by name: as of 2027-01-02 `curl/8.5.0` gets 403 from
 # Software Heritage and 429 from the Wayback Machine. Check a source with
 # the fetcher, never with curl.
@@ -98,7 +101,6 @@ sha256 = "0aabaf9f4690cba2e8e8bb922cc386fc202e93bb1980747530cd8408a6ee4215"
 [[file]]
 name = "cantrbry"
 corpus = "canterbury"
-url = "https://corpus.canterbury.ac.nz/resources/cantrbry.tar.gz"
-mirror = "https://archive.softwareheritage.org/api/1/content/sha256:f140e8a5b73d3f53198555a63bfb827889394a42f20825df33c810c3d5e3f8fb/raw/"
+url = "https://archive.softwareheritage.org/api/1/content/sha256:f140e8a5b73d3f53198555a63bfb827889394a42f20825df33c810c3d5e3f8fb/raw/"
 mirror = "https://web.archive.org/web/20250211032432id_/https://corpus.canterbury.ac.nz/resources/cantrbry.tar.gz"
 sha256 = "f140e8a5b73d3f53198555a63bfb827889394a42f20825df33c810c3d5e3f8fb"
