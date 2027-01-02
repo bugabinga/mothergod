@@ -14,7 +14,8 @@ fn roundtrip(data: &[u8]) {
 }
 
 /// The encoder and the decoder share the cache, so a wrong order still round
-/// trips and costs size alone: this names each move's order.
+/// trips, and frames already written decode to other bytes. The golden
+/// fixtures fail on that; this names the move that did it.
 #[test]
 fn the_repeat_cache_keeps_the_most_recent_first() {
     let after = |change: fn(&mut RepCache)| {

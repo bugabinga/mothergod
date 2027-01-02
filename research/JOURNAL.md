@@ -15787,22 +15787,26 @@ record.
   round over the first four, 15.31 s to 11.90, 1.29x. The prototype at
   `243fc16` (`c p96 dense n 16384 128 1`, a process a file, quickest of
   three) codes the same files at 2.13 MB/s to 3,196,303 bytes: this parse
-  runs at **0.70** of it, 0.55 before. `-1` to `-3`, which share `RepCache`,
-  write the same bytes at the same rate within the spread, and decode cost
-  stays at 459.1 instructions a byte on `baseline_gate -- speed`. The clock is the session's own, because no driver of the bench crate reads an
-  encode rate. |
+  runs at **0.72** of it, 0.56 before. Read again on AMD EPYC 7763, the same
+  image and files, a process a file for all three, quickest of three: 1.03
+  MB/s to 1.37, 1.32x, and the prototype 1.82, so 0.75 and 0.57, all byte
+  totals as above. `-1` to `-3`, which share `RepCache`, write the same bytes
+  at the same rate within the spread, and decode cost stays at 459.1
+  instructions a byte on `baseline_gate -- speed`. The clock is the session's
+  own, because no driver of the bench crate reads an encode rate. |
   Files, GitHub's `ubuntu26` image 20261220.41.1: `find /etc /usr/include
   /usr/share /usr/bin /usr/lib/python3* -type f -readable -size +1048575c
   -size -4194305c -print0 | xargs -0 sha256sum | sort -u -k1,1`, the first
   eight outside `/usr/share/dotnet/` and the first four in it, the middle
   1 MiB of each. No corpus file is in them. |
   What slice 3 reads from it, arithmetic and not a finals read: 1.04 of xz
-  -9e's rate on Silesia (S2-A223) scales to 0.73, and 0.68 on Canterbury to
-  0.48 if the parse were all of the encode time, against the bar's 0.5. So
-  Canterbury stays at risk on this parse alone, and the filter trials, most of
-  a short frame's encode, are the next cut. | Verdict: **accepted**, no size
-  moves by construction. | **Not measured:** the finals; other CPU models; the
-  parse on two threads. `research/progress.jsonl` it519.
+  -9e's rate on Silesia (S2-A223) scales to 0.75, 0.78 by the second CPU's
+  ratio, and 0.68 on Canterbury to 0.49 and 0.51 if the parse were all of the
+  encode time, against the bar's 0.5. So Canterbury sits on the bar with this
+  parse alone and nothing spare for the filter trials, most of a short
+  frame's encode, which are the next cut. | Verdict: **accepted**, no size
+  moves by construction. | **Not measured:** the finals; the parse on two
+  threads. `research/progress.jsonl` it519.
 - S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
   (S2-A223), wired at the default level first. Slices, in order: (1) the
   format and its decoder in `src/`, fuzzed and bounded, unwired, with the
