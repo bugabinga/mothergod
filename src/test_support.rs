@@ -234,6 +234,13 @@ pub(crate) fn mixed_stream() -> (Vec<u8>, Vec<u8>) {
     (stream, parts.concat())
 }
 
+/// `data`'s `Method::Lz` frame under the full search, whichever method the
+/// default level would write it by.
+pub(crate) fn lz_frame_of(data: &[u8]) -> Vec<u8> {
+    let payload = crate::codec::encode(data, std::num::NonZeroUsize::MIN);
+    crate::build_frame(crate::Method::Lz, &[&payload])
+}
+
 /// A concatenation of `Lz` frames whose outputs sum to one frame past
 /// [`crate::codec::MAX_DECODED_LEN`], each frame under it (ADR-0067). The
 /// shared input of the call-site pins on `Budget::new` (#1088, #1273): a
@@ -242,7 +249,7 @@ pub(crate) fn mixed_stream() -> (Vec<u8>, Vec<u8>) {
 /// size.
 pub(crate) fn lz_total_past_max_decoded_len() -> Vec<u8> {
     const FRAME_LEN: usize = 1 << 20;
-    let frame = crate::compress(&vec![0u8; FRAME_LEN]);
+    let frame = crate::compress_level(&vec![0u8; FRAME_LEN], crate::Level::Fastest);
     assert_eq!(frame[crate::METHOD_OFFSET], crate::Method::Lz as u8);
     frame.repeat(crate::codec::MAX_DECODED_LEN as usize / FRAME_LEN + 1)
 }

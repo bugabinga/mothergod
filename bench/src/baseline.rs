@@ -320,10 +320,11 @@ impl ReachCase {
 
 /// The gate's inputs past a match reach, one per reach above
 /// [`mothergod::lz::Reach::Standard`]: each sits past the reach below its
-/// own, so a regression in either the wide or the far trial (`compress`,
-/// `research/JOURNAL.md` S2-A127, S2-A137) moves a pinned bits/byte. The
-/// far case is also longer than [`mothergod::lz::WIDE_WINDOW`], the input
-/// length at which `compress` runs the far trial at all.
+/// own, so a parse that stops reaching that far moves a pinned bits/byte
+/// (`research/JOURNAL.md` S2-A127, S2-A137). `compress` writes both as
+/// [`mothergod::Method::StaticTables`], whose copies reach anywhere in the
+/// block (ADR-0095); the reach classes of [`mothergod::Method::Lz`] are pinned
+/// by `tests/golden/`'s `-fast-...-reach-repeat` pairs.
 pub const REACH_CASES: [ReachCase; 2] = [
     ReachCase {
         name: "wide_reach_repeat",

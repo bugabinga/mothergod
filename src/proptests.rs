@@ -142,7 +142,7 @@ fn serial_decompress_to_writer(
             Method::Lz => {
                 codec::decode_to_writer(frame.payload, codec::MAX_DECODED_LEN, &mut writer)?;
             }
-            Method::Cm => writer.write_all(&frame.decode()?)?,
+            Method::Cm | Method::StaticTables => writer.write_all(&frame.decode()?)?,
         }
     }
     writer.flush()?;

@@ -2,8 +2,8 @@
 //! one after the other in one process, and prints each wall time, the
 //! stream bound, and the CPU (issues #1915, #2133). The stream bound is what
 //! a caller of `decompress` has: [`codec::MAX_DECODED_LEN`], the most output
-//! the coded frames of a buffered stream total, times the dearer of the two
-//! per-byte rates (ADR-0090). The payloads and why they are the worst case:
+//! the coded frames of a buffered stream total, times the dearest
+//! per-byte rate (ADR-0090). The payloads and why they are the worst case:
 //! [`mothergod_bench::hostile`].
 //!
 //! The exit code is non-zero only when a decode stops short of its declared

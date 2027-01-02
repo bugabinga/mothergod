@@ -3,7 +3,9 @@
 //! `tests/golden/` holds one `<name>.mgdc`/`<name>.plaintext` pair per
 //! fixture, named `v<FORMAT_VERSION>-...`, and `v<FORMAT_VERSION>-extreme-...`
 //! for a frame only `Level::Extreme` writes, a `Method::Cm` frame
-//! (ADR-0079). Two claims, of different strength:
+//! (ADR-0079), and `v<FORMAT_VERSION>-fast-...` for an input past the
+//! default level's cutoff, where only a faster level or a fallback of `-4`
+//! still writes `Method::Lz` (ADR-0095). Two claims, of different strength:
 //!
 //! - **Decode is pinned across platforms.** `decompress(golden) ==
 //!   plaintext` is a real cross-platform guarantee: the decode path is

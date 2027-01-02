@@ -1,13 +1,17 @@
-//! LZ under static entropy tables: the back end `research/JOURNAL.md` S1-P12
-//! builds for ROADMAP M9, after the prototype S2-A223 measured. No frame
-//! carries it yet.
+//! LZ under static entropy tables: the default level's back end, built for
+//! ROADMAP M9 after the prototype `research/JOURNAL.md` S2-A223 measured.
 //!
 //! Every adaptive coder in this crate learns while it decodes, which ties
 //! each decision to the one before it. Here the encoder counts a block
 //! first and writes the tables down, so a literal or a sequence field
 //! decodes by one lookup.
 //!
-//! # Layout
+//! A [`crate::Method::StaticTables`] frame carries it, written at
+//! [`crate::Level::Best`] (ADR-0095). [`encode_payload`] and
+//! [`decode_payload`] are that frame's payload, in `stream_payload`'s layout;
+//! [`encode`] and [`decode`] its coded stream alone.
+//!
+//! # Stream layout
 //!
 //! A stream is a run of blocks, back to back, until the declared length is
 //! reached. Integers are little-endian, `u24` in three bytes.
@@ -60,17 +64,17 @@ mod parse;
 mod tans;
 
 use crate::bittree::ALPHABET;
-use crate::codec::{self, SCREEN_SLICES};
+use crate::codec::{self, Placement, Sampling};
 use crate::coder::raw::{BitWriter, BufferedReader, REFILL_BITS};
-use crate::filters::select::Candidate;
+use crate::filters::select::{self, Candidate};
 use crate::lz::{Distance, RepCache, RepSlot};
-use crate::{Error, try_filled_vec};
+use crate::{Error, stream_payload, try_filled_vec};
 use std::num::NonZeroUsize;
 
 /// The most bytes one stream decodes to: the length [`crate::compress`]
 /// cuts its blocks at. It bounds the decoder's memory, which holds the whole
 /// output, and every distance reaches inside it.
-pub const MAX_OUTPUT_LEN: u32 = 16 * 1024 * 1024;
+pub const MAX_OUTPUT_LEN: u32 = stream_payload::MAX_OUTPUT_LEN;
 
 /// The shortest copy a sequence holds.
 const MIN_COPY_LEN: u32 = 2;
@@ -267,6 +271,44 @@ struct Sequence {
     distance: Distance,
 }
 
+/// The [`crate::Method::StaticTables`] payload for `data`: every filter
+/// `screen` keeps of those [`select::pick`] shortlists, applied and coded
+/// by [`encode`], the shortest stream kept and a tie to the earlier
+/// candidate. Up to `workers` threads run at once, over the filters where
+/// several are kept and inside the one parse where one is; the payload is
+/// the same for any `workers`.
+///
+/// # Panics
+///
+/// As [`encode`].
+#[must_use]
+pub fn encode_payload(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
+    let candidates = screen(data, &select::pick(data), workers);
+    stream_payload::encode(data, &candidates, workers, encode)
+}
+
+/// The bytes a [`crate::Method::StaticTables`] `payload` decodes to: its
+/// stream through [`decode`], in the layout and under the checks of
+/// `stream_payload`.
+///
+/// # Errors
+///
+/// - [`Error::Truncated`] if `payload` is shorter than its header or than
+///   the stream it declares.
+/// - [`Error::TooLarge`] if the output exceeds `max_len` capped at
+///   [`MAX_OUTPUT_LEN`], checked before any allocation.
+/// - [`Error::Corrupt`] if the selector names no [`Candidate`] or bytes
+///   follow the stream.
+/// - Whatever [`decode`] returns, [`Error::OutOfMemory`] for the undo buffer
+///   too.
+///
+/// # Panics
+///
+/// Never, on any `payload`.
+pub fn decode_payload(payload: &[u8], max_len: u32) -> Result<Vec<u8>, Error> {
+    stream_payload::decode(payload, max_len, decode)
+}
+
 /// Encodes `data` to the stream [`decode`] reads, under a parse priced by
 /// this format's own tables (`parse`). An empty `data` is an empty stream.
 /// Up to `workers` threads parse at once, which moves no byte.
@@ -283,12 +325,24 @@ pub fn encode(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
     encode_sequences(data, parse::parse(data, workers))
 }
 
-/// Length of one of the slices [`screen`] samples of a filtered stream.
-const SCREEN_SLICE_LEN: usize = 8 * 1024;
-
 /// Input shorter than this skips [`screen`]: two samples, under which
 /// scoring every candidate costs a good part of coding it.
-const SCREEN_MIN_LEN: usize = 2 * SCREEN_SLICES * SCREEN_SLICE_LEN;
+const SCREEN_MIN_LEN: usize = 64 * 1024;
+
+/// What [`screen`] samples of each filtered stream of `len` bytes of input:
+/// the middle 4 KiB of every 64, from 32 KiB to 256 in all.
+///
+/// A filter that moves bytes (`Candidate::Transpose`) moves the input's parts
+/// to other slices, so a sample that reads too few parts, or its two ends
+/// always, scores two filters on different parts of the input and can keep
+/// the far worse one (`research/JOURNAL.md` S2-A231).
+fn sampling(len: usize) -> Sampling {
+    Sampling {
+        slices: (len / (64 * 1024)).clamp(8, 64),
+        slice_len: 4 * 1024,
+        placement: Placement::Middles,
+    }
+}
 
 /// The filters of `candidates` worth a whole [`encode`]: all of them on input
 /// shorter than `SCREEN_MIN_LEN`, else the one whose sample codes smallest,
@@ -299,8 +353,7 @@ const SCREEN_MIN_LEN: usize = 2 * SCREEN_SLICES * SCREEN_SLICE_LEN;
 /// sample cannot tell apart are mostly [`Candidate::Identity`] and
 /// [`Candidate::Reverse`], and whole codings of both buy little
 /// (`research/JOURNAL.md` S2-A227).
-#[must_use]
-pub fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<Candidate> {
+fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<Candidate> {
     if data.len() < SCREEN_MIN_LEN || candidates.len() < 2 {
         return candidates.to_vec();
     }
@@ -312,7 +365,7 @@ pub fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> V
 /// `candidate`'s [`screen`] score on `data`: its sample's stream under a
 /// parse of one pass.
 fn screen_score(data: &[u8], candidate: Candidate) -> u64 {
-    codec::sample_score(data, candidate, SCREEN_SLICE_LEN, |sample| {
+    codec::sample_score(data, candidate, sampling(data.len()), |sample| {
         encode_sequences(sample, parse::parse_once(sample))
     })
 }

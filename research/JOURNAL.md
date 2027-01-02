@@ -16202,21 +16202,118 @@ record.
   Verdict: **accepted**. | **Not measured:** the finals; a CPU but this one;
   the carry-less multiply, which needs `unsafe` or a CPU feature (ADR-0053).
   `research/progress.jsonl` it523.
+- S2-A231 | ACCEPTED | S1-P12 slice 3: the static-table screen samples the
+  middle 4 KiB of every 64, from 8 slices to 64, where it joined four slices
+  of 8 KiB with the first and last pinned to the input's ends. Hypothesis: a
+  fixed 32 KiB is too little of a long input (S2-A227's "next"). It is, and a
+  second fault mattered more. | Mechanism: a transpose moves the input's parts
+  to other places, so a few slices of two filtered streams read different
+  parts of the input, and a screen compares the parts, not the filters. On
+  the gate's `wide_reach_repeat`, noise at both ends and records between, the
+  old sample kept `Transpose(96)` at 408,100 bytes where `Identity` codes
+  205,707. More slices close that, and slices that avoid the ends close the
+  case where the ends are unlike the rest. |
+  Files: S2-A227's rule (`/etc`, `/usr/include`, `/usr/share`, `/usr/bin`,
+  `/usr/lib/python3*`, in order of the SHA-256 of the path) from 64 KiB to
+  under 16 MiB, GitHub's `ubuntu26` image 20261214.36.1, no corpus file among
+  them: a tuning half of 74 files, 97,303,789 bytes, and two check halves of
+  74, 106,739,086 and 107,322,417 bytes. Loss is total bytes against every
+  shortlisted filter coded whole:
+
+  | sample | tuning half |
+  |---|---|
+  | four of 8 KiB, ends (S2-A227) | +1.723%, worst file +27.8% |
+  | eight of 4 KiB | +0.373% |
+  | sixteen of 2 KiB | +1.729% |
+  | eight of 8 KiB | +0.316% |
+  | sixteen of 4 KiB | +1.713% |
+  | 4 KiB a 64, 8 to 32 slices, ends | +0.166% |
+  | 4 KiB a 64, 8 to 64 slices, ends | +0.108% |
+  | **the same, middles** | **+0.116%** |
+  | 4 KiB a 32, middles | +0.123% |
+  | 4 KiB a 128, middles | +0.639% |
+  | `Identity` always | +0.141% |
+
+  Ends and middles tie there, so noise at both ends of records, made for the
+  purpose, decided: ends keep a transpose up to 41% larger, middles miss by
+  1.9% at worst. The first check half chose nothing but that the sample should
+  grow: old sample +0.206%, grown +0.099%, `Identity` +0.124%. The second was
+  read once with every constant fixed: ends +0.097%, **middles +0.069%**,
+  worst file +2.3%, `Identity` +0.385%, worst +11.9%. |
+  Cost: the screen takes 0.106 of the encode's time against 0.065, Intel Xeon
+  6975P-C. | Verdict: **accepted**, encoder only. The limit stands at the
+  short end: 8 slices of a 320 KB input can still rank two filters wrong, by
+  the 1.9% above. | **Not measured:** other CPUs; the finals, which S2-A232
+  read with this screen in place. `research/progress.jsonl` it524.
+- S2-A232 | ACCEPTED | S1-P12 slice 3: `-3` writes `Method::StaticTables`,
+  alone past 65,536 bytes and beside `Method::Lz` up to there, the smaller
+  kept. `FORMAT_VERSION` 31, ADR-0095. Hypothesis, the slice's stop rule: on
+  both finals the aggregate is under zstd -19 and both rates are at least half
+  of xz -9e's. All six hold. | Mechanism: S2-A223's, a symbol by one lookup
+  in a table written ahead of it, where `Method::Lz` walks one adaptive
+  decision after another. |
+  Finals, read once with every constant fixed, as `mothergod` processes at
+  their defaults, one at a time, file to file, every decode compared; encode
+  the quicker of two runs on Canterbury and one run on Silesia, decode the
+  quickest of five and of two. Intel Xeon 6975P-C, 4 logical cores, rustc
+  1.101.0, xz 5.8.3, zstd 1.6.0:
+
+  | corpus | | bytes | bits/byte | encode, MB/s | decode, MB/s |
+  |---|---|---|---|---|---|
+  | Silesia, 211,938,580 | `-3`, version 31 | **50,536,486** | 1.9076 | 1.862 | **453.2** |
+  | | `-3`, version 30 | 52,597,032 | 1.9854 | | 55.2 |
+  | | zstd -19 | 52,895,350 | 1.9966 | | |
+  | | xz -9e | 48,456,100 | 1.8291 | 1.920 | 121.9 |
+  | Canterbury, 2,810,784 | `-3`, version 31 | **469,713** | 1.3369 | 1.734 | **161.7** |
+  | | `-3`, version 30 | 475,401 | 1.3531 | | 52.2 |
+  | | zstd -19 | 516,401 | 1.4698 | | |
+  | | xz -9e | 493,168 | 1.4036 | 1.910 | 97.7 |
+
+  | share of xz -9e's rate, bar 0.5 | encode | decode |
+  |---|---|---|
+  | Silesia | 0.970 | 3.719 |
+  | Canterbury | 0.908 | 1.655 |
+
+  Canterbury's files under 64 KiB encode at 0.14 to 0.34 MB/s, both methods
+  and every filter coded; they are 3% of its bytes.
+  Against version 30 in the same session `-3` encodes Canterbury in 1.62 s, was
+  2.21, and `xml` and `dickens` in 7.8, was 9.2. |
+  Train at 50,000 bytes: mean **-0.142560** b/B, five of eleven cases the
+  same size, none larger. Sealed at that length: both +0.000000, the
+  `Method::Lz` frame kept. Sealed once more past the cutoff, a report and not
+  a target (#2183), `-3` against version 30: `access_log` +1.28% at 262,144
+  bytes and -0.18% at 1,048,576, `gradient_image` +3.74% and +2.68%, all four
+  under zstd -19, by 0.11% to 23.84%; ADR-0095 holds the rows. |
+  Also read: `baseline_gate -- speed` 459.05 instructions a byte to 164.09;
+  `memory-check` encode peaks 407,452 KiB on zeros and 500,188 KiB on words,
+  bound 1 GiB; `hostile_decode` 284 ns a byte at worst against `Cm`'s 4,885,
+  so ADR-0090's bound is still `Cm`'s. `-1`, `-2` and `-4` frames of three
+  local files differ from version 30's in the version byte and check value
+  alone. | Cost: the trade S2-A225 priced, 0.8% to 1.5% on local files of 64
+  KiB to 512 KiB, Base64 and JSON more; `Method::Lz`'s encoder stays alive
+  for blocks of up to 64 KiB. | Verdict: **accepted**; the bar's own reading
+  is the next publish pass. | Lead it leaves, behind M9's remaining slice:
+  cheaper tables on short frames, option 3 of the slice 2 report on #2183,
+  would let static tables win there and delete the second candidate. |
+  **Not measured:** the finals' rates on the report's EPYC pool, where the
+  encode share is the one to watch; `-4` trying static tables, which ADR-0080
+  keeps out. `research/progress.jsonl` it525.
 - S1-P12 | LEAD | The entropy back end M9 asks for, LZ under static tables
   (S2-A223), wired at the default level first. Slices, in order: (1) the
   format and its decoder in `src/`, fuzzed and bounded, unwired, with the
   context lag, done 2027-01-01: `src/static_tables.rs`, its layout in the
-  module's docs until `docs/format/SPEC.md` takes it at slice 3; (2) the DP
+  module's docs and `docs/format/SPEC.md`; (2) the DP
   parse priced by its tables, and the train mean brought under `-3`'s:
   accepted, and both sealed cases still trail `-3`, full record in S2-A224's
   own entry, its encode rate raised since, accepted, full record in S2-A226's
   own entry; its filter trials cut to one from 64 KiB, accepted, full record
   in S2-A227's own entry; its passes run on two workers, accepted, full
-  record in S2-A229's own entry; (3) the wiring at `-3`, `FORMAT_VERSION` bump and ADR, both
-  finals read once against M9's bar, and a ruling on the sealed regression,
-  which `research/corpus/POLICY.md` refuses as it stands; if it
-  keeps `Method::Lz` on short frames, their longest is 1,048,576 bytes, accepted,
-  full record in S2-A225's own entry; (4) `-1` and `-2` on the `Fast` shape, whose first target is
+  record in S2-A229's own entry; (3) the wiring at `-3`, done
+  2027-01-02 as `FORMAT_VERSION` 31: static tables alone past 65,536 bytes
+  (this line said 1,048,576, S2-A225's length by size alone; #2183 ruled the
+  shorter one for the encode bar) and beside `Method::Lz` up to there, both
+  finals over the bar, accepted, full record in S2-A232's own entry, its
+  filter sample in S2-A231's; (4) `-1` and `-2` on the `Fast` shape, whose first target is
   a filter choice cheap enough for a 1 MiB frame, fixed on train or local
   files: T1 is 0.50% over zstd -1 with filters off, and 2.41% under it at
   a thirty-third of the encode rate with them on (Xeon Platinum 8573C);

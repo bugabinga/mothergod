@@ -63,6 +63,7 @@ pub fn preimages() -> Vec<(&'static str, Vec<u8>)> {
             "pseudo_random_incompressible",
             pseudo_random(0xdead_beef, 2048),
         ),
+        ("sixteen_letters", sixteen_letters(0xdead_beef, 2000)),
     ]
 }
 
@@ -211,6 +212,17 @@ fn pseudo_random(mut seed: u32, len: usize) -> Vec<u8> {
     for _ in 0..len {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         data.push((seed >> 24) as u8);
+    }
+    data
+}
+
+/// Uniform draws from sixteen letters: nothing to copy, and four bits a
+/// byte that a written table codes exactly and an adaptive model has to
+/// learn, so `encode` picks `Method::StaticTables`.
+fn sixteen_letters(seed: u32, len: usize) -> Vec<u8> {
+    let mut data = pseudo_random(seed, len);
+    for byte in &mut data {
+        *byte = b'a' + (*byte >> 4);
     }
     data
 }
@@ -375,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn frames_round_trip_and_cover_both_methods() {
+    fn frames_cover_every_method_the_default_level_writes() {
         let frames = frames();
         assert!(
             frames.iter().any(|(_, f)| method_byte(f) == 0),
@@ -384,6 +396,10 @@ mod tests {
         assert!(
             frames.iter().any(|(_, f)| method_byte(f) == 1),
             "no generated frame chose Method::Lz"
+        );
+        assert!(
+            frames.iter().any(|(_, f)| method_byte(f) == 3),
+            "no generated frame chose Method::StaticTables"
         );
     }
 

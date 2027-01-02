@@ -16,7 +16,7 @@ first version a 1.0 build writes, no version is ever retired.
 ```
 offset  size  field
 0       4     magic: 0x4D 0x47 0x44 0x43 ("MGDC")
-4       1     format version (currently 30)
+4       1     format version (currently 31)
 5       1     method byte
 6       ...   payload (method-defined)
 end-4   4     check value: CRC-32 of every byte before it, u32 LE
@@ -60,7 +60,8 @@ same (ADR-0092); 29 replaced `stretch`'s divide and `ln` with a table of 128
 nodes per binade and a linear interpolation, which moves every probability by
 up to 8e-6 in the logit domain (ADR-0093); 30 gave the `Cm` model the `Lz`
 literal model's walk as its literal input in place of the six-expert
-floating-point model (ADR-0094).
+floating-point model (ADR-0094); 31 added the `StaticTables` method
+(ADR-0095).
 
 ## Check value (ADR-0068)
 
@@ -71,8 +72,8 @@ final XOR `0xFFFFFFFF`, and `"123456789"` checks to `0xCBF43926`. It is
 always present, for every method, and never optional.
 
 The check value follows the payload's extent, which the method names (the
-`Stored` data length, the `Lz` or `Cm` coded length), so a decoder finds it without
-decoding. A decoder MUST verify it before it decodes the payload or writes
+`Stored` data length, the coded length of every other method), so a decoder
+finds it without decoding. A decoder MUST verify it before it decodes the payload or writes
 any byte of the frame, and MUST reject a mismatch as `BadChecksum`. A frame
 with fewer bytes than its extent and check value need is `Truncated`. The
 parse errors that locate the check value (version, method, extent) come
@@ -85,7 +86,7 @@ it for forged bytes, so no decoder bound may rely on it (invariants below).
 
 A compressed stream is one or more frames, back to back, decoded in order;
 its output is their outputs concatenated. Every frame names its own extent
-(the `Stored` data length, the `Lz` or `Cm` coded length) and ends in its check
+(the `Stored` data length, the coded length of every other method) and ends in its check
 value, so a decoder finds where one ends without decoding it. Nothing else may follow the last frame: a
 decoder MUST reject bytes that are not a frame, as the next frame's
 `Truncated` (fewer than 6 bytes, or a payload or check value cut short) or
@@ -95,7 +96,7 @@ frame costs at least its own input bytes. A caller's output bound below
 `codec::MAX_DECODED_LEN` covers the stream's total, and a frame whose
 output would carry the total past it is `TooLarge` before any of its
 decode work. At or above that ceiling no total covers `Stored` frames, each as long as the
-input it was read from. The coded (`Lz` and `Cm`) frames of a stream held in
+input it was read from. The coded (every method but `Stored`) frames of a stream held in
 memory (`decompress`, `decompress_bounded`) are capped together at the same
 ceiling, since a coded frame's output is not bounded by its input; a decoder
 that hands its output on (`decompress_to_writer`) holds none across frames and
@@ -109,6 +110,7 @@ per-frame worst case a single frame has.
 | 0x00 | Stored | declared length, then the original data, verbatim |
 | 0x01 | Lz     | see below |
 | 0x02 | Cm     | see below |
+| 0x03 | StaticTables | see below |
 
 ### `Stored` (ADR-0065)
 
@@ -362,13 +364,129 @@ length, which the check value has already refused. A decoder reads the
 whole output so far, so it holds the frame's output whole; no `Cm` frame
 streams.
 
+### `StaticTables` (`src/static_tables.rs`, ADR-0095)
+
+A trial-selected filter, from the same shortlist and with the same meaning as
+`Lz`'s, then the filtered bytes as literals and copies in blocks. Each block
+carries the entropy tables its symbols code under, so no model adapts while a
+frame decodes.
+
+```
+offset  size  field
+0       2     selector: [kind, param]
+2       4     declared length of the filtered bytes, u32 LE
+6       8     coded length: the stream's byte count, u64 LE
+14      ...   the stream, of the FILTERED bytes
+```
+
+These fields are `Cm`'s, under `Cm`'s rules: no reach bits in `kind`, bytes past
+the coded length `Corrupt`, fewer `Truncated`, and the Stored floor binding. A
+declared length whose output passes 16 MiB is `TooLarge`.
+
+**Blocks.** The stream is blocks back to back until the declared length is
+reached. `u24` is three bytes, little-endian.
+
+```
+offset  size  field
+0       1     kind: 0 raw, 1 to 4 coded, the value its literal lag
+1       3     bytes the block decodes to, u24
+raw:
+4       ...   those bytes
+coded:
+4       3     sequence count, u24
+7       3     literal stream length in bytes, u24
+10      3     sequence stream length in bytes, u24
+13      ...   literal stream, then sequence stream
+```
+
+A *sequence* is a run of literals, then a copy of at least 2 bytes. Literals
+after the last sequence fill the block. A copy may start anywhere in the
+output so far and may overlap itself; its distance is a number, or one of the
+three repeat slots, which start at 1, 4 and 8, hold the last three distances
+used, newest first, and carry from one coded block to the next. A raw block
+leaves them alone.
+
+A decoder MUST reject as `Corrupt` a kind above 4, a block of no bytes or past
+the declared length, a sequence past its block's end, a copy from before the
+output's start, and bytes after the last block. A stream that ends inside a
+block, or before the declared length, is `Truncated`.
+
+**Bit fields.** Both streams of a coded block are packed as the raw bit stream
+above: most significant bit first, the last byte padded with zero bits. A
+decoder MUST reject a stream whose last field does not end in its last byte as
+`Corrupt`.
+
+**Literal stream**, empty when the block has no literal. A literal's *context*
+is the byte `lag` before it in the filtered output, zero before the output's
+start. In order:
+
+1. the table count minus one, 4 bits;
+2. a table number for each context 0 to 255, as runs: the number in 4 bits,
+   the run length minus one in 4. A number at or past the count, or a run past
+   context 255, is `Corrupt`;
+3. each table's 256 code lengths, byte 0 first, as 4-bit symbols: 0 to 11 a
+   length, 12 a run of 3 to 18 zeros (excess in 4 bits), 13 the last length
+   repeated 3 to 6 times (excess in 2 bits), 14 a run of 19 to 274 zeros
+   (excess in 8 bits). Symbol 15, a 13 with no length before it, and a run
+   past byte 255 are `Corrupt`;
+4. the block's literals, each under the table its context picks.
+
+Codes are canonical: assigned by length, then by byte value, the shortest from
+all zero bits. Lengths MUST describe a complete code, or one byte alone at
+length 1, which then spends no bits; any other set is `Corrupt`.
+
+**Sequence stream**, empty when the block has no sequence. Twelve tables,
+each as its *shares*: three for runs, four for offsets, four for lengths, one
+for low distance bits. Shares are a count of listed symbols in 6 bits, zero for
+a table nothing uses, then for each listed symbol from 0 up its share plus one:
+the position of the value's top bit in 4 bits, then the bits below it. Listed
+shares MUST sum to 512, and none may be listed past symbol 49, or past 15 in
+the low bits' table; anything else is `Corrupt`.
+
+Then the starting states for run, offset, length and low bits, 9 bits each,
+then the sequences. Each writes its raw bits first, in the order run, offset,
+length, then the bits that move each state to its next, in the order run,
+offset, length, low. The state of a field carries over when its table changes,
+and the low state moves only on a sequence that has low bits. All four states
+MUST end at 0, else the block is `Corrupt`.
+
+A table has 512 states. Its symbols take them in symbol order, as many as their
+share, starting at state 0 and stepping by 323 modulo 512. The `i`-th state of
+a symbol of share `n`, in rising state order from `i = 0`, holds `x = n + i`:
+with `b = 9 - floor(log2(x))`, the next state is `(x << b) - 512` plus the next
+`b` bits. Reading a table nothing uses is `Corrupt`.
+
+Symbols stand for values by half octaves. With `h(k)` for `k >= 2` the value
+`(2 + k mod 2) << (floor(k / 2) - 1)` plus `floor(k / 2) - 1` raw bits:
+
+| field | symbol | value |
+|---|---|---|
+| run, and copy length minus 2 | 0 to 15 | the symbol |
+| | 16 and up | `h(symbol - 8)` |
+| offset | 0 to 2 | that repeat slot |
+| | 3 | distance 1 |
+| | 4 and up | distance `h(symbol - 2)` |
+
+An offset symbol with 6 raw bits or more writes all but the lowest 4 of them
+raw; the lowest 4 are a symbol of the low bits' table.
+
+| field | table |
+|---|---|
+| run | by the last copy's length: 0 under 6, and at a block's start; 1 under 16; else 2 |
+| offset | 1 if the run is empty, plus 2 if the last offset was a slot; no slot at a block's start |
+| length | 0 after a slot; else by distance: 1 under 2^8, 2 under 2^14, else 3 |
+
+Offset-bucket/rep-code disjointness (see the invariant below): slots and
+distances share the offset alphabet, slots as symbols 0 to 2 and distances from
+symbol 3 up, so no symbol names both.
+
 ## Invariants (binding on every future method)
 
 - Lossless: decode(encode(x)) == x for all x.
 - Stored floor: an encoder MUST NOT emit a frame larger than
   `header + 8 + len(x) + 4` (the header, the `Stored` length field and the
   check value) — fall back to Stored (JOURNAL S1-L1). A decoder MUST reject
-  an `Lz` or `Cm` frame that breaks it as `Corrupt` before reading its
+  a coded frame that breaks it as `Corrupt` before reading its
   payload (ADR-0069).
 - Decoders never panic and allocate at most a bounded multiple of the
   declared output size for any input. For `Lz`, "declared output size" is
@@ -377,7 +495,10 @@ streams.
   never preallocates from it, only grows toward it, and rejects a token the
   instant it would exceed it. For `Cm` it is the same field, and the decoder
   allocates the filtered bytes once that field has passed the ceiling below
-  and the stream's 4096-bytes-per-byte bound. That output length is itself capped (`codec::MAX_DECODED_LEN`, currently 256
+  and the stream's 4096-bytes-per-byte bound. For `StaticTables` it is the
+  same field again, allocated once it has passed the ceiling below:
+  a block is a few dozen bytes however long the copy it names, so no ratio
+  bounds it sooner. That output length is itself capped (`codec::MAX_DECODED_LEN`, currently 256
   MiB): a ratio check against the payload's own byte count cannot bound
   this format's amplification, because its adaptive models saturate fast
   enough that a legitimate maximal-ratio frame and a forged header become
@@ -393,10 +514,12 @@ streams.
   (ADR-0067). `mothergod::decompress_bounded` lets a caller tighten this
   ceiling to its own memory budget (clamped, never raised, since 256 MiB is
   the only value this decoder's worst-case decode time has been measured
-  against; `research/JOURNAL.md` S1-P7, S2-A71). A `Cm` frame's
-  output is capped lower, at 16 MiB (`cm_path::MAX_OUTPUT_LEN`), as
-  `TooLarge` from its declared length before any allocation, because its
-  decode pays a full model walk per output byte whatever the stream. The
+  against; `research/JOURNAL.md` S1-P7, S2-A71). A `Cm` or
+  `StaticTables` frame's output is capped lower, at 16 MiB
+  (`stream_payload::MAX_OUTPUT_LEN`), as `TooLarge` from its declared length
+  before any allocation: `Cm`'s because its decode pays a full model walk per
+  output byte whatever the stream, and both because their decoders hold the
+  output whole. The
   cap is the block length `mothergod::compress` cuts at, so it refuses no
   frame this encoder writes. It orders no method's frame cost against
   another's: the decode time a caller has is its output bound times the

@@ -623,10 +623,6 @@ impl ResidualTree {
 /// "Payload layout"). Each candidate is applied to the raw input: one
 /// filter, or [`Candidate::ReverseDelta`], the one fixed composition.
 ///
-/// Input of 4 MiB or more trials only the one candidate whose sample parses
-/// smallest (`screen`), the screen costing a fixed 1 MiB of parse a candidate
-/// where a trial costs the whole input (`research/JOURNAL.md` S2-A182).
-///
 /// Input longer than [`lz::WINDOW`] gets one more trial, the winning
 /// candidate at one longer reach, [`Reach::Far`] on input longer than
 /// [`lz::WIDE_WINDOW`] and [`Reach::Wide`] below, kept only when strictly
@@ -651,9 +647,9 @@ pub fn encode(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
     encode_level(data, workers, Level::Best)
 }
 
-/// [`encode`] at `level`. [`Level::Best`] is the search [`encode`]
-/// documents; the other two skip it and trial the shortlist's first
-/// candidate alone (`quick_trial`), so `workers` has nothing to spread and
+/// [`encode`] at `level`. [`Level::Best`], on the blocks that level codes
+/// this way, and [`Level::Extreme`] run the search [`encode`] documents; the
+/// other two skip it and trial the shortlist's first candidate alone (`quick_trial`), so `workers` has nothing to spread and
 /// goes unused. Every level writes a payload [`decode`] reads the same way:
 /// the selector declares the filter and the reach, and nothing in the
 /// bitstream says how the parse was found.
@@ -666,11 +662,7 @@ pub fn encode_level(data: &[u8], workers: NonZeroUsize, level: Level) -> Vec<u8>
     let candidates = filters::select::pick(data);
     let first = candidates.first().copied();
     let (candidate, reach, body) = match level {
-        // `Extreme` is `Best`'s search without the screen, so its `Method::Lz`
-        // candidate is the one the full search finds; `crate::compress_block`
-        // trials `Method::Cm` beside it.
-        Level::Best => search(data, &screen(data, &candidates, workers), workers),
-        Level::Extreme => search(data, &candidates, workers),
+        Level::Best | Level::Extreme => search(data, &candidates, workers),
         Level::Fast => first.map(|candidate| {
             let reach = if data.len() > lz::WINDOW {
                 Reach::Wide
@@ -733,31 +725,49 @@ fn quick_trial(data: &[u8], candidate: Candidate, reach: Reach, rounds: usize) -
     (candidate, reach, body)
 }
 
-/// Length of one [`screen`] slice.
-pub(crate) const SCREEN_SLICE_LEN: usize = 256 * 1024;
+/// Input shorter than this skips `cm_path`'s screen: a trial of every
+/// candidate is cheap there, and the screen's own samples would cost about
+/// what they save.
+pub(crate) const SCREEN_MIN_LEN: usize = 4 * 1024 * 1024;
 
-/// Slices of a filtered stream every screen samples, evenly spaced from its
-/// first byte to its last.
-pub(crate) const SCREEN_SLICES: usize = 4;
+/// Where a screen's slices lie in a filtered stream.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Placement {
+    /// Evenly spaced, the first at byte 0 and the last at the stream's end.
+    Ends,
+    /// One in the middle of each of as many equal parts.
+    Middles,
+}
 
-/// Input shorter than this skips [`screen`] and `cm_path`'s screen: a trial
-/// of every candidate is cheap there, and the screen's own samples would cost
-/// about what they save.
-pub(crate) const SCREEN_MIN_LEN: usize = 4 * SCREEN_SLICES * SCREEN_SLICE_LEN;
+/// What a screen reads of a filtered stream: `slices` runs of `slice_len`
+/// bytes, at least two.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Sampling {
+    pub(crate) slices: usize,
+    pub(crate) slice_len: usize,
+    pub(crate) placement: Placement,
+}
 
-/// `stream`'s [`SCREEN_SLICES`] slices of `slice_len` bytes, evenly spaced
-/// with the first at byte 0 and the last at its end, joined.
-/// `stream` is at least `slice_len` bytes, or the subtraction below
-/// underflows. That holds because every screen reads only input of two
-/// samples or more, [`SCREEN_MIN_LEN`] bytes for this module's and
-/// `cm_path`'s, and the filters keep its length but `Candidate::Base64`,
+/// `stream`'s slices under `sampling`, joined.
+/// `stream` is at least as long as the sample, or a subtraction below
+/// underflows. That holds because both screens read only input of at least
+/// two samples, and the filters keep its length but `Candidate::Base64`,
 /// whose stream is at least three quarters of it less two bytes
-/// ([`Candidate::output_len`]): six slices, less two bytes.
-pub(crate) fn screen_sample(stream: &[u8], slice_len: usize) -> Vec<u8> {
-    let span = stream.len() - slice_len;
-    (0..SCREEN_SLICES)
+/// ([`Candidate::output_len`]).
+pub(crate) fn screen_sample(stream: &[u8], sampling: Sampling) -> Vec<u8> {
+    let Sampling {
+        slices, slice_len, ..
+    } = sampling;
+    let (first, step) = match sampling.placement {
+        Placement::Ends => (0, (stream.len() - slice_len) / (slices - 1)),
+        Placement::Middles => {
+            let part = stream.len() / slices;
+            ((part - slice_len) / 2, part)
+        }
+    };
+    (0..slices)
         .flat_map(|slice| {
-            let start = span / (SCREEN_SLICES - 1) * slice;
+            let start = first + step * slice;
             stream[start..start + slice_len].iter().copied()
         })
         .collect()
@@ -767,43 +777,18 @@ pub(crate) fn screen_sample(stream: &[u8], slice_len: usize) -> Vec<u8> {
 /// [`screen_sample`], scaled to the whole filtered stream. A filter that
 /// changes the length (`Candidate::Base64`) leaves a sample that covers a
 /// different share of the input, and unscaled it would lose to a candidate
-/// whose stream is longer. A sample codes to under 2^21 bytes and a filtered
-/// stream is under 2^33, so the product is exact.
+/// whose stream is longer. Every candidate of one input is scored under one
+/// `sampling`, so their samples are of one length. A sample codes to under
+/// 2^21 bytes and a filtered stream is under 2^33, so the product is exact.
 pub(crate) fn sample_score(
     data: &[u8],
     candidate: Candidate,
-    slice_len: usize,
+    sampling: Sampling,
     code: impl FnOnce(&[u8]) -> Vec<u8>,
 ) -> u64 {
     let filtered = apply_filter(candidate, data);
-    let coded = code(&screen_sample(&filtered, slice_len));
+    let coded = code(&screen_sample(&filtered, sampling));
     coded.len() as u64 * filtered.len() as u64
-}
-
-/// `candidate`'s [`screen`] score on `data`: its sample's body at
-/// [`Reach::Standard`].
-fn screen_score(data: &[u8], candidate: Candidate) -> u64 {
-    sample_score(data, candidate, SCREEN_SLICE_LEN, |sample| {
-        encode_tokens(sample, Reach::Standard)
-    })
-}
-
-/// The candidates worth a full [`search`]: all of `candidates` on input
-/// shorter than [`SCREEN_MIN_LEN`], else the one whose sample codes
-/// smallest, the first of equals.
-///
-/// A candidate's sample is [`screen_sample`] of its filtered stream, parsed
-/// as one input and scored by [`screen_score`], so a candidate costs a fixed
-/// [`SCREEN_SLICES`] times [`SCREEN_SLICE_LEN`] bytes of parse where a trial
-/// costs the whole input. The payload still comes from full trials of the
-/// winner, so every frame decodes as it did.
-fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<Candidate> {
-    if data.len() < SCREEN_MIN_LEN || candidates.len() < 2 {
-        return candidates.to_vec();
-    }
-    vec![smallest_score(candidates, workers, |candidate| {
-        screen_score(data, candidate)
-    })]
 }
 
 /// The candidate whose `score` is the smallest, the first of equals, scored
@@ -822,9 +807,9 @@ pub(crate) fn smallest_score(
 
 /// Every candidate's `score` paired with its position, `(score, index)`, in
 /// `candidates`' order. Up to `workers` threads take the next unscored
-/// candidate until none is left. Every screen scores through this, [`screen`],
-/// `cm_path`'s and `static_tables`', so they differ only in the score and in
-/// which scores they keep.
+/// candidate until none is left. Both screens score through this, `cm_path`'s
+/// and `static_tables`', so they differ only in the score and in which scores
+/// they keep.
 pub(crate) fn screen_scores(
     candidates: &[Candidate],
     workers: NonZeroUsize,
@@ -1025,8 +1010,7 @@ fn leader(sizes: &[AtomicUsize]) -> Option<usize> {
 /// what the coders emit.
 const TOKEN_HEADER_LEN: usize = 2 * size_of::<u32>() + 3 * size_of::<u64>();
 
-/// Byte length of the selector that opens a `Method::Lz` or `Method::Cm`
-/// payload.
+/// Byte length of the selector that opens every coded payload.
 pub(crate) const SELECTOR_LEN: usize = 2;
 
 /// Where a selector's `kind` byte holds the frame's [`Reach`]: its top two
@@ -1095,8 +1079,8 @@ fn split_token_header(rest: &[u8]) -> Result<(TokenHeader, &[u8]), Error> {
     Ok((header, rest))
 }
 
-/// What a frame's framing needs of a coded payload, `Method::Lz` or
-/// `Method::Cm`, without decoding it: how many bytes it spans and how many it
+/// What a frame's framing needs of a coded payload, whatever its method,
+/// without decoding it: how many bytes it spans and how many it
 /// decodes to.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Extent {
@@ -1189,8 +1173,8 @@ fn split_tail(bytes: &[u8], len: u64) -> Result<(&[u8], &[u8]), Error> {
 }
 
 /// Checks that `stream`, the bytes of one frame's payload past its header,
-/// is exactly the `coded_len` bytes the header declares: the rule a
-/// `Method::Lz` and a `Method::Cm` payload share.
+/// is exactly the `coded_len` bytes the header declares: the rule every
+/// coded payload shares.
 ///
 /// # Errors
 ///
@@ -1531,8 +1515,8 @@ pub struct ByteClasses {
     pub copies: u64,
     /// Bytes the copies write.
     pub copied: u64,
-    /// Output bytes of [`crate::Method::Stored`] and [`crate::Method::Cm`]
-    /// frames, which code no tokens.
+    /// Output bytes of every other method's frames, which hold no
+    /// [`crate::Method::Lz`] token.
     pub untokened: u64,
 }
 
@@ -1561,7 +1545,9 @@ pub fn byte_classes(input: &[u8]) -> Result<ByteClasses, Error> {
         let frame = frame?;
         match frame.method {
             crate::Method::Lz => count_tokens(frame.payload, &mut classes)?,
-            crate::Method::Stored | crate::Method::Cm => classes.untokened += frame.output_len,
+            crate::Method::Stored | crate::Method::Cm | crate::Method::StaticTables => {
+                classes.untokened += frame.output_len;
+            }
         }
     }
     Ok(classes)

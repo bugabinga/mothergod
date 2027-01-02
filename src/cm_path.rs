@@ -49,30 +49,20 @@
 //! the codec's own [`logistic::stretch`] and [`logistic::squash`], never
 //! libm (ADR-0024, S2-A134).
 //!
-//! # Payload layout
-//!
-//! ```text
-//! offset  size  field
-//! 0       2     selector: [kind, param] (`filters::select::Candidate`)
-//! 2       4     declared length of the filtered bytes, u32 LE
-//! 6       8     coded length: the stream's byte count, u64 LE
-//! 14      ...   the stream [`encode`] codes the FILTERED bytes to
-//! ```
+//! The payload's layout around that stream is `stream_payload`'s.
 
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
 
-use crate::codec::{self, Extent, MAX_DECODED_LEN, SELECTOR_LEN};
+use crate::codec;
 use crate::coder::{Decoder, Encoder};
 use crate::filters::{self, select::Candidate};
 use crate::literal::bit_mix::BitMix;
 use crate::literal::{Context, logistic_gradient_step};
 use crate::sse::{LogitSse, MIN_PROBABILITY, Position, clamp_probability};
-use crate::{Error, fan_out, logistic, try_filled_vec, try_with_capacity};
+use crate::{Error, logistic, stream_payload, try_filled_vec, try_with_capacity};
 
 /// The most bytes one [`crate::Method::Cm`] frame, and one [`decode`],
-/// outputs: a ceiling below [`MAX_DECODED_LEN`], because every output byte
+/// outputs: a ceiling below [`codec::MAX_DECODED_LEN`], because every output byte
 /// pays a full walk and none is a copy. The walk's cost does not depend on
 /// the stream, so the worst case is linear in the declared length
 /// (`research/JOURNAL.md` S2-A152). It equals the block length
@@ -82,12 +72,7 @@ use crate::{Error, fan_out, logistic, try_filled_vec, try_with_capacity};
 /// time is its output bound times the dearest method's per-byte rate, `Cm`'s
 /// (ADR-0090). The bench crate's `hostile_decode` measures both rates and
 /// prints that product for the build.
-pub const MAX_OUTPUT_LEN: u32 = 16 * 1024 * 1024;
-
-const _: () = assert!(
-    MAX_OUTPUT_LEN <= MAX_DECODED_LEN,
-    "a Cm frame is a coded frame, under the coded frames' ceiling"
-);
+pub const MAX_OUTPUT_LEN: u32 = stream_payload::MAX_OUTPUT_LEN;
 
 /// The reciprocal of `MIN_PROBABILITY`, the outer mixer's clamp, and so
 /// the most bytes one stream byte decodes to: [`decode`]'s bomb guard.
@@ -1127,60 +1112,6 @@ pub fn decode(stream: &[u8], len: u32, max_len: u32) -> Result<Vec<u8>, Error> {
     Ok(output)
 }
 
-/// Byte length of a payload's fields between its selector and its stream:
-/// the declared length of the filtered bytes, a `u32` as `Method::Lz`'s is,
-/// then the coded length, a `u64` for the reason `Method::Lz`'s is.
-const LENGTHS_LEN: usize = size_of::<u32>() + size_of::<u64>();
-
-/// Bytes at the front of a [`crate::Method::Cm`] payload that
-/// [`declared_extent`] reads: the selector and both lengths.
-pub(crate) const EXTENT_PREFIX_LEN: usize = SELECTOR_LEN + LENGTHS_LEN;
-
-/// The fields of a [`crate::Method::Cm`] payload before its stream.
-struct Header {
-    candidate: Candidate,
-    declared_len: u32,
-    coded_len: u64,
-}
-
-/// Reads the [`EXTENT_PREFIX_LEN`] header off the front of `payload`,
-/// returning it and the bytes after it. The selector is read first, so a bad
-/// one in a prefix cut short is [`Error::Corrupt`], as `Method::Lz`'s is.
-fn split_header(payload: &[u8]) -> Result<(Header, &[u8]), Error> {
-    let (&selector, rest) = payload.split_first_chunk().ok_or(Error::Truncated)?;
-    // `Method::Lz` carries its reach in the kind byte's top bits; this path
-    // has no reach, so a set bit names no kind and is rejected here.
-    let candidate = Candidate::from_header_bytes(selector).ok_or(Error::Corrupt)?;
-    let (&declared_len, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
-    let (&coded_len, rest) = rest.split_first_chunk().ok_or(Error::Truncated)?;
-    let header = Header {
-        candidate,
-        declared_len: u32::from_le_bytes(declared_len),
-        coded_len: u64::from_le_bytes(coded_len),
-    };
-    Ok((header, rest))
-}
-
-/// The [`Extent`] the first [`EXTENT_PREFIX_LEN`] bytes of a
-/// [`crate::Method::Cm`] payload declare, trusting nothing else: no decode
-/// work and no allocation, as [`codec::declared_extent`] is for `Method::Lz`.
-///
-/// # Errors
-///
-/// [`Error::Truncated`] if `bytes` is shorter than the prefix or the coded
-/// length overflows `usize`; [`Error::Corrupt`] if the selector names no
-/// [`Candidate`].
-pub(crate) fn declared_extent(bytes: &[u8]) -> Result<Extent, Error> {
-    let (header, _) = split_header(bytes)?;
-    let coded_len = usize::try_from(header.coded_len).map_err(|_| Error::Truncated)?;
-    Ok(Extent {
-        payload_len: EXTENT_PREFIX_LEN
-            .checked_add(coded_len)
-            .ok_or(Error::Truncated)?,
-        output_len: header.candidate.output_len(header.declared_len),
-    })
-}
-
 /// The [`crate::Method::Cm`] payload for `data`: every filter this module's
 /// screen keeps of those [`filters::select::pick`] shortlists (on a block of
 /// 4 MiB or more, those whose sample codes within a thousandth of the
@@ -1198,42 +1129,15 @@ pub(crate) fn declared_extent(bytes: &[u8]) -> Result<Extent, Error> {
 #[must_use]
 pub fn encode_payload(data: &[u8], workers: NonZeroUsize) -> Vec<u8> {
     let candidates = screen(data, &filters::select::pick(data), workers);
-    let next = AtomicUsize::new(0);
-    let (_, candidate, declared_len, stream) = thread::scope(|scope| {
-        let work = || {
-            let mut kept: Option<(usize, Candidate, usize, Vec<u8>)> = None;
-            loop {
-                // Relaxed: the counter hands out each index once and orders
-                // nothing else.
-                let index = next.fetch_add(1, Ordering::Relaxed);
-                let Some(&candidate) = candidates.get(index) else {
-                    break;
-                };
-                let filtered = codec::apply_filter(candidate, data);
-                let stream = encode(&filtered);
-                if kept.as_ref().is_none_or(|(.., incumbent)| {
-                    crate::candidate_beats_incumbent(stream.len(), incumbent.len())
-                }) {
-                    kept = Some((index, candidate, filtered.len(), stream));
-                }
-            }
-            kept
-        };
-        fan_out(scope, workers.get().min(candidates.len()), work)
-            .into_iter()
-            .flatten()
-            .min_by_key(|(index, .., stream)| (stream.len(), *index))
-            .expect("filters::select::pick always returns at least Candidate::Identity")
-    });
-    let declared_len = u32::try_from(declared_len).expect("a block's filtered length fits u32");
-    let coded_len = stream.len() as u64;
-    let mut out = Vec::with_capacity(EXTENT_PREFIX_LEN + stream.len());
-    out.extend_from_slice(&candidate.to_header_bytes());
-    out.extend_from_slice(&declared_len.to_le_bytes());
-    out.extend_from_slice(&coded_len.to_le_bytes());
-    out.extend(stream);
-    out
+    stream_payload::encode(data, &candidates, workers, |filtered, _| encode(filtered))
 }
+
+/// What [`screen`] samples of a filtered stream, 1 MiB of it.
+const SAMPLING: codec::Sampling = codec::Sampling {
+    slices: 4,
+    slice_len: 256 * 1024,
+    placement: codec::Placement::Ends,
+};
 
 /// How far over the best [`screen`] score a candidate may sit and still be
 /// coded whole, in thousandths of that score. Set on `bench/`'s train cases
@@ -1259,7 +1163,7 @@ fn screen(data: &[u8], candidates: &[Candidate], workers: NonZeroUsize) -> Vec<C
         return candidates.to_vec();
     }
     let scores = codec::screen_scores(candidates, workers, |candidate| {
-        codec::sample_score(data, candidate, codec::SCREEN_SLICE_LEN, encode)
+        codec::sample_score(data, candidate, SAMPLING, encode)
     });
     within_margin(&scores)
         .into_iter()
@@ -1283,19 +1187,15 @@ fn within_margin(scores: &[(u64, usize)]) -> Vec<usize> {
 }
 
 /// The bytes a [`crate::Method::Cm`] `payload` decodes to: its stream
-/// through [`decode`] at the declared length, then the selector's filter
-/// undone.
-///
-/// The frame's output, [`Candidate::output_len`] of the declared length, is
-/// checked against `max_len` capped at [`MAX_OUTPUT_LEN`] before any
-/// allocation; [`decode`] bounds the work by the stream's bytes and
-/// allocates fallibly, and so does the filter's undo.
+/// through [`decode`], which bounds the work by the stream's bytes, in the
+/// layout and under the checks of `stream_payload`.
 ///
 /// # Errors
 ///
 /// - [`Error::Truncated`] if `payload` is shorter than its header, than the
 ///   stream it declares, or than any stream of the declared length.
-/// - [`Error::TooLarge`] if the output exceeds the capped `max_len`.
+/// - [`Error::TooLarge`] if the output exceeds `max_len` capped at
+///   [`MAX_OUTPUT_LEN`], checked before any allocation.
 /// - [`Error::Corrupt`] if the selector names no [`Candidate`] or bytes
 ///   follow the stream.
 /// - [`Error::OutOfMemory`] if the allocator refuses the output, a table or
@@ -1304,14 +1204,7 @@ fn within_margin(scores: &[(u64, usize)]) -> Vec<usize> {
 /// A stream damaged past its header decodes to wrong bytes of the declared
 /// length, never a panic; the frame's check value is what catches it.
 pub fn decode_payload(payload: &[u8], max_len: u32) -> Result<Vec<u8>, Error> {
-    let (header, stream) = split_header(payload)?;
-    let max_len = max_len.min(MAX_OUTPUT_LEN);
-    Error::ensure_within(header.candidate.output_len(header.declared_len), max_len)?;
-    codec::ensure_coded_len(stream, header.coded_len)?;
-    // Every kind's output is at least its filtered bytes, so `max_len` bounds
-    // the declared length too.
-    let filtered = decode(stream, header.declared_len, max_len)?;
-    codec::undo_filter(header.candidate, filtered)
+    stream_payload::decode(payload, max_len, decode)
 }
 
 #[cfg(test)]

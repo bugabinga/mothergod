@@ -222,8 +222,9 @@ the rest of a module's inline tests are scaffold ("Two classes" above).
   `decompress_to_writer` must all agree on every frame `compress` can
   produce) is a `proptest` property in `src/lib.rs` (`#452`), swept over a
   mix of noise, repeated patterns and small-vocabulary text so
-  `Method::Stored` and `Method::Lz` frames get exercised, and a sibling at
-  `Level::Extreme` adds `Method::Cm` frames and `read::Decoder`. Case count
+  `Method::Stored`, `Method::Lz` and `Method::StaticTables` frames get
+  exercised, and a sibling at `Level::Extreme` adds `Method::Cm` frames and
+  `read::Decoder`. Case count
   is trimmed to 64 (a
   quarter of the filter properties' default 256): `compress` runs the
   full optimal-parse LZ encoder, far heavier per case than a filter
@@ -449,8 +450,10 @@ The decoder's contract: **never panic, never overallocate, on any input.**
   change already follows for `tests/golden.rs`. Two of those inputs are
   longer than the rest, each a repeat past one match reach and inside the
   next (`baseline::REACH_CASES`, issue #1434, `research/JOURNAL.md`
-  S2-A137): the others sit inside the standard reach and cannot feel a
-  reach-class change.
+  S2-A137): the others cannot feel a copy that stops reaching that far. The
+  default level writes both as `StaticTables`, which has no reach class
+  (ADR-0095), so `Method::Lz`'s classes are pinned by the two
+  `-fast-...-reach-repeat` golden pairs.
 - The same invocation gates decode cost (issue #907): the instructions
   `mothergod::decompress` executes per decoded byte on the gate cases,
   counted under valgrind's callgrind, past `speed::MAX_SLOWDOWN` of

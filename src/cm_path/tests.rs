@@ -1,5 +1,6 @@
 use super::*;
-use crate::codec::MAX_DECODED_LEN;
+use crate::codec::{Extent, MAX_DECODED_LEN, SELECTOR_LEN};
+use crate::stream_payload::{EXTENT_PREFIX_LEN, declared_extent};
 use crate::test_support::Xorshift32;
 
 /// Every probability `model` hands `code_bit` while walking `data`, the
